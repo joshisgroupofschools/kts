@@ -53,6 +53,7 @@ export interface ColumnVisibilityState {
   transportFee: boolean;
   netPayable: boolean;
   totalPaid: boolean;
+  lastPaid: boolean;
   totalDue: boolean;
   payableTillDate: boolean;
   dueTillDate: boolean;
@@ -61,7 +62,7 @@ export interface ColumnVisibilityState {
   actions: boolean;
 }
 
-const STORAGE_KEY = 'school_fee_column_prefs_v15';
+const STORAGE_KEY = 'school_fee_column_prefs_v16';
 
 const DEFAULT_COLUMNS: ColumnVisibilityState = {
   sno: false,
@@ -74,6 +75,7 @@ const DEFAULT_COLUMNS: ColumnVisibilityState = {
   transportFee: false,
   netPayable: false,
   totalPaid: true,
+  lastPaid: true,
   totalDue: false,
   payableTillDate: true,
   dueTillDate: true,
@@ -93,6 +95,7 @@ const COLUMN_LABELS: Record<keyof ColumnVisibilityState, string> = {
   transportFee: 'Transport Fees',
   netPayable: 'Net Payable',
   totalPaid: 'Total Paid',
+  lastPaid: 'Last Paid',
   totalDue: 'Total Due',
   payableTillDate: 'Payable till date',
   dueTillDate: 'Due till date',
@@ -112,6 +115,7 @@ export type SortField =
   | 'transportFee'
   | 'netPayable'
   | 'totalPaid'
+  | 'lastPaid'
   | 'totalDue'
   | 'payableTillDate'
   | 'dueTillDate'
@@ -347,6 +351,14 @@ export function getStudentMonthDue(item: StudentFinancialSummary, monthKey: Acad
   };
 }
 
+function getLastPaidTransaction(item: StudentFinancialSummary): PaymentTransaction | undefined {
+  return item.transactions
+    .filter((transaction) => !transaction.isCancelled && Number(transaction.amount) > 0)
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-1)[0];
+}
+
 function getOldestStudentMonthDue(item: StudentFinancialSummary): {
   hasDue: boolean;
   dueAmount: number;
@@ -456,6 +468,10 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
         else if (key === 'transportFee') values[COLUMN_LABELS[key]] = fee.transportFee;
         else if (key === 'netPayable') values[COLUMN_LABELS[key]] = fee.netPayable;
         else if (key === 'totalPaid') values[COLUMN_LABELS[key]] = item.totalPaid;
+        else if (key === 'lastPaid') {
+          const transaction = getLastPaidTransaction(item);
+          values[COLUMN_LABELS[key]] = transaction ? `${formatCurrency(transaction.amount, currencySymbol)}\n${formatDate(transaction.date.split(' ')[0])}` : '';
+        }
         else if (key === 'totalDue') values[COLUMN_LABELS[key]] = item.totalDue;
         else if (key === 'payableTillDate') values[COLUMN_LABELS[key]] = item.expectedTillDate;
         else if (key === 'dueTillDate') values[COLUMN_LABELS[key]] = item.dueTillDate;
@@ -720,6 +736,12 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
         case 'totalPaid':
           diff = a.totalPaid - b.totalPaid;
           break;
+        case 'lastPaid': {
+          const dateA = getLastPaidTransaction(a)?.date || '';
+          const dateB = getLastPaidTransaction(b)?.date || '';
+          diff = dateA.localeCompare(dateB);
+          break;
+        }
         case 'totalDue':
           diff = a.totalDue - b.totalDue;
           break;
@@ -1221,6 +1243,19 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                 </th>
               )}
 
+              {columns.lastPaid && (
+                <th
+                  className="py-1.5 px-2 text-right font-bold cursor-pointer whitespace-nowrap text-slate-700 dark:text-slate-200"
+                  onClick={() => handleSort('lastPaid')}
+                  title="Sort by most recent successful payment"
+                >
+                  <div className="flex items-center justify-end gap-1">
+                    <span>Last Paid</span>
+                    {renderSortIndicator('lastPaid')}
+                  </div>
+                </th>
+              )}
+
               {/* 11. Total Due */}
               {columns.totalDue && (
                 <th
@@ -1322,6 +1357,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                 const { student, statusCategory, actionTier } = item;
                 const statusMeta = getStatusCategoryMeta(statusCategory, tolerance, currencySymbol);
                 const latestTransaction = item.transactions[item.transactions.length - 1];
+                const lastPaidTransaction = getLastPaidTransaction(item);
                 const serialNumber =
                   pageSize === 0 ? index + 1 : (currentPage - 1) * pageSize + index + 1;
 
@@ -1496,6 +1532,17 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                         className={`${cellPadding} px-2.5 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400`}
                       >
                         {formatCurrency(item.totalPaid, currencySymbol)}
+                      </td>
+                    )}
+
+                    {columns.lastPaid && (
+                      <td className={`${cellPadding} px-2.5 text-right whitespace-nowrap`}>
+                        {lastPaidTransaction ? (
+                          <div className="flex flex-col items-end leading-4">
+                            <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{formatCurrency(lastPaidTransaction.amount, currencySymbol)}</span>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">{formatDate(lastPaidTransaction.date.split(' ')[0])}</span>
+                          </div>
+                        ) : <span className="text-slate-400">—</span>}
                       </td>
                     )}
 
@@ -1722,6 +1769,8 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {formatCurrency(tableTotals.totalPaid, currencySymbol)}
                   </td>
                 )}
+
+                {columns.lastPaid && <td className="py-1.5 px-2"></td>}
 
                 {/* 11. Total Due Total */}
                 {columns.totalDue && (

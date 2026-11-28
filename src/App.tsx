@@ -856,6 +856,7 @@ export default function App() {
           >
             <FinancialDashboard
               analytics={analytics}
+              studentSummaries={Object.values(studentSummaries)}
               schoolProfile={safeSchoolProfile}
               tolerance={tolerance}
               selectedStatusFilter={filters.selectedStatus}

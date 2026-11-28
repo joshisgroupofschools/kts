@@ -3,12 +3,14 @@ import {
   ActionTier,
   AnalyticsSummary,
   SchoolProfile,
+  StudentFinancialSummary,
   StatusCategory,
   ToleranceConfig,
 } from '../types';
 import { formatCurrency } from '../utils/numberToWords';
 import { sortClassList } from '../utils/classOrder';
 import { formatDateOnly } from '../utils/dateUtils';
+import { MONTH_WISE_OUTSTANDING_ORDER } from '../utils/analyticsEngine';
 import {
   AlertCircle,
   ArrowLeft,
@@ -43,6 +45,7 @@ import {
 
 interface FinancialDashboardProps {
   analytics: AnalyticsSummary;
+  studentSummaries: StudentFinancialSummary[];
   schoolProfile: SchoolProfile;
   tolerance: ToleranceConfig;
   selectedStatusFilter: StatusCategory | 'ALL' | 'INACTIVE';
@@ -59,6 +62,7 @@ const REVEALED_CARDS_STORAGE_KEY = 'school_fee_revealed_cards_v2';
 
 export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
   analytics,
+  studentSummaries,
   schoolProfile,
   tolerance,
   selectedStatusFilter,
@@ -72,6 +76,26 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
 }) => {
   const currencySymbol = schoolProfile?.currencySymbol || '₹';
   const [selectedMetricKey, setSelectedMetricKey] = useState<string | null>(null);
+  const [expandedMonthTier, setExpandedMonthTier] = useState<{ monthKey: string; tier: ActionTier } | null>(null);
+
+  const monthlyTierStudents = useMemo(() => {
+    const monthNumbers = new Map(MONTH_WISE_OUTSTANDING_ORDER.map((month) => [month.key, String(month.monthNumber).padStart(2, '0')]));
+    const result: Record<string, Record<ActionTier, Array<{ summary: StudentFinancialSummary; amount: number }>>> = {};
+    studentSummaries.filter((summary) => summary.student.isActive).forEach((summary) => {
+      const balances = new Map<string, number>();
+      summary.installments.forEach((installment) => {
+        if (installment.balanceAmount <= 0) return;
+        const monthKey = MONTH_WISE_OUTSTANDING_ORDER.find((month) => monthNumbers.get(month.key) === installment.dueDate.slice(5, 7))?.key;
+        if (!monthKey) return;
+        balances.set(monthKey, (balances.get(monthKey) || 0) + installment.balanceAmount);
+      });
+      balances.forEach((amount, monthKey) => {
+        result[monthKey] ||= { ACTION_REQUIRED: [], PERMISSION_SLIP: [], ID_CARD: [] };
+        result[monthKey][summary.actionTier].push({ summary, amount });
+      });
+    });
+    return result;
+  }, [studentSummaries]);
 
   // Per-card/subcard visibility state: By default all numbers are hidden (masked)
   const [revealedCards, setRevealedCards] = useState<Record<string, boolean>>(() => {
@@ -1066,11 +1090,14 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
           </div>
 
           <div className="overflow-x-auto">
-            <table id="month-wise-outstanding-table" className="w-full min-w-[520px] text-left text-xs font-mono">
+            <table id="month-wise-outstanding-table" className="w-full min-w-[820px] text-left text-xs font-mono">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-700 text-[10px] text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-850">
                   <th className="py-2 px-3 font-bold">Month</th>
                   <th className="py-2 px-3 font-bold text-center">Students Due Count</th>
+                  <th className="py-2 px-3 font-bold text-center">Action</th>
+                  <th className="py-2 px-3 font-bold text-center">Permission</th>
+                  <th className="py-2 px-3 font-bold text-center">ID Card</th>
                   <th className="py-2 px-3 font-bold text-right">Due Amount</th>
                 </tr>
               </thead>
@@ -1078,23 +1105,58 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                 {monthWiseOutstandingAnalysis.map((row, index) => {
                   const isTotalRow = row.key === 'TOTAL';
                   const totalTextClass = isTotalRow ? '!text-white dark:!text-slate-900' : '';
+                  const monthTiers = monthlyTierStudents[row.key] || { ACTION_REQUIRED: [], PERMISSION_SLIP: [], ID_CARD: [] };
+                  const tierCount = (tier: ActionTier) => isTotalRow
+                    ? Object.values(monthlyTierStudents).reduce((sum, bucket) => sum + bucket[tier].length, 0)
+                    : monthTiers[tier].length;
+                  const renderTierCount = (tier: ActionTier, colorClass: string) => {
+                    const count = tierCount(tier);
+                    if (isTotalRow) return <span>{count}</span>;
+                    return <button
+                      type="button"
+                      disabled={count === 0}
+                      aria-expanded={expandedMonthTier?.monthKey === row.key && expandedMonthTier.tier === tier}
+                      aria-label={`Show ${count} ${tier === 'ACTION_REQUIRED' ? 'action' : tier === 'PERMISSION_SLIP' ? 'permission' : 'ID card'} students for ${row.rowLabel}`}
+                      onClick={() => setExpandedMonthTier((current) => current?.monthKey === row.key && current.tier === tier ? null : { monthKey: row.key, tier })}
+                      className={`rounded px-2 py-0.5 font-bold underline-offset-2 hover:underline disabled:cursor-default disabled:no-underline disabled:opacity-50 ${colorClass}`}
+                    >{count}</button>;
+                  };
+                  const openDetails = expandedMonthTier?.monthKey === row.key ? monthlyTierStudents[row.key]?.[expandedMonthTier.tier] || [] : [];
                   return (
-                    <tr
-                      key={row.key}
-                      data-analysis-key={row.key}
-                      className={isTotalRow ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-black' : 'hover:bg-slate-50 dark:hover:bg-slate-850/60 transition-colors'}
-                    >
-                      <td className={`py-2.5 px-3 font-bold text-slate-900 dark:text-white flex items-center gap-2 ${totalTextClass}`}>
-                        {!isTotalRow && getHeadIcon(row.rowLabel)}
-                        <span>{isTotalRow ? 'TOTAL' : `${index + 1}. ${row.rowLabel}`}</span>
-                      </td>
-                      <td className={`py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-200 ${totalTextClass}`}>
-                        {row.outstandingStudentsCount}
-                      </td>
-                      <td className={`py-2.5 px-3 text-right font-bold text-rose-600 dark:text-rose-400 ${totalTextClass}`}>
-                        {formatCurrency(row.totalAmountToReceive, currencySymbol)}
-                      </td>
-                    </tr>
+                    <React.Fragment key={row.key}>
+                      <tr
+                        data-analysis-key={row.key}
+                        className={isTotalRow ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-black' : 'hover:bg-slate-50 dark:hover:bg-slate-850/60 transition-colors'}
+                      >
+                        <td className={`py-2.5 px-3 font-bold text-slate-900 dark:text-white flex items-center gap-2 ${totalTextClass}`}>
+                          {!isTotalRow && getHeadIcon(row.rowLabel)}
+                          <span>{isTotalRow ? 'TOTAL' : `${index + 1}. ${row.rowLabel}`}</span>
+                        </td>
+                        <td className={`py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-200 ${totalTextClass}`}>{row.outstandingStudentsCount}</td>
+                        <td className={`py-2.5 px-3 text-center font-bold ${totalTextClass}`}>{renderTierCount('ACTION_REQUIRED', isTotalRow ? '' : 'text-rose-700 dark:text-rose-300')}</td>
+                        <td className={`py-2.5 px-3 text-center font-bold ${totalTextClass}`}>{renderTierCount('PERMISSION_SLIP', isTotalRow ? '' : 'text-indigo-700 dark:text-indigo-300')}</td>
+                        <td className={`py-2.5 px-3 text-center font-bold ${totalTextClass}`}>{renderTierCount('ID_CARD', isTotalRow ? '' : 'text-emerald-700 dark:text-emerald-300')}</td>
+                        <td className={`py-2.5 px-3 text-right font-bold text-rose-600 dark:text-rose-400 ${totalTextClass}`}>{formatCurrency(row.totalAmountToReceive, currencySymbol)}</td>
+                      </tr>
+                      {!isTotalRow && openDetails.length > 0 && expandedMonthTier && (
+                        <tr className="bg-slate-50 dark:bg-slate-850/70">
+                          <td colSpan={6} className="px-4 py-3">
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                              <strong className="text-xs text-slate-800 dark:text-slate-100">{row.rowLabel}: {expandedMonthTier.tier === 'ACTION_REQUIRED' ? 'Action' : expandedMonthTier.tier === 'PERMISSION_SLIP' ? 'Permission' : 'ID Card'} ({openDetails.length})</strong>
+                              <button type="button" onClick={() => { onSelectActionFilter(expandedMonthTier.tier); onNavigateToLedger?.(); }} className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700">Open this status in Ledger</button>
+                            </div>
+                            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                              {openDetails.slice().sort((a, b) => a.summary.student.name.localeCompare(b.summary.student.name)).map(({ summary, amount }) => (
+                                <div key={summary.student.id} className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
+                                  <span className="min-w-0"><strong>{summary.student.name}</strong><span className="ml-1 text-slate-500">#{summary.student.rollNo} · {summary.student.className}</span></span>
+                                  <span className="shrink-0 font-mono font-bold text-rose-700 dark:text-rose-300">{formatCurrency(amount, currencySymbol)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
