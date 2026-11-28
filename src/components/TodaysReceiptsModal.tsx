@@ -1,6 +1,7 @@
 ﻿import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowUpDown,
   Banknote,
   Calendar,
@@ -308,7 +309,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
       id="page-todays-receipts"
       className="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-900 overflow-y-auto flex flex-col animate-fadeIn"
     >
-      <div className="w-full min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+      <div className="w-full min-w-0 flex flex-col bg-slate-50 dark:bg-slate-950">
         {/* Header Bar */}
         <div className="px-6 py-4 bg-white dark:bg-slate-900 text-slate-900 dark:text-white flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 shadow-sm">
           <div className="flex items-center gap-3">
@@ -317,7 +318,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
               onClick={onClose}
               className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-bold border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              ← Back to Dashboard
+              <ArrowLeft className="w-4 h-4" /> Back to Dashboard
             </button>
             <div className="p-2.5 rounded-xl bg-emerald-600 text-white shadow-sm">
               <Receipt className="w-5 h-5" />
@@ -612,7 +613,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
         </div>
 
         {/* Main Receipts Table Workspace */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-5">
+        <div className="min-w-0 overflow-x-hidden p-2 sm:p-5">
           {filteredList.length === 0 ? (
             <div className="text-center py-16 px-4 bg-slate-50 dark:bg-slate-850/50 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800">
               <Receipt className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
@@ -881,11 +882,12 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
               </div>
             </div>
 
-            <div className="hidden lg:block border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto shadow-xs bg-white dark:bg-slate-900">
+            <div className="block w-full max-w-full min-w-0 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-scroll overscroll-x-contain touch-pan-x shadow-xs bg-white dark:bg-slate-900">
+              <div className="px-3 py-2 text-center text-[11px] font-semibold text-slate-500 dark:text-slate-300 sm:hidden">Swipe sideways to view all receipt columns</div>
               <table className="w-full min-w-[1180px] text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-700 sticky top-0 z-10">
                   <tr>
-                    <th className="py-3 px-3">Receipt / Time</th>
+                    <th className="py-3 px-3 min-w-[130px]">Receipt / Time</th>
                     <th className="py-3 px-3">Student & Class</th>
                     <th className="py-3 px-3 text-right">Amount Paid</th>
                     <th className="py-3 px-2 text-center">Payment Mode</th>
@@ -1092,7 +1094,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
                                       : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-emerald-50'
                                   }`}
                                 >
-                                  ✓ Slip Given
+                                  <><CheckCircle className="inline h-3.5 w-3.5" /> Slip Given</>
                                 </button>
 
                                 <button

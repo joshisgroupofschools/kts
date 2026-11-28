@@ -141,21 +141,13 @@ export default function App() {
     localStorage.setItem('sfc_current_view', view);
   };
 
-  // Theme State (Light / Dark Mode)
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('sfc_theme');
-    if (saved === 'dark' || saved === 'light') return saved;
-    return 'light';
-  });
+  // Dark mode is temporarily disabled while readability is repaired.
+  const [theme] = useState<'light' | 'dark'>('light');
 
   useEffect(() => {
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-    localStorage.setItem('sfc_theme', theme);
-  }, [theme]);
+    document.documentElement.classList.remove('dark');
+    localStorage.setItem('sfc_theme', 'light');
+  }, []);
 
   // Date Simulation (Default: Today in Asia/Kolkata)
   const [asOfDate, setAsOfDate] = useState<string>(
@@ -817,7 +809,7 @@ export default function App() {
         onImportBackup={handleImportBackup}
         onResetDemo={handleResetDemoData}
         theme={theme}
-        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onToggleTheme={() => {}}
         activeView={currentView}
         onToggleView={(v) => handleSetCurrentView(v)}
         onOpenTodaysReceipts={() => setActiveModal('TODAYS_RECEIPTS')}

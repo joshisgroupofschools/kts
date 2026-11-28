@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -117,16 +117,16 @@ export const Navbar: React.FC<NavbarProps> = ({
         id="app-navbar"
         className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 shadow-xs transition-colors duration-150"
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6">
-          <div className="flex items-center justify-between h-16 gap-3">
+        <div className="max-w-none mx-auto px-2">
+          <div className="flex items-center justify-between min-h-[54px] gap-2 overflow-x-auto">
             {/* Left: School Logo & Title */}
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-600 dark:bg-emerald-500 text-white flex items-center justify-center font-black text-base sm:text-lg shadow-sm shrink-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-emerald-600 dark:bg-emerald-500 text-white flex items-center justify-center font-black text-base sm:text-lg shadow-sm shrink-0">
                 {schoolProfile.schoolName ? schoolProfile.schoolName.charAt(0).toUpperCase() : 'K'}
               </div>
               <div className="min-w-0 truncate">
                 <div className="flex items-center gap-1.5 sm:gap-2">
-                  <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate tracking-tight">
+                  <h1 className="hidden sm:block text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap tracking-tight">
                     KTS BODUPPAL FEES ERP SOFTWARE
                   </h1>
                   <span className="shrink-0 px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-700/50 rounded-full whitespace-nowrap">
@@ -137,7 +137,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Center: Google Sheets Backend Status & Controls */}
-            <div className="hidden lg:flex items-center gap-2">
+            <div className="hidden sm:flex items-center gap-1.5">
               <div
                 onClick={onOpenSheetsSync}
                 className={`flex items-center gap-2 px-3 py-1 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${
@@ -177,7 +177,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={onRefreshNow}
                   disabled={isSyncing}
-                  className="p-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg transition-all"
+                  className="h-8 w-8 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg transition-all"
                   title="Refresh data from Google Sheets now"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
@@ -187,9 +187,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Right: Clean & Uncrowded Action Controls */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               {/* As-Of Date Indicator (Desktop) */}
-              <div className="hidden md:flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 gap-1.5 text-xs">
+              <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 gap-1.5 text-xs">
                 <input
                   id="input-system-date"
                   type="date"
@@ -215,7 +215,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 id="btn-navbar-hamburger"
                 type="button"
                 onClick={() => setShowDrawer(true)}
-                className="relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
+                className="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
                 title="Open Navigation Menu & Controls"
               >
                 <Menu className="w-4 h-4" />
@@ -250,7 +250,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
                     KTS BODUPPAL FEES ERP SOFTWARE
                   </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-slate-300">
                     Menu & System Controls
                   </p>
                 </div>
@@ -281,25 +281,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <Plus className="w-4 h-4" />
                   <span>Add Student</span>
                 </button>
-
-                <button
-                  id="btn-toggle-theme-drawer"
-                  type="button"
-                  onClick={onToggleTheme}
-                  className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 font-bold text-xs transition-all cursor-pointer"
-                >
-                  {theme === 'dark' ? (
-                    <>
-                      <Sun className="w-4 h-4 text-amber-400" />
-                      <span>Light Mode</span>
-                    </>
-                  ) : (
-                    <>
-                      <Moon className="w-4 h-4 text-slate-600" />
-                      <span>Dark Mode</span>
-                    </>
-                  )}
-                </button>
               </div>
               {/* As-Of Date Section */}
               <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2">
@@ -318,7 +299,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </button>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-300">
                   Simulate installments due, overdue balances, and collection targets as of any specific calendar date:
                 </p>
                 <input
@@ -532,7 +513,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-300">
                         Student accounts, payments, and installment knock-off
                       </div>
                     </div>
@@ -566,7 +547,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-300">
                         Revenue realization, headwise breakdown & daily targets
                       </div>
                     </div>
@@ -631,7 +612,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <div className="font-bold text-slate-900 dark:text-white text-xs">
                         Class Fee Schedule Master
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-300">
                         Nursery (₹30k) to Class 10 (₹48k) rates
                       </div>
                     </div>
@@ -661,7 +642,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-300">
                         Live Apps Script two-way sync
                       </div>
                     </div>
@@ -744,7 +725,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <div className="font-bold text-slate-900 dark:text-white text-xs">
                         School & Receipt Settings
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-300">
                         Branding, receipt prefix, & headers
                       </div>
                     </div>
@@ -816,7 +797,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Drawer Footer */}
-            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-300">
               <span>KTS BODUPPAL FEES ERP SOFTWARE</span>
               <span>229 Students Active</span>
             </div>

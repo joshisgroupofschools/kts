@@ -118,8 +118,6 @@ export function computeStudentStatus(
   } else if (isPermissionExpired) {
     // If student had a permission slip and it expired without full clearance, MUST require immediate action
     actionTier = 'ACTION_REQUIRED';
-  } else if (student.manualCategoryOverride === 'id_card') {
-    actionTier = 'ID_CARD';
   } else if (student.manualCategoryOverride === 'permission' && hasActivePermission) {
     actionTier = 'PERMISSION_SLIP';
   } else if (student.manualCategoryOverride === 'action') {

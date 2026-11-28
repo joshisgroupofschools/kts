@@ -44,6 +44,16 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
 }) => {
   const [cancellingTxnId, setCancellingTxnId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const exportLedgerExcel = async () => {
+    const XLSX = await import('xlsx');
+    const rows = (summary.installments || []).map((item) => ({
+      'Fee Head': item.headName, 'Installment': String(item.installmentNumber) + '/' + String(item.totalInstallments),
+      'Due Date': item.dueDate, 'Amount': item.amount, 'Paid': item.paidAmount, 'Balance': item.balanceAmount, 'Status': item.status
+    }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Student Ledger');
+    XLSX.writeFile(book, `${student.name.replace(/[^a-z0-9]/gi, '_')}_ledger.xlsx`);
+  };
   const visibleInstallments = summary.installments.filter(
     (inst) =>
       Number(inst.amount || 0) > 0 ||
@@ -277,6 +287,9 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
             </div>
           </div>
 
+
+
+          <div className="mb-3 flex justify-end"><button type="button" onClick={exportLedgerExcel} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"><FileSpreadsheet className="w-4 h-4"/> Download Excel</button></div>
           {/* Section 1: Assigned Installment Schedule Tracker */}
           <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs no-print">
             <div className="bg-slate-100 dark:bg-slate-800 px-4 py-2.5 flex items-center justify-between">

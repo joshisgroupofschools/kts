@@ -1098,11 +1098,11 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
                               )}
 
                               {s.student.phone && (() => {
-                                const { message, hasDue } = formatWhatsAppReminderMessage(s.student, s, schoolProfile, asOfDate);
+                                const { message, hasDue } = formatWhatsAppReminderMessage(s.student, s, schoolProfile, asOfDate, s.student.permissionExpiresAt);
                                 const phoneNum = normalizePhoneNumber(s.student.phone);
                                 if (!hasDue || !phoneNum) return null;
                                 return (
-                                  <a
+                                  <><a
                                     href={`https://wa.me/${phoneNum}?text=${encodeURIComponent(message)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
@@ -1111,7 +1111,7 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
                                   >
                                     <MessageCircle className="w-3.5 h-3.5" />
                                   </a>
-                                );
+                                  <a href={`sms:${s.student.phone}?body=${encodeURIComponent(message.replace(/\\*/g, ''))}`} className="p-1 bg-sky-50 dark:bg-sky-950/60 text-sky-600 rounded-lg" title="Send SMS Reminder"><MessageCircle className="w-3.5 h-3.5" /></a></> );
                               })()}
                             </div>
                           </td>
