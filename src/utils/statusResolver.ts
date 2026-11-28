@@ -111,14 +111,17 @@ export function computeStudentStatus(
   // 3. Resolve Action Tier (Strictly 3 Tiers: ID_CARD, PERMISSION_SLIP, ACTION_REQUIRED)
   let actionTier: ActionTier = 'ACTION_REQUIRED';
 
-  // Rule: If student has paid their due till date or is within tolerance (STRONG_GREEN or LIGHT_GREEN),
-  // they are fully cleared to receive their ID CARD.
-  if (statusCategory === 'STRONG_GREEN' || statusCategory === 'LIGHT_GREEN') {
+  // No matured due means ID Card by default. Within tolerance, honor the
+  // accountant's explicit ID Card selection; otherwise an active permission
+  // date remains a Permission Slip status.
+  if (statusCategory === 'STRONG_GREEN') {
     actionTier = 'ID_CARD';
   } else if (isPermissionExpired) {
     // If student had a permission slip and it expired without full clearance, MUST require immediate action
     actionTier = 'ACTION_REQUIRED';
-  } else if (student.manualCategoryOverride === 'permission' && hasActivePermission) {
+  } else if (statusCategory === 'LIGHT_GREEN' && student.manualCategoryOverride === 'id_card') {
+    actionTier = 'ID_CARD';
+  } else if (hasActivePermission) {
     actionTier = 'PERMISSION_SLIP';
   } else if (student.manualCategoryOverride === 'action') {
     actionTier = 'ACTION_REQUIRED';
