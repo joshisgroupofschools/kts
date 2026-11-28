@@ -1098,7 +1098,7 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
                               )}
 
                               {s.student.phone && (() => {
-                                const { message, hasDue } = formatWhatsAppReminderMessage(s.student, s, schoolProfile, asOfDate, s.student.permissionExpiresAt);
+                                const { message, hasDue } = formatWhatsAppReminderMessage(s.student, s, schoolProfile, asOfDate, s.student.permissionExpiresAt, s.actionTier);
                                 const phoneNum = normalizePhoneNumber(s.student.phone);
                                 if (!hasDue || !phoneNum) return null;
                                 return (

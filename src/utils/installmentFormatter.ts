@@ -103,6 +103,7 @@ export function formatWhatsAppReminderMessage(
   schoolProfile: { schoolName?: string },
   asOfDate: string = getKolkataToday(),
   permissionDate?: string,
+  actionTier?: 'ACTION_REQUIRED' | 'PERMISSION_SLIP' | 'ID_CARD',
 ): { message: string; totalSum: number; hasDue: boolean } {
   const schoolName = (schoolProfile?.schoolName || 'Kakatiya School, Boduppal')
     .replace(/Kakatiya School\s+Boduppal/i, 'Kakatiya School, Boduppal');
@@ -122,13 +123,16 @@ export function formatWhatsAppReminderMessage(
     .map((item) => String(item.dueDate))
     .sort()[0];
   const paymentDeadline = permissionDate || nextDueDate || asOfDate;
+  const closingLine = actionTier === 'ACTION_REQUIRED'
+    ? 'Kindly clear the fees immediately to avoid any action.'
+    : `Kindly clear the pending fees by ${formatDateOnly(paymentDeadline)}.`;
   const message = `Dear Parent, reminder from *${schoolName}* regarding fee payment for *${student.name.toUpperCase()} (${studentClass})*.
 
 Your *total due till ${formatDateOnly(asOfDate)} is ₹${totalSum.toLocaleString('en-IN')}*, towards:
 
 ${lines.join('\n')}
 
-Kindly clear the pending fees by ${formatDateOnly(paymentDeadline)}. *Thank you.*`;
+${closingLine} *Thank you.*`;
   return { message, totalSum, hasDue: true };
 }
 

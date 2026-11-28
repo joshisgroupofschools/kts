@@ -39,6 +39,16 @@ assert(result.message.includes('SCHOOL FEES – JULY INSTALMENT 1/7'));
 assert(result.message.includes('TRANSPORT – JULY INSTALMENT 2/10'));
 assert(result.message.includes('OLD FEES – FEBRUARY INSTALMENT 1/3'));
 assert(!result.message.includes('OLD FEES – SEPTEMBER INSTALMENT 1/7'));
+const actionReminder = formatWhatsAppReminderMessage(
+  { name: 'Action Student', className: 'Class 6' },
+  { installments: [{ headName: 'School Fees', installmentNumber: 1, totalInstallments: 7, dueDate: '2026-07-10', balanceAmount: 100, status: 'unpaid' }] },
+  { schoolName: 'Kakatiya School Boduppal' },
+  '2026-09-25',
+  '2026-12-10',
+  'ACTION_REQUIRED',
+);
+assert(actionReminder.message.includes('Kindly clear the fees immediately to avoid any action.'));
+assert(!actionReminder.message.includes('pending fees by 10/12/2026'));
 assert.equal(getInstallmentDisplayName('Books', 1), 'BOOKS DUE');
 assert.equal(getInstallmentDisplayName('Transport', 2, undefined, '2026-07-10'), 'TRANSPORT – JULY INSTALMENT 2/10');
 assert.equal(getInstallmentDisplayName('Old Fees', 3, 3, '2027-04-10'), 'OLD FEES – APRIL INSTALMENT 3/3');
