@@ -5,7 +5,7 @@ import { calculateFifoAllocations, generateInstallments } from '../src/utils/fee
 import { normalizeInstallments, normalizeTransactions } from '../src/utils/normalizeCloudData';
 import { computeSystemAnalytics, MONTH_WISE_OUTSTANDING_ORDER } from '../src/utils/analyticsEngine';
 import { generateStructuredRealData } from '../src/data/trialSpreadsheetData';
-import { computeStudentStatus } from '../src/utils/statusResolver';
+import { computeStudentStatus, hasOverdueBeyondToleranceMonth } from '../src/utils/statusResolver';
 
 assert.equal(getKolkataToday(new Date('2026-09-25T20:00:00Z')), '2026-09-26');
 assert.equal(getCollectionDeadlineTenth('2026-10-01'), '2026-10-10');
@@ -54,6 +54,9 @@ const idCardStudent = { isActive: true, permissionExpiresAt: '2026-11-29', manua
 const idCardFinancials = { dueTillDate: 1000, expectedTillDate: 1000, totalPaid: 100, hasUncommittedFee: false };
 assert.equal(computeStudentStatus(idCardStudent, idCardFinancials, { mode: 'fixed_amount', value: 500 }, '2026-11-29').actionTier, 'ID_CARD');
 assert.equal(computeStudentStatus(idCardStudent, idCardFinancials, { mode: 'fixed_amount', value: 500 }, '2026-11-30').actionTier, 'ACTION_REQUIRED');
+const novemberStartTolerance = { mode: 'month_until' as const, value: 11 };
+assert.equal(hasOverdueBeyondToleranceMonth([{ dueDate: '2026-10-10', balanceAmount: 100 } as any], novemberStartTolerance, '2026-11-28'), true);
+assert.equal(hasOverdueBeyondToleranceMonth([{ dueDate: '2026-11-10', balanceAmount: 100 } as any], novemberStartTolerance, '2026-11-28'), false);
 assert.equal(getInstallmentDisplayName('Books', 1), 'BOOKS DUE');
 assert.equal(getInstallmentDisplayName('Transport', 2, undefined, '2026-07-10'), 'TRANSPORT – JULY INSTALMENT 2/10');
 assert.equal(getInstallmentDisplayName('Old Fees', 3, 3, '2027-04-10'), 'OLD FEES – APRIL INSTALMENT 3/3');

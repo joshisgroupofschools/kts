@@ -22,14 +22,16 @@ export function hasOverdueBeyondToleranceMonth(
 ): boolean {
   if (tolerance.mode !== 'month_until') return false;
   const toleratedMonth = Number(tolerance.value);
-  const toleratedIndex = ACADEMIC_MONTH_ORDER.indexOf(toleratedMonth);
-  if (toleratedIndex < 0) return true;
+  const startIndex = ACADEMIC_MONTH_ORDER.indexOf(toleratedMonth);
+  if (startIndex < 0) return true;
 
   return installments.some((inst) => {
     if (inst.balanceAmount <= 0 || inst.dueDate > asOfDate) return false;
     const month = Number(inst.dueDate.slice(5, 7));
     const monthIndex = ACADEMIC_MONTH_ORDER.indexOf(month);
-    return monthIndex < 0 || monthIndex > toleratedIndex;
+    // Month tolerance now starts at the selected month: earlier academic
+    // months are outside tolerance, while the selected month and later months are inside.
+    return monthIndex < 0 || monthIndex < startIndex;
   });
 }
 
@@ -144,7 +146,7 @@ export function getToleranceDisplayString(
   if (!tolerance) return `${symbol}500`;
   const val = tolerance.value !== undefined ? tolerance.value : 500;
   if (tolerance.mode === 'percentage') return `${val}%`;
-  if (tolerance.mode === 'month_until') return `till ${MONTH_LABELS[Number(val)] || 'selected month'}`;
+  if (tolerance.mode === 'month_until') return `from ${MONTH_LABELS[Number(val)] || 'selected month'}`;
   return `${symbol}${val.toLocaleString('en-IN')}`;
 }
 
@@ -155,7 +157,9 @@ export function getStatusCategoryMeta(
 ) {
   const tolStr = getToleranceDisplayString(tolerance, currencySymbol);
   const lightGreenLabel = tolerance?.mode === 'month_until' ? `Tolerated ${tolStr}` : `Due till ${tolStr}`;
-  const lightYellowLabel = tolerance?.mode === 'month_until' ? `Beyond ${tolStr}` : `Due more than ${tolStr}`;
+  const lightYellowLabel = tolerance?.mode === 'month_until'
+    ? `Before ${MONTH_LABELS[Number(tolerance.value)] || 'selected month'}`
+    : `Due more than ${tolStr}`;
 
   switch (category) {
     case 'STRONG_GREEN':

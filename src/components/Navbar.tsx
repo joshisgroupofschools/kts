@@ -324,7 +324,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {tolerance.mode === 'percentage'
                       ? `${tolerance.value}%`
                       : tolerance.mode === 'month_until'
-                      ? `Till ${TOLERANCE_MONTHS.find((m) => m.value === Number(tolerance.value))?.label || 'Month'}`
+                      ? `From ${TOLERANCE_MONTHS.find((m) => m.value === Number(tolerance.value))?.label || 'Month'}`
                       : `${currencySymbol}${tolerance.value}`}
                   </span>
                 </div>
@@ -356,7 +356,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onUpdateTolerance({ mode: 'month_until', value: tolerance.mode === 'month_until' ? tolerance.value : 8 })}
+                        onClick={() => onUpdateTolerance({ mode: 'month_until', value: tolerance.mode === 'month_until' ? tolerance.value : 11 })}
                         className={`py-1 rounded text-center font-semibold text-xs ${
                           tolerance.mode === 'month_until'
                             ? 'bg-emerald-600 text-white'
@@ -369,13 +369,13 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                     {tolerance.mode === 'month_until' ? (
                       <select
-                        value={Number(tolerance.value) || 8}
+                        value={Number(tolerance.value) || 11}
                         onChange={(e) => onUpdateTolerance({ mode: 'month_until', value: Number(e.target.value) })}
                         className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
                       >
                         {TOLERANCE_MONTHS.map((month) => (
                           <option key={month.value} value={month.value}>
-                            Tolerate up to {month.label}
+                            Tolerance from {month.label}
                           </option>
                         ))}
                       </select>
@@ -400,83 +400,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </div>
                     )}
 
-                    {/* Presets */}
-                    <div className="flex items-center gap-1.5 pt-1">
-                      <span className="text-[10px] text-slate-500">Presets:</span>
-                      {tolerance.mode === 'percentage' ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateTolerance({ mode: 'percentage', value: 15 })}
-                            className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px] font-semibold"
-                          >
-                            15%
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateTolerance({ mode: 'percentage', value: 25 })}
-                            className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px] font-semibold"
-                          >
-                            25%
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateTolerance({ mode: 'percentage', value: 30 })}
-                            className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px] font-semibold"
-                          >
-                            30%
-                          </button>
-                        </>
-                      ) : tolerance.mode === 'fixed_amount' ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateTolerance({ mode: 'fixed_amount', value: 500 })}
-                            className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px] font-semibold"
-                          >
-                            {currencySymbol}500
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateTolerance({ mode: 'fixed_amount', value: 1000 })}
-                            className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px] font-semibold"
-                          >
-                            {currencySymbol}1,000
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateTolerance({ mode: 'fixed_amount', value: 2000 })}
-                            className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px] font-semibold"
-                          >
-                            {currencySymbol}2,000
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateTolerance({ mode: 'month_until', value: 6 })}
-                            className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px] font-semibold"
-                          >
-                            June
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateTolerance({ mode: 'month_until', value: 8 })}
-                            className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px] font-semibold"
-                          >
-                            August
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateTolerance({ mode: 'month_until', value: 9 })}
-                            className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded text-[10px] font-semibold"
-                          >
-                            September
-                          </button>
-                        </>
-                      )}
-                    </div>
                   </div>
                 )}
               </div>
