@@ -59,6 +59,7 @@ interface FinancialDashboardProps {
 }
 
 const REVEALED_CARDS_STORAGE_KEY = 'school_fee_revealed_cards_v2';
+type MonthTierStudents = Record<ActionTier, Array<{ summary: StudentFinancialSummary; amount: number }>>;
 
 export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
   analytics,
@@ -76,11 +77,11 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
 }) => {
   const currencySymbol = schoolProfile?.currencySymbol || '₹';
   const [selectedMetricKey, setSelectedMetricKey] = useState<string | null>(null);
-  const [expandedMonthTier, setExpandedMonthTier] = useState<{ monthKey: string; tier: ActionTier } | null>(null);
+  const [expandedMonthTier, setExpandedMonthTier] = useState<{ monthKey: string; tier: ActionTier | 'ALL' } | null>(null);
 
-  const monthlyTierStudents = useMemo(() => {
+  const monthlyTierStudents = useMemo<Record<string, MonthTierStudents>>(() => {
     const monthNumbers = new Map(MONTH_WISE_OUTSTANDING_ORDER.map((month) => [month.key, String(month.monthNumber).padStart(2, '0')]));
-    const result: Record<string, Record<ActionTier, Array<{ summary: StudentFinancialSummary; amount: number }>>> = {};
+    const result: Record<string, MonthTierStudents> = {};
     studentSummaries.filter((summary) => summary.student.isActive).forEach((summary) => {
       const balances = new Map<string, number>();
       summary.installments.forEach((installment) => {
@@ -89,10 +90,13 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
         if (!monthKey) return;
         balances.set(monthKey, (balances.get(monthKey) || 0) + installment.balanceAmount);
       });
-      balances.forEach((amount, monthKey) => {
-        result[monthKey] ||= { ACTION_REQUIRED: [], PERMISSION_SLIP: [], ID_CARD: [] };
-        result[monthKey][summary.actionTier].push({ summary, amount });
-      });
+      // Put each student in only their earliest outstanding month. This keeps
+      // later month totals from counting students who are already overdue.
+      const firstDueMonth = MONTH_WISE_OUTSTANDING_ORDER.find((month) => balances.has(month.key));
+      if (firstDueMonth) {
+        result[firstDueMonth.key] ||= { ACTION_REQUIRED: [], PERMISSION_SLIP: [], ID_CARD: [] };
+        result[firstDueMonth.key][summary.actionTier].push({ summary, amount: balances.get(firstDueMonth.key) || 0 });
+      }
     });
     return result;
   }, [studentSummaries]);
@@ -1081,7 +1085,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">
                   Month-wise Outstanding Student Analysis
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Pending fees of that month only for active students.</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Each student is counted once under their earliest outstanding month; amounts remain month-wise.</p>
               </div>
             </div>
             <span className="text-[11px] font-mono text-slate-500">
@@ -1105,7 +1109,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                 {monthWiseOutstandingAnalysis.map((row, index) => {
                   const isTotalRow = row.key === 'TOTAL';
                   const totalTextClass = isTotalRow ? '!text-white dark:!text-slate-900' : '';
-                  const monthTiers = monthlyTierStudents[row.key] || { ACTION_REQUIRED: [], PERMISSION_SLIP: [], ID_CARD: [] };
+                  const monthTiers: MonthTierStudents = monthlyTierStudents[row.key] || { ACTION_REQUIRED: [], PERMISSION_SLIP: [], ID_CARD: [] };
                   const tierCount = (tier: ActionTier) => isTotalRow
                     ? Object.values(monthlyTierStudents).reduce((sum, bucket) => sum + bucket[tier].length, 0)
                     : monthTiers[tier].length;
@@ -1121,7 +1125,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                       className={`rounded px-2 py-0.5 font-bold underline-offset-2 hover:underline disabled:cursor-default disabled:no-underline disabled:opacity-50 ${colorClass}`}
                     >{count}</button>;
                   };
-                  const openDetails = expandedMonthTier?.monthKey === row.key ? monthlyTierStudents[row.key]?.[expandedMonthTier.tier] || [] : [];
+                  const uniqueStudentCount = Object.values(monthTiers).reduce((sum, students) => sum + students.length, 0);
                   return (
                     <React.Fragment key={row.key}>
                       <tr
@@ -1132,36 +1136,75 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                           {!isTotalRow && getHeadIcon(row.rowLabel)}
                           <span>{isTotalRow ? 'TOTAL' : `${index + 1}. ${row.rowLabel}`}</span>
                         </td>
-                        <td className={`py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-200 ${totalTextClass}`}>{row.outstandingStudentsCount}</td>
+                        <td className={`py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-200 ${totalTextClass}`}>
+                          {isTotalRow
+                            ? MONTH_WISE_OUTSTANDING_ORDER.reduce((sum, month) => {
+                              const bucket = monthlyTierStudents[month.key];
+                              return sum + (bucket ? bucket.ACTION_REQUIRED.length + bucket.PERMISSION_SLIP.length + bucket.ID_CARD.length : 0);
+                            }, 0)
+                            : <button
+                            type="button"
+                            disabled={uniqueStudentCount === 0}
+                            aria-expanded={expandedMonthTier?.monthKey === row.key && expandedMonthTier.tier === 'ALL'}
+                            aria-label={`Show all ${uniqueStudentCount} unique students due for ${row.rowLabel}`}
+                            onClick={() => setExpandedMonthTier((current) => current?.monthKey === row.key && current.tier === 'ALL' ? null : { monthKey: row.key, tier: 'ALL' })}
+                            className="rounded px-2 py-0.5 font-bold underline-offset-2 hover:underline disabled:cursor-default disabled:no-underline disabled:opacity-50"
+                          >{uniqueStudentCount}</button>}
+                        </td>
                         <td className={`py-2.5 px-3 text-center font-bold ${totalTextClass}`}>{renderTierCount('ACTION_REQUIRED', isTotalRow ? '' : 'text-rose-700 dark:text-rose-300')}</td>
                         <td className={`py-2.5 px-3 text-center font-bold ${totalTextClass}`}>{renderTierCount('PERMISSION_SLIP', isTotalRow ? '' : 'text-indigo-700 dark:text-indigo-300')}</td>
                         <td className={`py-2.5 px-3 text-center font-bold ${totalTextClass}`}>{renderTierCount('ID_CARD', isTotalRow ? '' : 'text-emerald-700 dark:text-emerald-300')}</td>
                         <td className={`py-2.5 px-3 text-right font-bold text-rose-600 dark:text-rose-400 ${totalTextClass}`}>{formatCurrency(row.totalAmountToReceive, currencySymbol)}</td>
                       </tr>
-                      {!isTotalRow && openDetails.length > 0 && expandedMonthTier && (
-                        <tr className="bg-slate-50 dark:bg-slate-850/70">
-                          <td colSpan={6} className="px-4 py-3">
-                            <div className="mb-2 flex items-center justify-between gap-2">
-                              <strong className="text-xs text-slate-800 dark:text-slate-100">{row.rowLabel}: {expandedMonthTier.tier === 'ACTION_REQUIRED' ? 'Action' : expandedMonthTier.tier === 'PERMISSION_SLIP' ? 'Permission' : 'ID Card'} ({openDetails.length})</strong>
-                              <button type="button" onClick={() => { onSelectActionFilter(expandedMonthTier.tier); onNavigateToLedger?.(); }} className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700">Open this status in Ledger</button>
-                            </div>
-                            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
-                              {openDetails.slice().sort((a, b) => a.summary.student.name.localeCompare(b.summary.student.name)).map(({ summary, amount }) => (
-                                <div key={summary.student.id} className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
-                                  <span className="min-w-0"><strong>{summary.student.name}</strong><span className="ml-1 text-slate-500">#{summary.student.rollNo} · {summary.student.className}</span></span>
-                                  <span className="shrink-0 font-mono font-bold text-rose-700 dark:text-rose-300">{formatCurrency(amount, currencySymbol)}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </td>
-                        </tr>
-                      )}
                     </React.Fragment>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          {expandedMonthTier && (() => {
+            const selectedMonth = monthWiseOutstandingAnalysis.find((month) => month.key === expandedMonthTier.monthKey);
+            const monthTiers = monthlyTierStudents[expandedMonthTier.monthKey];
+            const details = expandedMonthTier.tier === 'ALL'
+              ? monthTiers ? Object.values(monthTiers).flat() : []
+              : monthTiers?.[expandedMonthTier.tier] || [];
+            if (!selectedMonth || details.length === 0) return null;
+            const tierLabel = expandedMonthTier.tier === 'ALL' ? 'All Statuses' : expandedMonthTier.tier === 'ACTION_REQUIRED' ? 'Action' : expandedMonthTier.tier === 'PERMISSION_SLIP' ? 'Permission' : 'ID Card';
+            return (
+              <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-3 sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) setExpandedMonthTier(null); }}>
+                <section role="dialog" aria-modal="true" aria-labelledby="month-tier-dialog-title" className="flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+                  <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-700">
+                    <div className="min-w-0">
+                      <h4 id="month-tier-dialog-title" className="text-sm font-bold text-slate-900 dark:text-white">{selectedMonth.rowLabel} · {tierLabel} ({details.length})</h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Permission date, or next actual due date when none is set</p>
+                    </div>
+                    <button type="button" onClick={() => setExpandedMonthTier(null)} aria-label="Close student list" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X className="h-4 w-4" /></button>
+                  </header>
+                  <div className="overflow-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                        <tr><th className="px-3 py-2">Student</th><th className="px-3 py-2">Roll / Class</th><th className="px-3 py-2 text-right">Month Due</th><th className="px-3 py-2 whitespace-nowrap">Permission Slip Till</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {details.slice().sort((a, b) => a.summary.student.name.localeCompare(b.summary.student.name)).map(({ summary, amount }) => {
+                          const slipTillDate = summary.student.permissionExpiresAt || summary.nextDueDate;
+                          return <tr key={summary.student.id} className="text-slate-800 dark:text-slate-100">
+                            <td className="px-3 py-1.5 font-semibold">{summary.student.name}</td>
+                            <td className="px-3 py-1.5 whitespace-nowrap text-slate-500 dark:text-slate-400">#{summary.student.rollNo} · {summary.student.className}</td>
+                            <td className="px-3 py-1.5 text-right font-mono font-bold text-rose-700 dark:text-rose-300">{formatCurrency(amount, currencySymbol)}</td>
+                            <td className="px-3 py-1.5 whitespace-nowrap font-medium">{slipTillDate ? formatDateOnly(slipTillDate) : '—'}</td>
+                          </tr>;
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <footer className="flex justify-end border-t border-slate-200 px-3 py-2 dark:border-slate-700">
+                    <button type="button" onClick={() => { onSelectActionFilter(expandedMonthTier.tier); onNavigateToLedger?.(); setExpandedMonthTier(null); }} className="rounded bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700">Open this status in Ledger</button>
+                  </footer>
+                </section>
+              </div>
+            );
+          })()}
         </div>
       )}
 
