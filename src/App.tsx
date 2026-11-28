@@ -75,7 +75,6 @@ import {
   updateStudentRepo,
   saveFeeStructureRepo,
   saveSettingsRepo,
-  savePermissionRepo,
   setStudentActiveRepo,
   updateTransactionSlipRepo,
   callAppsScriptAction,
@@ -490,13 +489,15 @@ export default function App() {
     permissionReason: string | undefined,
     manualCategoryOverride: 'auto' | 'id_card' | 'permission' | 'action'
   ) => {
-    const result = await savePermissionRepo(scriptUrl, studentId, permissionExpiresAt || '', permissionReason);
-    if (!result.success) throw new Error(result.error || 'Unable to save permission.');
     const student = students.find((item) => item.id === studentId);
-    if (student) {
-      const update = await updateStudentRepo(scriptUrl, { ...student, manualCategoryOverride, permissionExpiresAt, permissionReason });
-      if (!update.success) throw new Error(update.error || 'Unable to update student status.');
-    }
+    if (!student) throw new Error('Student not found. Please refresh and try again.');
+    const update = await updateStudentRepo(scriptUrl, {
+      ...student,
+      manualCategoryOverride,
+      permissionExpiresAt,
+      permissionReason: permissionReason ?? student.permissionReason,
+    });
+    if (!update.success) throw new Error(update.error || 'Unable to update student status.');
     await refreshFromSheets(true);
   };
 

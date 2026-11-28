@@ -402,6 +402,8 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [showColumnMenu, setShowColumnMenu] = useState<boolean>(false);
   const [permissionDateDrafts, setPermissionDateDrafts] = useState<Record<string, string>>({});
+  const [idCardSelectionDrafts, setIdCardSelectionDrafts] = useState<Record<string, boolean>>({});
+  const [idCardPendingIds, setIdCardPendingIds] = useState<Record<string, boolean>>({});
 
   // Precomputed Workflow Tier counts
   const tierCounts = useMemo(() => {
@@ -1354,7 +1356,13 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               </tr>
             ) : (
               paginatedSummaries.map((item, index) => {
-                const { student, statusCategory, actionTier } = item;
+                const { student, statusCategory } = item;
+                const optimisticPermissionDate = permissionDateDrafts[student.id] ?? student.permissionExpiresAt;
+                const actionTier = Object.prototype.hasOwnProperty.call(idCardSelectionDrafts, student.id)
+                  ? idCardSelectionDrafts[student.id]
+                    ? 'ID_CARD'
+                    : statusCategory === 'STRONG_GREEN' ? 'ID_CARD' : optimisticPermissionDate && optimisticPermissionDate >= todayDateStr ? 'PERMISSION_SLIP' : 'ACTION_REQUIRED'
+                  : item.actionTier;
                 const statusMeta = getStatusCategoryMeta(statusCategory, tolerance, currencySymbol);
                 const latestTransaction = item.transactions[item.transactions.length - 1];
                 const lastPaidTransaction = getLastPaidTransaction(item);
@@ -1578,7 +1586,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                       const hasDue = item.dueTillDate > 0.01;
                       const withinTolerance = hasDue && item.statusCategory === 'LIGHT_GREEN';
                       const permissionActive = !!student.permissionExpiresAt && student.permissionExpiresAt >= todayDateStr;
-                      const idCardSelected = student.manualCategoryOverride === 'id_card' && (!student.permissionExpiresAt || student.permissionExpiresAt >= todayDateStr);
+                      const idCardSelected = idCardSelectionDrafts[student.id] ?? (student.manualCategoryOverride === 'id_card' && (!student.permissionExpiresAt || student.permissionExpiresAt >= todayDateStr));
                       const displayedPermissionDate = permissionDateDrafts[student.id] ?? student.permissionExpiresAt ?? '';
                       const permissionInput = <input type="date" required={hasDue && !idCardSelected} aria-required={hasDue && !idCardSelected} title={idCardSelected ? 'ID Card valid through the next fee due date' : hasDue ? 'Permission date is required unless ID Card is selected' : 'Permission valid until'} aria-label={`Permission date for ${student.name}`} value={displayedPermissionDate} onClick={(event) => { event.stopPropagation(); try { event.currentTarget.showPicker?.(); } catch { /* Native picker may already be open or unavailable. */ } }} onChange={(event) => {
                         event.stopPropagation();
@@ -1595,18 +1603,27 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                           }
                         })();
                       }} className="h-7 w-[132px] cursor-pointer rounded border border-slate-300 bg-white px-1.5 text-[11px] text-slate-800" />;
-                      const idToggle = <button type="button" role="switch" aria-checked={idCardSelected} disabled={!onUpdateActionStatus} title={idCardSelected ? 'ID Card valid through the next fee due date; click to remove' : 'Issue ID Card through the next fee due date'} onClick={(event) => {
+                      const idToggle = <button type="button" role="switch" aria-checked={idCardSelected} disabled={!onUpdateActionStatus || !!idCardPendingIds[student.id]} title={idCardSelected ? 'ID Card valid through the next fee due date; click to remove' : 'Issue ID Card through the next fee due date'} onClick={(event) => {
                         event.stopPropagation();
+                        const selected = !idCardSelected;
                         const idCardUntil = item.nextDueDate && item.nextDueDate >= todayDateStr ? item.nextDueDate : hasDue ? todayDateStr : undefined;
+                        setIdCardSelectionDrafts((drafts) => ({ ...drafts, [student.id]: selected }));
+                        setIdCardPendingIds((pending) => ({ ...pending, [student.id]: true }));
+                        setPermissionDateDrafts((drafts) => ({ ...drafts, [student.id]: selected ? idCardUntil || '' : '' }));
                         void (async () => {
                           try {
                             if (!onUpdateActionStatus) throw new Error('ID Card status saving is unavailable.');
-                            await onUpdateActionStatus(student.id, idCardSelected ? undefined : idCardUntil, undefined, idCardSelected ? 'auto' : 'id_card');
+                            await onUpdateActionStatus(student.id, selected ? idCardUntil : undefined, undefined, selected ? 'id_card' : 'auto');
                           } catch (error) {
+                            setIdCardSelectionDrafts((drafts) => { const next = { ...drafts }; delete next[student.id]; return next; });
                             window.alert(error instanceof Error ? error.message : 'Unable to update ID Card status.');
+                          } finally {
+                            setIdCardSelectionDrafts((drafts) => { const next = { ...drafts }; delete next[student.id]; return next; });
+                            setIdCardPendingIds((pending) => { const next = { ...pending }; delete next[student.id]; return next; });
+                            setPermissionDateDrafts((drafts) => { const next = { ...drafts }; delete next[student.id]; return next; });
                           }
                         })();
-                      }} className={`inline-flex h-7 items-center justify-center rounded border px-2 text-[10px] font-bold disabled:cursor-not-allowed disabled:opacity-60 ${idCardSelected ? 'border-emerald-700 bg-emerald-600 text-white' : 'border-emerald-300 bg-white text-emerald-800'}`}>{idCardSelected ? 'ID Card ✓' : 'ID Card'}</button>;
+                      }} className={`inline-flex h-7 min-w-[70px] items-center justify-center rounded border px-2 text-[10px] font-bold transition-colors duration-150 disabled:cursor-wait disabled:opacity-80 ${idCardSelected ? 'border-emerald-700 bg-emerald-600 text-white' : 'border-emerald-300 bg-white text-emerald-800'}`}>{idCardPendingIds[student.id] ? 'Saving…' : idCardSelected ? 'ID Card ✓' : 'ID Card'}</button>;
                       return <td className={`${cellPadding} px-2 text-center align-middle`} onClick={(event) => event.stopPropagation()}>
                         {!hasDue ? <div className="flex justify-center">{idToggle}</div> : withinTolerance || idCardSelected ? <div className="flex flex-col items-center gap-1">{permissionInput}{idToggle}</div> : permissionActive ? <div className="flex justify-center">{permissionInput}</div> : <div className="flex flex-col items-center gap-1"><span className="text-[10px] font-bold text-rose-700">Action</span>{permissionInput}</div>}
                       </td>;
