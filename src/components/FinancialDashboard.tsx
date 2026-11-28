@@ -1176,23 +1176,23 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                   <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-700">
                     <div className="min-w-0">
                       <h4 id="month-tier-dialog-title" className="text-sm font-bold text-slate-900 dark:text-white">{selectedMonth.rowLabel} · {tierLabel} ({details.length})</h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Permission date, or next actual due date when none is set</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Only an actual permission date is shown; Action and ID Card students have no permission date.</p>
                     </div>
                     <button type="button" onClick={() => setExpandedMonthTier(null)} aria-label="Close student list" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X className="h-4 w-4" /></button>
                   </header>
                   <div className="overflow-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-300">
-                        <tr><th className="px-3 py-2">Student</th><th className="px-3 py-2">Roll / Class</th><th className="px-3 py-2 text-right">Month Due</th><th className="px-3 py-2 whitespace-nowrap">Permission Slip Till</th></tr>
+                        <tr><th className="px-3 py-2">Student</th><th className="px-3 py-2">Roll / Class</th><th className="px-3 py-2 text-right">Month Due</th><th className="px-3 py-2 whitespace-nowrap">Permission Till Date</th></tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {details.slice().sort((a, b) => a.summary.student.name.localeCompare(b.summary.student.name)).map(({ summary, amount }) => {
-                          const slipTillDate = summary.student.permissionExpiresAt || summary.nextDueDate;
+                          const permissionDate = summary.student.permissionExpiresAt;
                           return <tr key={summary.student.id} className="text-slate-800 dark:text-slate-100">
                             <td className="px-3 py-1.5 font-semibold">{summary.student.name}</td>
                             <td className="px-3 py-1.5 whitespace-nowrap text-slate-500 dark:text-slate-400">#{summary.student.rollNo} · {summary.student.className}</td>
                             <td className="px-3 py-1.5 text-right font-mono font-bold text-rose-700 dark:text-rose-300">{formatCurrency(amount, currencySymbol)}</td>
-                            <td className="px-3 py-1.5 whitespace-nowrap font-medium">{slipTillDate ? formatDateOnly(slipTillDate) : '—'}</td>
+                            <td className="px-3 py-1.5 whitespace-nowrap font-medium">{permissionDate ? formatDateOnly(permissionDate) : '—'}</td>
                           </tr>;
                         })}
                       </tbody>
