@@ -7,6 +7,11 @@ export const PRIOR_HANDOVER_END_DATE = '2026-11-13';
 export const PRIOR_JOSHI_HANDOVER = 3_417_875;
 export const PRIOR_RAJESH_HANDOVER = 1_284_443;
 
+export function isCashCancelled(entry: { isCancelled?: unknown; isDeleted?: unknown }): boolean {
+  const isTrue = (value: unknown) => value === true || String(value).toLowerCase() === 'true';
+  return isTrue(entry.isCancelled) || isTrue(entry.isDeleted);
+}
+
 export interface DailyCashBalance {
   date: string;
   opening: number;
@@ -51,7 +56,7 @@ export function buildDailyCashBalances(
   const expenseTotals = new Map<string, number>();
   if (channel === 'Cash') {
     expenses.forEach((expense) => {
-      if (expense.isDeleted || expense.date < startDate || expense.date > endDate) return;
+      if (isCashCancelled(expense) || expense.date < startDate || expense.date > endDate) return;
       expenseTotals.set(expense.date, (expenseTotals.get(expense.date) || 0) + Number(expense.amount || 0));
     });
   }
@@ -61,7 +66,7 @@ export function buildDailyCashBalances(
   handovers.forEach((handover) => {
     // Older records predate the channel field and belong to the cash register.
     const handoverChannel = handover.channel || 'Cash';
-    if (handoverChannel !== channel || handover.date < startDate || handover.date > endDate) return;
+    if (isCashCancelled(handover) || handoverChannel !== channel || handover.date < startDate || handover.date > endDate) return;
     const totals = handover.recipient === 'Mr. Joshi' ? joshiTotals : rajeshTotals;
     totals.set(handover.date, (totals.get(handover.date) || 0) + Number(handover.amount || 0));
   });

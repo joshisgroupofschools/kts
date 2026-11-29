@@ -133,14 +133,23 @@ export interface CashExpense {
   updatedAt: string;
   isDeleted?: boolean;
   deletedAt?: string;
+  isCancelled?: boolean;
+  cancelledAt?: string;
 }
 
 export interface CashHandover {
   id: string;
+  voucherNo?: string;
+  /** Date funds were physically handed over; this is the closing-register date. */
   date: string; // YYYY-MM-DD
+  /** Date the handed-over money is accounted against. */
+  againstDate?: string;
   recipient: CashHandoverRecipient;
   channel: CashHandoverChannel;
   amount: number;
+  remarks?: string;
+  isCancelled?: boolean;
+  cancelledAt?: string;
   createdAt: string;
   updatedAt: string;
 }

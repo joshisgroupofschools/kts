@@ -87,10 +87,10 @@ import {
   updateTransactionSlipRepo,
   callAppsScriptAction,
   addCashExpenseRepo,
-  deleteCashExpenseRepo,
+  cancelCashExpenseRepo,
   addCashExpenseHeadRepo,
   addCashHandoverRepo,
-  updateCashHandoverRepo,
+  cancelCashHandoverRepo,
 } from './services/googleSheetsRepository';
 import { Navbar } from './components/Navbar';
 import { FinancialDashboard } from './components/FinancialDashboard';
@@ -112,6 +112,7 @@ import { TodaysReceiptsModal } from './components/TodaysReceiptsModal';
 import { PasscodeGate } from './components/PasscodeGate';
 import { FlaggedReceiptsView, getDuplicateReceiptGroups } from './components/FlaggedReceiptsView';
 import { CashExpensesPage, CashClosingPage } from './components/CashManagementPages';
+import { isCashCancelled } from './utils/cashAccounting';
 import { DEFAULT_CASH_EXPENSE_HEADS } from './utils/cashAccounting';
 import { ArrowRight, CheckCircle2, Coins, FileSpreadsheet, Sparkles, Users } from 'lucide-react';
 
@@ -136,7 +137,7 @@ export default function App() {
   const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(() => getStoredSchoolProfile());
   const [dailyTarget, setDailyTarget] = useState<number>(() => getDailyCollectionTarget());
   const [dayCloseRecords, setDayCloseRecords] = useState<Record<string, DayCloseRecord>>(() => getDayCloseRecords());
-  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => getStoredCashExpenses().filter((expense) => !expense.isDeleted));
+  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => getStoredCashExpenses().map((expense) => ({ ...expense, isCancelled: isCashCancelled(expense) })));
   const [cashExpenseHeads, setCashExpenseHeads] = useState<string[]>(() => Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...getStoredCashExpenseHeads()])));
   const [cashHandovers, setCashHandovers] = useState<CashHandover[]>(() => getStoredCashHandovers());
   const [cashBackendReady, setCashBackendReady] = useState(false);
@@ -274,7 +275,7 @@ export default function App() {
     if (data.tolerance) setTolerance((prev) => ({ ...prev, ...data.tolerance }));
     if (typeof data.dailyTarget === 'number') setDailyTarget(data.dailyTarget);
     if (data.dayCloseRecords) setDayCloseRecords(data.dayCloseRecords);
-    if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses.filter((expense: CashExpense) => !expense.isDeleted));
+    if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses.map((expense: CashExpense) => ({ ...expense, isCancelled: isCashCancelled(expense) })));
     if (Array.isArray(data.cashExpenseHeads)) setCashExpenseHeads(Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...data.cashExpenseHeads])));
     if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers.map((handover: CashHandover) => ({ ...handover, channel: handover.channel === 'Online' ? 'Online' : 'Cash' })));
     setCashBackendReady(Number(data.cashAccountingVersion) >= 3);
@@ -769,10 +770,10 @@ export default function App() {
     return result.data.expense;
   };
 
-  const handleDeleteCashExpense = async (expenseId: string) => {
-    const result = await deleteCashExpenseRepo(scriptUrl, expenseId);
-    if (!result.success) throw new Error(result.error || 'Unable to delete cash expense.');
-    setCashExpenses((current) => current.filter((item) => item.id !== expenseId));
+  const handleCancelCashExpense = async (expenseId: string) => {
+    const result = await cancelCashExpenseRepo(scriptUrl, expenseId);
+    if (!result.success) throw new Error(result.error || 'Unable to cancel cash expense.');
+    setCashExpenses((current) => current.map((item) => item.id === expenseId ? { ...item, isCancelled: true, cancelledAt: new Date().toISOString() } : item));
   };
 
   const handleAddCashExpenseHead = async (head: string) => {
@@ -787,9 +788,9 @@ export default function App() {
     await refreshFromSheets(true);
   };
 
-  const handleUpdateCashHandover = async (handover: CashHandover) => {
-    const result = await updateCashHandoverRepo(scriptUrl, handover);
-    if (!result.success) throw new Error(result.error || 'Unable to update cash handover.');
+  const handleCancelCashHandover = async (handoverId: string) => {
+    const result = await cancelCashHandoverRepo(scriptUrl, handoverId);
+    if (!result.success) throw new Error(result.error || 'Unable to cancel cash handover.');
     await refreshFromSheets(true);
   };
 
@@ -911,7 +912,7 @@ export default function App() {
             asOfDate={asOfDate}
             isSheetsConnected={isSheetsConnected && cashBackendReady}
             onSave={handleAddCashExpense}
-            onDelete={handleDeleteCashExpense}
+            onCancel={handleCancelCashExpense}
             onAddExpenseHead={handleAddCashExpenseHead}
             onBack={() => handleSetCurrentView('LEDGER')}
           />
@@ -926,7 +927,7 @@ export default function App() {
             asOfDate={asOfDate}
             isSheetsConnected={isSheetsConnected && cashBackendReady}
             onSaveHandover={handleAddCashHandover}
-            onUpdateHandover={handleUpdateCashHandover}
+            onCancelHandover={handleCancelCashHandover}
             onBack={() => handleSetCurrentView('LEDGER')}
           />
         ) : currentView === 'TRIAL_VERIFICATION' ? (

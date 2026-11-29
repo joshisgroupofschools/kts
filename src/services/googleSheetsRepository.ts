@@ -258,8 +258,8 @@ export async function updateCashExpenseRepo(
   return callAppsScriptAction(scriptUrl, 'updateCashExpense', { expense });
 }
 
-export async function deleteCashExpenseRepo(scriptUrl: string, expenseId: string): Promise<GoogleSheetsResponse> {
-  return callAppsScriptAction(scriptUrl, 'deleteCashExpense', { expenseId });
+export async function cancelCashExpenseRepo(scriptUrl: string, expenseId: string): Promise<GoogleSheetsResponse> {
+  return callAppsScriptAction(scriptUrl, 'cancelCashExpense', { expenseId });
 }
 
 export async function addCashExpenseHeadRepo(scriptUrl: string, head: string): Promise<GoogleSheetsResponse<{ heads: string[] }>> {
@@ -273,11 +273,8 @@ export async function addCashHandoverRepo(
   return callAppsScriptAction(scriptUrl, 'addCashHandover', { handover });
 }
 
-export async function updateCashHandoverRepo(
-  scriptUrl: string,
-  handover: CashHandover
-): Promise<GoogleSheetsResponse<{ handover: CashHandover }>> {
-  return callAppsScriptAction(scriptUrl, 'updateCashHandover', { handover });
+export async function cancelCashHandoverRepo(scriptUrl: string, handoverId: string): Promise<GoogleSheetsResponse> {
+  return callAppsScriptAction(scriptUrl, 'cancelCashHandover', { handoverId });
 }
 
 export async function importChunkRepo(

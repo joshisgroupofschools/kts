@@ -149,7 +149,8 @@ function handleAction(action, payload) {
       return addCashExpenseHandler(ss, payload);
 
     case 'deleteCashExpense':
-      return deleteCashExpenseHandler(ss, payload);
+    case 'cancelCashExpense':
+      return cancelCashExpenseHandler(ss, payload);
 
     case 'addCashExpenseHead':
       return addCashExpenseHeadHandler(ss, payload);
@@ -161,7 +162,10 @@ function handleAction(action, payload) {
       return addCashHandoverHandler(ss, payload);
 
     case 'updateCashHandover':
-      return updateCashHandoverHandler(ss, payload);
+      return createJsonResponse({ success: false, error: 'Saved handovers are final. Cancel the handover to correct it.', serverTime: new Date().toISOString() });
+
+    case 'cancelCashHandover':
+      return cancelCashHandoverHandler(ss, payload);
 
     case 'reopenDay':
       return reopenDayHandler(ss, payload);
@@ -1142,17 +1146,17 @@ function ensureCashExpenseSheet(ss) {
   var sheet = ss.getSheetByName(TAB_NAMES.CASH_EXPENSES);
   if (!sheet) {
     sheet = ss.insertSheet(TAB_NAMES.CASH_EXPENSES);
-    var headers = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt'];
+    var headers = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt'];
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
   } else if (!sheet.getLastColumn()) {
-    var emptyHeaders = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt'];
+    var emptyHeaders = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt'];
     sheet.appendRow(emptyHeaders);
     sheet.getRange(1, 1, 1, emptyHeaders.length).setFontWeight('bold').setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
   } else {
-    ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt']);
+    ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt']);
   }
   return sheet;
 }
@@ -1202,22 +1206,18 @@ function getCashExpenseHeadNames(ss) {
 
 function ensureCashHandoverSheet(ss) {
   var sheet = ss.getSheetByName(TAB_NAMES.CASH_HANDOVERS);
+  var headers = ['id', 'voucherNo', 'date', 'againstDate', 'recipient', 'amount', 'channel', 'remarks', 'createdAt', 'updatedAt', 'isCancelled', 'cancelledAt'];
   if (!sheet) {
     sheet = ss.insertSheet(TAB_NAMES.CASH_HANDOVERS);
-    var headers = ['id', 'date', 'recipient', 'amount', 'channel', 'createdAt', 'updatedAt'];
+    sheet.appendRow(headers);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
+    sheet.setFrozenRows(1);
+  } else if (!sheet.getLastColumn()) {
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
   } else {
-    var lastColumn = sheet.getLastColumn();
-    if (!lastColumn) {
-      var headers = ['id', 'date', 'recipient', 'amount', 'channel', 'createdAt', 'updatedAt'];
-      sheet.appendRow(headers);
-      sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
-      sheet.setFrozenRows(1);
-    } else if (sheet.getRange(1, 1, 1, lastColumn).getValues()[0].indexOf('channel') < 0) {
-      sheet.getRange(1, lastColumn + 1).setValue('channel').setFontWeight('bold').setBackground('#f1f5f9');
-    }
+    ensureCashSheetColumns(sheet, headers.slice(1));
   }
   return sheet;
 }
@@ -1253,30 +1253,31 @@ function addCashExpenseHandler(ss, payload) {
   expense.createdAt = now;
   expense.updatedAt = now;
   expense.isDeleted = false;
+  expense.isCancelled = false;
   upsertRows(sheet, 1, [expense]);
   return createJsonResponse({ success: true, data: { expense: expense }, message: 'Cash expense saved.', serverTime: now });
 }
 
 function updateCashExpenseHandler(ss, payload) {
-  return createJsonResponse({ success: false, error: 'Saved vouchers are final. Delete the voucher and create a new one to correct it.', serverTime: new Date().toISOString() });
+  return createJsonResponse({ success: false, error: 'Saved vouchers are final. Cancel the voucher and create a new one to correct it.', serverTime: new Date().toISOString() });
 }
 
-function deleteCashExpenseHandler(ss, payload) {
+function cancelCashExpenseHandler(ss, payload) {
   var expenseId = String(payload.expenseId || '');
   var sheet = ss.getSheetByName(TAB_NAMES.CASH_EXPENSES);
   if (!sheet || !expenseId) return createJsonResponse({ success: false, error: 'Cash expense was not found.', serverTime: new Date().toISOString() });
-  ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt']);
+  ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt']);
   var existing = getSheetDataAsJson(sheet).filter(function(row) { return String(row.id) === expenseId; })[0];
   if (!existing) return createJsonResponse({ success: false, error: 'Cash expense was not found.', serverTime: new Date().toISOString() });
-  if (existing.isDeleted === true || String(existing.isDeleted).toLowerCase() === 'true') {
-    return createJsonResponse({ success: true, message: 'Cash expense was already deleted.', serverTime: new Date().toISOString() });
+  if (existing.isCancelled === true || String(existing.isCancelled).toLowerCase() === 'true' || existing.isDeleted === true || String(existing.isDeleted).toLowerCase() === 'true') {
+    return createJsonResponse({ success: true, message: 'Cash expense was already cancelled.', serverTime: new Date().toISOString() });
   }
   var now = new Date().toISOString();
-  existing.isDeleted = true;
-  existing.deletedAt = now;
+  existing.isCancelled = true;
+  existing.cancelledAt = now;
   existing.updatedAt = now;
   upsertRows(sheet, 1, [existing]);
-  return createJsonResponse({ success: true, message: 'Cash expense deleted.', serverTime: now });
+  return createJsonResponse({ success: true, data: { expense: existing }, message: 'Cash expense cancelled.', serverTime: now });
 }
 
 function addCashExpenseHeadHandler(ss, payload) {
@@ -1299,32 +1300,98 @@ function validateCashHandover(handover) {
     ['Cash', 'Online'].indexOf(channel) >= 0;
 }
 
+function formatCashVoucherDate(value) {
+  var parts = String(value || '').split('-');
+  if (parts.length !== 3) return String(value || '');
+  var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return parts[2] + ' ' + months[Number(parts[1]) - 1] + ' ' + parts[0];
+}
+
+function getCashHandoverAvailability(ss, proposed) {
+  var channel = proposed.channel || 'Cash';
+  var start = '2026-11-14';
+  var end = proposed.date;
+  var transactions = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.TRANSACTIONS));
+  var expenses = channel === 'Cash' ? getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_EXPENSES)) : [];
+  var handovers = getSheetDataAsJson(ensureCashHandoverSheet(ss));
+  transactions.forEach(function(row) { var date = String(row.date || '').slice(0, 10); if (date > end) end = date; });
+  expenses.forEach(function(row) { if (String(row.date || '') > end) end = String(row.date); });
+  handovers.forEach(function(row) { if (String(row.date || '') > end) end = String(row.date); });
+  var opening = 0;
+  var availableAtHandoverDate = 0;
+  var allowed = true;
+  var cursor = new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1, Number(start.slice(8, 10))));
+  var last = new Date(Date.UTC(Number(end.slice(0, 4)), Number(end.slice(5, 7)) - 1, Number(end.slice(8, 10))));
+  while (cursor <= last) {
+    var date = cursor.toISOString().slice(0, 10);
+    var received = transactions.reduce(function(sum, row) {
+      var rowDate = String(row.date || '').slice(0, 10);
+      var rowChannel = String(row.paymentMode || '') === 'Cash' ? 'Cash' : 'Online';
+      var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
+      return sum + (!cancelled && rowChannel === channel && rowDate === date ? Number(row.amount || 0) : 0);
+    }, 0);
+    var spent = expenses.reduce(function(sum, row) {
+      var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
+      return sum + (!cancelled && String(row.date || '') === date ? Number(row.amount || 0) : 0);
+    }, 0);
+    var available = opening + received - spent;
+    if (date === proposed.date) {
+      var alreadyHandedThatDay = handovers.reduce(function(sum, row) {
+        var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
+        var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
+        return sum + (!cancelled && rowChannel === channel && String(row.date || '') === date ? Number(row.amount || 0) : 0);
+      }, 0);
+      availableAtHandoverDate = available - alreadyHandedThatDay;
+    }
+    var handed = handovers.reduce(function(sum, row) {
+      var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
+      var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
+      return sum + (!cancelled && rowChannel === channel && String(row.date || '') === date ? Number(row.amount || 0) : 0);
+    }, 0);
+    if (date === proposed.date) handed += Number(proposed.amount || 0);
+    var closing = available - handed;
+    if (date >= proposed.date && closing < -0.005) allowed = false;
+    opening = closing;
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return { allowed: allowed, available: Math.max(0, availableAtHandoverDate) };
+}
+
 function addCashHandoverHandler(ss, payload) {
   var handover = payload.handover || {};
-  if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
+  if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Handover date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
   handover.channel = handover.channel === 'Online' ? 'Online' : 'Cash';
+  handover.againstDate = handover.againstDate || handover.date;
+  if (!isValidCashDate(handover.againstDate) || String(handover.againstDate) < '2026-11-14' || String(handover.againstDate) > String(handover.date)) return createJsonResponse({ success: false, error: 'Choose a valid date on or before the handover date for the amount to be against.', serverTime: new Date().toISOString() });
+  var availability = getCashHandoverAvailability(ss, handover);
+  if (!availability.allowed) return createJsonResponse({ success: false, error: 'This handover exceeds the available ' + handover.channel.toLowerCase() + ' balance of INR ' + availability.available.toLocaleString('en-IN') + '.', serverTime: new Date().toISOString() });
   var now = new Date().toISOString();
   handover.id = handover.id || Utilities.getUuid();
+  var existing = getSheetDataAsJson(ensureCashHandoverSheet(ss));
+  var maxVoucher = existing.reduce(function(maximum, row) { var match = String(row.voucherNo || '').match(/^HND-(\d+)$/i); return match ? Math.max(maximum, Number(match[1])) : maximum; }, existing.length);
+  handover.voucherNo = 'HND-' + String(maxVoucher + 1).padStart(3, '0');
   handover.amount = Number(handover.amount);
+  handover.remarks = 'Handover amount against ' + formatCashVoucherDate(handover.againstDate) + '; handed over on ' + formatCashVoucherDate(handover.date) + '.';
+  handover.isCancelled = false;
   handover.createdAt = now;
   handover.updatedAt = now;
   upsertRows(ensureCashHandoverSheet(ss), 1, [handover]);
   return createJsonResponse({ success: true, data: { handover: handover }, message: 'Cash handover saved.', serverTime: now });
 }
 
-function updateCashHandoverHandler(ss, payload) {
-  var handover = payload.handover || {};
+function cancelCashHandoverHandler(ss, payload) {
+  var handoverId = String(payload.handoverId || '');
   var sheet = ensureCashHandoverSheet(ss);
-  if (!sheet || !handover.id) return createJsonResponse({ success: false, error: 'Cash handover was not found.', serverTime: new Date().toISOString() });
-  var existing = getSheetDataAsJson(sheet).filter(function(row) { return String(row.id) === String(handover.id); })[0];
+  if (!handoverId) return createJsonResponse({ success: false, error: 'Cash handover was not found.', serverTime: new Date().toISOString() });
+  var existing = getSheetDataAsJson(sheet).filter(function(row) { return String(row.id) === handoverId; })[0];
   if (!existing) return createJsonResponse({ success: false, error: 'Cash handover was not found.', serverTime: new Date().toISOString() });
-  if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
-  handover.channel = handover.channel === 'Online' ? 'Online' : 'Cash';
-  handover.createdAt = existing.createdAt;
-  handover.updatedAt = new Date().toISOString();
-  handover.amount = Number(handover.amount);
-  upsertRows(sheet, 1, [handover]);
-  return createJsonResponse({ success: true, data: { handover: handover }, message: 'Cash handover updated.', serverTime: handover.updatedAt });
+  if (existing.isCancelled === true || String(existing.isCancelled).toLowerCase() === 'true') return createJsonResponse({ success: true, message: 'Cash handover was already cancelled.', serverTime: new Date().toISOString() });
+  var now = new Date().toISOString();
+  existing.isCancelled = true;
+  existing.cancelledAt = now;
+  existing.updatedAt = now;
+  upsertRows(sheet, 1, [existing]);
+  return createJsonResponse({ success: true, data: { handover: existing }, message: 'Cash handover cancelled.', serverTime: now });
 }
 
 function closeDayHandler(ss, payload) {

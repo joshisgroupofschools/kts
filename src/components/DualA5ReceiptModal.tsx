@@ -63,7 +63,53 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
       : mappedAllocations;
 
   const handlePrint = () => {
-    window.print();
+    const source = receiptPrintRef.current;
+    if (!source) return;
+    const frame = document.createElement('iframe');
+    frame.setAttribute('title', 'Fee receipt print preview');
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(frame);
+    const printDocument = frame.contentDocument;
+    const printWindow = frame.contentWindow;
+    if (!printDocument || !printWindow) {
+      frame.remove();
+      return;
+    }
+    const stylesheets = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'))
+      .map((link) => `<link rel="stylesheet" href="${link.href.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`)
+      .join('');
+    printDocument.open();
+    printDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>Fee Receipt</title>${stylesheets}<style>
+      @page { size: A4 landscape; margin: 6mm; }
+      * { box-sizing: border-box; }
+      html, body { width: 297mm !important; height: 210mm !important; min-height: 210mm !important; max-height: 210mm !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #fff !important; color: #000 !important; }
+      #receipt-print-root { position: absolute; left: 6mm; top: 6mm; display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; width: 285mm; height: 198mm; margin: 0; padding: 3mm; overflow: hidden; background: #fff; }
+      .receipt-single-box { height: 160mm !important; min-height: 0 !important; align-self: start !important; overflow: hidden !important; break-inside: avoid !important; border: 2px solid #000 !important; border-radius: 4px !important; padding: 5mm !important; box-shadow: none !important; color: #000 !important; background: #fff !important; font-size: 11.5px !important; line-height: 1.35 !important; display: flex !important; flex-direction: column !important; justify-content: flex-start !important; }
+      .receipt-single-box h2 { font-size: 15px !important; line-height: 1.1 !important; }
+      .receipt-single-box table { font-size: 10.5px !important; }
+      .receipt-single-box th, .receipt-single-box td { padding-top: 1mm !important; padding-bottom: 1mm !important; }
+    </style></head><body></body></html>`);
+    printDocument.close();
+    const root = source.cloneNode(true) as HTMLDivElement;
+    root.removeAttribute('ref');
+    root.removeAttribute('id');
+    root.removeAttribute('class');
+    root.id = 'receipt-print-root';
+    printDocument.body.appendChild(root);
+    let attempts = 0;
+    const printWhenReady = () => {
+      const links = Array.from(printDocument.querySelectorAll('link[rel="stylesheet"]'));
+      const ready = links.every((link) => (link as HTMLLinkElement).sheet);
+      if (ready || attempts++ > 80) {
+        printWindow.addEventListener('afterprint', () => frame.remove(), { once: true });
+        printWindow.focus();
+        printWindow.print();
+        window.setTimeout(() => frame.remove(), 120_000);
+      } else {
+        window.setTimeout(printWhenReady, 100);
+      }
+    };
+    printWhenReady();
   };
 
   const SingleReceiptCard = ({ copyType }: { copyType: 'PARENT COPY' | 'OFFICE COPY' }) => (
@@ -282,7 +328,7 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
               type="button"
               onClick={handlePrint}
               className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black shadow-md transition-all cursor-pointer active:scale-95"
-              title="Print directly (A4 landscape with dual A5 copies)"
+              title="Print two A5 copies on one landscape sheet"
             >
               <Printer className="w-4 h-4" />
               <span>Print Official Receipt</span>
@@ -313,8 +359,6 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
         {/* Print Stylesheet guaranteeing 1:1 identical appearance */}
         <style>{`
           @media print {
-            @page { size: A4 landscape !important; margin: 6mm !important; }
-            html, body { width: 297mm !important; height: 210mm !important; min-height: 210mm !important; max-height: 210mm !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
             body {
               background: #ffffff !important;
               color: #000000 !important;
@@ -369,6 +413,10 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
             .receipt-single-box td {
               padding-top: 1mm !important;
               padding-bottom: 1mm !important;
+            }
+            @page {
+              size: A4 landscape;
+              margin: 6mm;
             }
           }
         `}</style>
