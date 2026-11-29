@@ -269,8 +269,8 @@ export default function App() {
     if (typeof data.dailyTarget === 'number') setDailyTarget(data.dailyTarget);
     if (data.dayCloseRecords) setDayCloseRecords(data.dayCloseRecords);
     if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses);
-    if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers);
-    setCashBackendReady(data.cashAccountingVersion === 1);
+    if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers.map((handover: CashHandover) => ({ ...handover, channel: handover.channel === 'Online' ? 'Online' : 'Cash' })));
+    setCashBackendReady(Number(data.cashAccountingVersion) >= 2);
   }, []);
 
   const refreshFromSheets = useCallback(async (showSpinner = false): Promise<boolean> => {

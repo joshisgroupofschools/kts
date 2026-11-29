@@ -1,12 +1,18 @@
-import { CashExpense, CashHandover, PaymentTransaction } from '../types';
+import { CashExpense, CashHandover, CashHandoverChannel, PaymentTransaction } from '../types';
 
-export const CASH_CLOSING_START_DATE = '2026-11-15';
+export const CASH_CLOSING_START_DATE = '2026-11-14';
+export const PRIOR_HANDOVER_START_DATE = '2026-05-01';
+export const PRIOR_HANDOVER_END_DATE = '2026-11-13';
+export const PRIOR_JOSHI_HANDOVER = 3_417_875;
+export const PRIOR_RAJESH_HANDOVER = 1_284_443;
 
 export interface DailyCashBalance {
   date: string;
   opening: number;
   received: number;
   expenses: number;
+  cashInHand: number;
+  handover: number;
   joshiHandover: number;
   rajeshHandover: number;
   closing: number;
@@ -24,31 +30,37 @@ function dateSequence(startDate: string, endDate: string): string[] {
   return dates;
 }
 
-/** Derive closing cash from receipts and editable source entries on every render. */
+/** Derive each channel's daily closing balance directly from receipts and handovers. */
 export function buildDailyCashBalances(
   transactions: PaymentTransaction[],
   expenses: CashExpense[],
   handovers: CashHandover[],
   endDate: string,
+  channel: CashHandoverChannel = 'Cash',
   startDate = CASH_CLOSING_START_DATE,
 ): DailyCashBalance[] {
   const receiptTotals = new Map<string, number>();
   transactions.forEach((transaction) => {
     const date = String(transaction.date || '').slice(0, 10);
-    if (transaction.paymentMode !== 'Cash' || transaction.isCancelled || date < startDate || date > endDate) return;
+    const receiptChannel: CashHandoverChannel = transaction.paymentMode === 'Cash' ? 'Cash' : 'Online';
+    if (receiptChannel !== channel || transaction.isCancelled || date < startDate || date > endDate) return;
     receiptTotals.set(date, (receiptTotals.get(date) || 0) + Number(transaction.amount || 0));
   });
 
   const expenseTotals = new Map<string, number>();
-  expenses.forEach((expense) => {
-    if (expense.date < startDate || expense.date > endDate) return;
-    expenseTotals.set(expense.date, (expenseTotals.get(expense.date) || 0) + Number(expense.amount || 0));
-  });
+  if (channel === 'Cash') {
+    expenses.forEach((expense) => {
+      if (expense.date < startDate || expense.date > endDate) return;
+      expenseTotals.set(expense.date, (expenseTotals.get(expense.date) || 0) + Number(expense.amount || 0));
+    });
+  }
 
   const joshiTotals = new Map<string, number>();
   const rajeshTotals = new Map<string, number>();
   handovers.forEach((handover) => {
-    if (handover.date < startDate || handover.date > endDate) return;
+    // Older records predate the channel field and belong to the cash register.
+    const handoverChannel = handover.channel || 'Cash';
+    if (handoverChannel !== channel || handover.date < startDate || handover.date > endDate) return;
     const totals = handover.recipient === 'Mr. Joshi' ? joshiTotals : rajeshTotals;
     totals.set(handover.date, (totals.get(handover.date) || 0) + Number(handover.amount || 0));
   });
@@ -59,8 +71,10 @@ export function buildDailyCashBalances(
     const expensesForDay = expenseTotals.get(date) || 0;
     const joshiHandover = joshiTotals.get(date) || 0;
     const rajeshHandover = rajeshTotals.get(date) || 0;
-    const closing = opening + received - expensesForDay - joshiHandover - rajeshHandover;
-    const row = { date, opening, received, expenses: expensesForDay, joshiHandover, rajeshHandover, closing };
+    const cashInHand = opening + received - expensesForDay;
+    const handover = joshiHandover + rajeshHandover;
+    const closing = cashInHand - handover;
+    const row = { date, opening, received, expenses: expensesForDay, cashInHand, handover, joshiHandover, rajeshHandover, closing };
     opening = closing;
     return row;
   });

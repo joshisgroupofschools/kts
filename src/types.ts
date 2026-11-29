@@ -119,6 +119,7 @@ export interface DayCloseRecord {
 
 export type CashExpenseHead = 'Maintenance' | 'Stationery' | 'Transport' | 'Miscellaneous';
 export type CashHandoverRecipient = 'Mr. Joshi' | 'Mr. Rajesh';
+export type CashHandoverChannel = 'Cash' | 'Online';
 
 export interface CashExpense {
   id: string;
@@ -136,6 +137,7 @@ export interface CashHandover {
   id: string;
   date: string; // YYYY-MM-DD
   recipient: CashHandoverRecipient;
+  channel: CashHandoverChannel;
   amount: number;
   createdAt: string;
   updatedAt: string;

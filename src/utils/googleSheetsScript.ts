@@ -539,7 +539,7 @@ function getBootstrapData(ss) {
       dayCloseRecords: dayCloseRecords,
       cashExpenses: cashExpenses,
       cashHandovers: cashHandovers,
-      cashAccountingVersion: 1,
+      cashAccountingVersion: 2,
       nextReceiptSequence: nextReceiptSequence,
       syncedAt: new Date().toISOString(),
       revision: getRevision()
@@ -1154,10 +1154,20 @@ function ensureCashHandoverSheet(ss) {
   var sheet = ss.getSheetByName(TAB_NAMES.CASH_HANDOVERS);
   if (!sheet) {
     sheet = ss.insertSheet(TAB_NAMES.CASH_HANDOVERS);
-    var headers = ['id', 'date', 'recipient', 'amount', 'createdAt', 'updatedAt'];
+    var headers = ['id', 'date', 'recipient', 'amount', 'channel', 'createdAt', 'updatedAt'];
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
+  } else {
+    var lastColumn = sheet.getLastColumn();
+    if (!lastColumn) {
+      var headers = ['id', 'date', 'recipient', 'amount', 'channel', 'createdAt', 'updatedAt'];
+      sheet.appendRow(headers);
+      sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
+      sheet.setFrozenRows(1);
+    } else if (sheet.getRange(1, 1, 1, lastColumn).getValues()[0].indexOf('channel') < 0) {
+      sheet.getRange(1, lastColumn + 1).setValue('channel').setFontWeight('bold').setBackground('#f1f5f9');
+    }
   }
   return sheet;
 }
@@ -1168,7 +1178,7 @@ function isValidCashDate(value) {
 
 function validateCashExpense(expense) {
   var heads = ['Maintenance', 'Stationery', 'Transport', 'Miscellaneous'];
-  return expense && isValidCashDate(expense.date) && String(expense.date) >= '2026-11-15' && Number(expense.amount) > 0 &&
+  return expense && isValidCashDate(expense.date) && String(expense.date) >= '2026-11-14' && Number(expense.amount) > 0 &&
     isFinite(Number(expense.amount)) && String(expense.paidTo || '').trim() &&
     heads.indexOf(String(expense.expenseHead || '')) >= 0;
 }
@@ -1214,13 +1224,16 @@ function updateCashExpenseHandler(ss, payload) {
 }
 
 function validateCashHandover(handover) {
-  return handover && isValidCashDate(handover.date) && String(handover.date) >= '2026-11-15' && Number(handover.amount) > 0 &&
-    isFinite(Number(handover.amount)) && ['Mr. Joshi', 'Mr. Rajesh'].indexOf(String(handover.recipient || '')) >= 0;
+  var channel = String(handover && handover.channel || 'Cash');
+  return handover && isValidCashDate(handover.date) && String(handover.date) >= '2026-11-14' && Number(handover.amount) > 0 &&
+    isFinite(Number(handover.amount)) && ['Mr. Joshi', 'Mr. Rajesh'].indexOf(String(handover.recipient || '')) >= 0 &&
+    ['Cash', 'Online'].indexOf(channel) >= 0;
 }
 
 function addCashHandoverHandler(ss, payload) {
   var handover = payload.handover || {};
   if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
+  handover.channel = handover.channel === 'Online' ? 'Online' : 'Cash';
   var now = new Date().toISOString();
   handover.id = handover.id || Utilities.getUuid();
   handover.amount = Number(handover.amount);
@@ -1232,11 +1245,12 @@ function addCashHandoverHandler(ss, payload) {
 
 function updateCashHandoverHandler(ss, payload) {
   var handover = payload.handover || {};
-  var sheet = ss.getSheetByName(TAB_NAMES.CASH_HANDOVERS);
+  var sheet = ensureCashHandoverSheet(ss);
   if (!sheet || !handover.id) return createJsonResponse({ success: false, error: 'Cash handover was not found.', serverTime: new Date().toISOString() });
   var existing = getSheetDataAsJson(sheet).filter(function(row) { return String(row.id) === String(handover.id); })[0];
   if (!existing) return createJsonResponse({ success: false, error: 'Cash handover was not found.', serverTime: new Date().toISOString() });
   if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
+  handover.channel = handover.channel === 'Online' ? 'Online' : 'Cash';
   handover.createdAt = existing.createdAt;
   handover.updatedAt = new Date().toISOString();
   handover.amount = Number(handover.amount);
