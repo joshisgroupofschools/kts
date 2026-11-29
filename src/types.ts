@@ -117,7 +117,7 @@ export interface DayCloseRecord {
   notes?: string;
 }
 
-export type CashExpenseHead = 'Maintenance' | 'Stationery' | 'Transport' | 'Miscellaneous';
+export type CashExpenseHead = string;
 export type CashHandoverRecipient = 'Mr. Joshi' | 'Mr. Rajesh';
 export type CashHandoverChannel = 'Cash' | 'Online';
 
@@ -131,6 +131,8 @@ export interface CashExpense {
   remarks: string;
   createdAt: string;
   updatedAt: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
 }
 
 export interface CashHandover {

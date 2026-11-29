@@ -55,6 +55,8 @@ import {
   restoreDataFromJson,
   saveClassConfigs,
   saveCashExpenses,
+  getStoredCashExpenseHeads,
+  saveCashExpenseHeads,
   saveCashHandovers,
   saveDailyCollectionTarget,
   saveDayCloseRecords,
@@ -85,7 +87,8 @@ import {
   updateTransactionSlipRepo,
   callAppsScriptAction,
   addCashExpenseRepo,
-  updateCashExpenseRepo,
+  deleteCashExpenseRepo,
+  addCashExpenseHeadRepo,
   addCashHandoverRepo,
   updateCashHandoverRepo,
 } from './services/googleSheetsRepository';
@@ -109,6 +112,7 @@ import { TodaysReceiptsModal } from './components/TodaysReceiptsModal';
 import { PasscodeGate } from './components/PasscodeGate';
 import { FlaggedReceiptsView, getDuplicateReceiptGroups } from './components/FlaggedReceiptsView';
 import { CashExpensesPage, CashClosingPage } from './components/CashManagementPages';
+import { DEFAULT_CASH_EXPENSE_HEADS } from './utils/cashAccounting';
 import { ArrowRight, CheckCircle2, Coins, FileSpreadsheet, Sparkles, Users } from 'lucide-react';
 
 const getTransportMonthsFromRemarks = (remarks?: string) => {
@@ -132,7 +136,8 @@ export default function App() {
   const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(() => getStoredSchoolProfile());
   const [dailyTarget, setDailyTarget] = useState<number>(() => getDailyCollectionTarget());
   const [dayCloseRecords, setDayCloseRecords] = useState<Record<string, DayCloseRecord>>(() => getDayCloseRecords());
-  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => getStoredCashExpenses());
+  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => getStoredCashExpenses().filter((expense) => !expense.isDeleted));
+  const [cashExpenseHeads, setCashExpenseHeads] = useState<string[]>(() => Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...getStoredCashExpenseHeads()])));
   const [cashHandovers, setCashHandovers] = useState<CashHandover[]>(() => getStoredCashHandovers());
   const [cashBackendReady, setCashBackendReady] = useState(false);
 
@@ -250,6 +255,7 @@ export default function App() {
   }, [schoolProfile]);
 
   useEffect(() => saveCashExpenses(cashExpenses), [cashExpenses]);
+  useEffect(() => saveCashExpenseHeads(cashExpenseHeads), [cashExpenseHeads]);
   useEffect(() => saveCashHandovers(cashHandovers), [cashHandovers]);
 
   const [isOnline, setIsOnline] = useState<boolean>(false);
@@ -268,9 +274,10 @@ export default function App() {
     if (data.tolerance) setTolerance((prev) => ({ ...prev, ...data.tolerance }));
     if (typeof data.dailyTarget === 'number') setDailyTarget(data.dailyTarget);
     if (data.dayCloseRecords) setDayCloseRecords(data.dayCloseRecords);
-    if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses);
+    if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses.filter((expense: CashExpense) => !expense.isDeleted));
+    if (Array.isArray(data.cashExpenseHeads)) setCashExpenseHeads(Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...data.cashExpenseHeads])));
     if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers.map((handover: CashHandover) => ({ ...handover, channel: handover.channel === 'Online' ? 'Online' : 'Cash' })));
-    setCashBackendReady(Number(data.cashAccountingVersion) >= 2);
+    setCashBackendReady(Number(data.cashAccountingVersion) >= 3);
   }, []);
 
   const refreshFromSheets = useCallback(async (showSpinner = false): Promise<boolean> => {
@@ -758,14 +765,20 @@ export default function App() {
   const handleAddCashExpense = async (expense: Omit<CashExpense, 'voucherNo' | 'createdAt' | 'updatedAt'>) => {
     const result = await addCashExpenseRepo(scriptUrl, expense);
     if (!result.success || !result.data?.expense) throw new Error(result.error || 'Unable to save cash expense.');
-    await refreshFromSheets(true);
+    setCashExpenses((current) => [result.data!.expense, ...current.filter((item) => item.id !== result.data!.expense.id)]);
     return result.data.expense;
   };
 
-  const handleUpdateCashExpense = async (expense: CashExpense) => {
-    const result = await updateCashExpenseRepo(scriptUrl, expense);
-    if (!result.success) throw new Error(result.error || 'Unable to update cash expense.');
-    await refreshFromSheets(true);
+  const handleDeleteCashExpense = async (expenseId: string) => {
+    const result = await deleteCashExpenseRepo(scriptUrl, expenseId);
+    if (!result.success) throw new Error(result.error || 'Unable to delete cash expense.');
+    setCashExpenses((current) => current.filter((item) => item.id !== expenseId));
+  };
+
+  const handleAddCashExpenseHead = async (head: string) => {
+    const result = await addCashExpenseHeadRepo(scriptUrl, head);
+    if (!result.success || !result.data?.heads) throw new Error(result.error || 'Unable to add expense head.');
+    setCashExpenseHeads(Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...result.data.heads])));
   };
 
   const handleAddCashHandover = async (handover: Omit<CashHandover, 'createdAt' | 'updatedAt'>) => {
@@ -891,13 +904,15 @@ export default function App() {
         {currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}
+            expenseHeads={cashExpenseHeads}
             currencySymbol={safeSchoolProfile.currencySymbol}
             schoolName={safeSchoolProfile.schoolName}
             schoolPhone={safeSchoolProfile.phone}
             asOfDate={asOfDate}
             isSheetsConnected={isSheetsConnected && cashBackendReady}
             onSave={handleAddCashExpense}
-            onUpdate={handleUpdateCashExpense}
+            onDelete={handleDeleteCashExpense}
+            onAddExpenseHead={handleAddCashExpenseHead}
             onBack={() => handleSetCurrentView('LEDGER')}
           />
         ) : currentView === 'CASH_CLOSING' ? (

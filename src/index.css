@@ -34,7 +34,6 @@
     font-variant-numeric: tabular-nums lining-nums;
   }
 }
-
 /* Custom Clean Scrollbars for dense accounting grids */
 ::-webkit-scrollbar {
   width: 7px;
@@ -334,39 +333,4 @@
   #modal-student-ledger .text-\[10px\] {
     font-size: 7px !important;
   }
-}
-
-
-@media print {
-  body:has(#cash-expense-print-root) * { visibility: hidden !important; }
-  #cash-expense-print-root, #cash-expense-print-root * { visibility: visible !important; }
-  #cash-expense-print-root {
-    display: block !important;
-    position: absolute !important;
-    inset: 0 !important;
-    width: 100% !important;
-    padding: 8mm !important;
-    background: white !important;
-  }
-  .cash-voucher-grid { position: fixed !important; inset: 0 !important; width: 285mm !important; height: 198mm !important; margin: 0 !important; padding: 3mm !important; box-sizing: border-box !important; display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 3mm !important; background: #fff !important; color: #000 !important; font: 11.5px/1.25 Arial, sans-serif !important; }
-  .cash-voucher { min-width: 0; height: 100%; box-sizing: border-box; border: 2px solid #000; border-radius: 4px; padding: 5mm; display: flex; flex-direction: column; break-inside: avoid; overflow: hidden; color: #000; background: #fff; }
-  .cash-voucher header { border-bottom: 2px solid #000; padding-bottom: 2.5mm; margin-bottom: 2.5mm; }
-  .cash-voucher-school { display: flex; align-items: flex-start; justify-content: space-between; gap: 3mm; }
-  .cash-voucher-school h2 { margin: 0; font-size: 17px; line-height: 1.15; font-weight: 900; text-transform: uppercase; }
-  .cash-voucher-school p { margin: 1mm 0 0; font-size: 10px; color: #374151; }
-  .cash-voucher-school strong { flex-shrink: 0; border: 1px solid #000; background: #f3f4f6; padding: 1mm 2mm; font-size: 10px; text-transform: uppercase; }
-  .cash-voucher-title { margin-top: 2.5mm; text-align: center; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; }
-  .cash-voucher-meta { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #000; margin-bottom: 2.5mm; }
-  .cash-voucher-meta div { padding: 1.5mm 2mm; }
-  .cash-voucher-meta div + div { border-left: 1px solid #000; }
-  .cash-voucher-meta span { color: #4b5563; font-weight: 600; }
-  .cash-voucher table { width: 100%; border-collapse: collapse; font-size: 11px; }
-  .cash-voucher th, .cash-voucher td { border: 1px solid #000; padding: 2mm; text-align: left; vertical-align: top; }
-  .cash-voucher th { width: 31%; background: #f3f4f6; font-weight: 800; }
-  .cash-voucher-total th, .cash-voucher-total td { border-top: 2px solid #000; background: #f3f4f6; font-weight: 900; font-size: 13px; }
-  .cash-voucher-total td { text-align: right; }
-  .cash-words { border: 1px dashed #000; background: #f9fafb; padding: 2.5mm; margin-top: 2.5mm; font-size: 10px; }
-  .cash-voucher footer { display: flex; justify-content: space-between; gap: 8mm; margin-top: auto; padding: 17mm 1mm 0; }
-  .cash-voucher footer span { width: 44%; border-top: 2px solid #000; padding-top: 1.5mm; text-align: center; font-size: 10px; font-weight: 800; }
-  @page { size: A4 landscape; margin: 0; }
 }

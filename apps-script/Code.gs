@@ -29,6 +29,7 @@ var TAB_NAMES = {
   AUDIT_LOG: 'AuditLog',
   MIGRATION_REPORT: 'MigrationReport',
   CASH_EXPENSES: 'CashExpenses',
+  CASH_EXPENSE_HEADS: 'CashExpenseHeads',
   CASH_HANDOVERS: 'CashHandovers'
 };
 
@@ -146,6 +147,12 @@ function handleAction(action, payload) {
 
     case 'addCashExpense':
       return addCashExpenseHandler(ss, payload);
+
+    case 'deleteCashExpense':
+      return deleteCashExpenseHandler(ss, payload);
+
+    case 'addCashExpenseHead':
+      return addCashExpenseHeadHandler(ss, payload);
 
     case 'updateCashExpense':
       return updateCashExpenseHandler(ss, payload);
@@ -434,6 +441,7 @@ function getBootstrapData(ss) {
   // new tabs or modify the spreadsheet merely by opening the app.
   var cashExpenses = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_EXPENSES));
   var cashHandovers = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_HANDOVERS));
+  var cashExpenseHeads = getCashExpenseHeadNames(ss);
 
   // Map Allocations back to Transactions
   var allocationInstallments = {};
@@ -529,8 +537,9 @@ function getBootstrapData(ss) {
       dailyTarget: dailyTarget,
       dayCloseRecords: dayCloseRecords,
       cashExpenses: cashExpenses,
+      cashExpenseHeads: cashExpenseHeads,
       cashHandovers: cashHandovers,
-      cashAccountingVersion: 2,
+      cashAccountingVersion: 3,
       nextReceiptSequence: nextReceiptSequence,
       syncedAt: new Date().toISOString(),
       revision: getRevision()
@@ -1133,12 +1142,62 @@ function ensureCashExpenseSheet(ss) {
   var sheet = ss.getSheetByName(TAB_NAMES.CASH_EXPENSES);
   if (!sheet) {
     sheet = ss.insertSheet(TAB_NAMES.CASH_EXPENSES);
-    var headers = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt'];
+    var headers = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt'];
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
+  } else if (!sheet.getLastColumn()) {
+    var emptyHeaders = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt'];
+    sheet.appendRow(emptyHeaders);
+    sheet.getRange(1, 1, 1, emptyHeaders.length).setFontWeight('bold').setBackground('#f1f5f9');
+    sheet.setFrozenRows(1);
+  } else {
+    ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt']);
   }
   return sheet;
+}
+
+function ensureCashSheetColumns(sheet, columns) {
+  var lastColumn = sheet.getLastColumn();
+  if (!lastColumn) return;
+  var headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+  columns.forEach(function(column) {
+    if (headers.indexOf(column) < 0) {
+      lastColumn += 1;
+      sheet.getRange(1, lastColumn).setValue(column).setFontWeight('bold').setBackground('#f1f5f9');
+      headers.push(column);
+    }
+  });
+}
+
+function ensureCashExpenseHeadsSheet(ss) {
+  var sheet = ss.getSheetByName(TAB_NAMES.CASH_EXPENSE_HEADS);
+  if (!sheet) {
+    sheet = ss.insertSheet(TAB_NAMES.CASH_EXPENSE_HEADS);
+    var headers = ['id', 'head', 'createdAt'];
+    sheet.appendRow(headers);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
+    sheet.setFrozenRows(1);
+  } else if (!sheet.getLastColumn()) {
+    var emptyHeaders = ['id', 'head', 'createdAt'];
+    sheet.appendRow(emptyHeaders);
+    sheet.getRange(1, 1, 1, emptyHeaders.length).setFontWeight('bold').setBackground('#f1f5f9');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function getCashExpenseHeadNames(ss) {
+  var heads = ['Maintenance', 'Stationery', 'Transport', 'Miscellaneous'];
+  var rows = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_EXPENSE_HEADS));
+  rows.forEach(function(row) { if (String(row.head || '').trim()) heads.push(String(row.head).trim()); });
+  var seen = {};
+  return heads.filter(function(head) {
+    var key = String(head).toLocaleLowerCase();
+    if (seen[key]) return false;
+    seen[key] = true;
+    return true;
+  });
 }
 
 function ensureCashHandoverSheet(ss) {
@@ -1167,8 +1226,8 @@ function isValidCashDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
 }
 
-function validateCashExpense(expense) {
-  var heads = ['Maintenance', 'Stationery', 'Transport', 'Miscellaneous'];
+function validateCashExpense(ss, expense) {
+  var heads = getCashExpenseHeadNames(ss);
   return expense && isValidCashDate(expense.date) && String(expense.date) >= '2026-11-14' && Number(expense.amount) > 0 &&
     isFinite(Number(expense.amount)) && String(expense.paidTo || '').trim() &&
     heads.indexOf(String(expense.expenseHead || '')) >= 0;
@@ -1176,7 +1235,7 @@ function validateCashExpense(expense) {
 
 function addCashExpenseHandler(ss, payload) {
   var expense = payload.expense || {};
-  if (!validateCashExpense(expense)) {
+  if (!validateCashExpense(ss, expense)) {
     return createJsonResponse({ success: false, error: 'Date, positive amount, Paid To, and a valid Expense Head are required.', serverTime: new Date().toISOString() });
   }
   var sheet = ensureCashExpenseSheet(ss);
@@ -1193,25 +1252,44 @@ function addCashExpenseHandler(ss, payload) {
   expense.remarks = String(expense.remarks || '').trim();
   expense.createdAt = now;
   expense.updatedAt = now;
+  expense.isDeleted = false;
   upsertRows(sheet, 1, [expense]);
   return createJsonResponse({ success: true, data: { expense: expense }, message: 'Cash expense saved.', serverTime: now });
 }
 
 function updateCashExpenseHandler(ss, payload) {
-  var expense = payload.expense || {};
+  return createJsonResponse({ success: false, error: 'Saved vouchers are final. Delete the voucher and create a new one to correct it.', serverTime: new Date().toISOString() });
+}
+
+function deleteCashExpenseHandler(ss, payload) {
+  var expenseId = String(payload.expenseId || '');
   var sheet = ss.getSheetByName(TAB_NAMES.CASH_EXPENSES);
-  if (!sheet || !expense.id) return createJsonResponse({ success: false, error: 'Cash expense was not found.', serverTime: new Date().toISOString() });
-  var existing = getSheetDataAsJson(sheet).filter(function(row) { return String(row.id) === String(expense.id); })[0];
+  if (!sheet || !expenseId) return createJsonResponse({ success: false, error: 'Cash expense was not found.', serverTime: new Date().toISOString() });
+  ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt']);
+  var existing = getSheetDataAsJson(sheet).filter(function(row) { return String(row.id) === expenseId; })[0];
   if (!existing) return createJsonResponse({ success: false, error: 'Cash expense was not found.', serverTime: new Date().toISOString() });
-  if (!validateCashExpense(expense)) return createJsonResponse({ success: false, error: 'Date, positive amount, Paid To, and a valid Expense Head are required.', serverTime: new Date().toISOString() });
-  expense.voucherNo = existing.voucherNo;
-  expense.createdAt = existing.createdAt;
-  expense.updatedAt = new Date().toISOString();
-  expense.amount = Number(expense.amount);
-  expense.paidTo = String(expense.paidTo).trim();
-  expense.remarks = String(expense.remarks || '').trim();
-  upsertRows(sheet, 1, [expense]);
-  return createJsonResponse({ success: true, data: { expense: expense }, message: 'Cash expense updated.', serverTime: expense.updatedAt });
+  if (existing.isDeleted === true || String(existing.isDeleted).toLowerCase() === 'true') {
+    return createJsonResponse({ success: true, message: 'Cash expense was already deleted.', serverTime: new Date().toISOString() });
+  }
+  var now = new Date().toISOString();
+  existing.isDeleted = true;
+  existing.deletedAt = now;
+  existing.updatedAt = now;
+  upsertRows(sheet, 1, [existing]);
+  return createJsonResponse({ success: true, message: 'Cash expense deleted.', serverTime: now });
+}
+
+function addCashExpenseHeadHandler(ss, payload) {
+  var head = String(payload.head || '').trim().replace(/\s+/g, ' ');
+  if (!head || head.length > 60) return createJsonResponse({ success: false, error: 'Enter an expense head of 1 to 60 characters.', serverTime: new Date().toISOString() });
+  var heads = getCashExpenseHeadNames(ss);
+  var existing = heads.filter(function(item) { return item.toLocaleLowerCase() === head.toLocaleLowerCase(); })[0];
+  if (existing) return createJsonResponse({ success: true, data: { heads: heads }, message: 'Expense head already exists.', serverTime: new Date().toISOString() });
+  var now = new Date().toISOString();
+  var id = Utilities.getUuid();
+  upsertRows(ensureCashExpenseHeadsSheet(ss), 1, [{ id: id, head: head, createdAt: now }]);
+  heads.push(head);
+  return createJsonResponse({ success: true, data: { heads: heads }, message: 'Expense head added.', serverTime: now });
 }
 
 function validateCashHandover(handover) {

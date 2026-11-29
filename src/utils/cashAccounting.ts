@@ -1,6 +1,7 @@
 import { CashExpense, CashHandover, CashHandoverChannel, PaymentTransaction } from '../types';
 
 export const CASH_CLOSING_START_DATE = '2026-11-14';
+export const DEFAULT_CASH_EXPENSE_HEADS = ['Maintenance', 'Stationery', 'Transport', 'Miscellaneous'];
 export const PRIOR_HANDOVER_START_DATE = '2026-05-01';
 export const PRIOR_HANDOVER_END_DATE = '2026-11-13';
 export const PRIOR_JOSHI_HANDOVER = 3_417_875;
@@ -50,7 +51,7 @@ export function buildDailyCashBalances(
   const expenseTotals = new Map<string, number>();
   if (channel === 'Cash') {
     expenses.forEach((expense) => {
-      if (expense.date < startDate || expense.date > endDate) return;
+      if (expense.isDeleted || expense.date < startDate || expense.date > endDate) return;
       expenseTotals.set(expense.date, (expenseTotals.get(expense.date) || 0) + Number(expense.amount || 0));
     });
   }

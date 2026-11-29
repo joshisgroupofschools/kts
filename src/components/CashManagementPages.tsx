@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Printer, Plus, Wallet, ReceiptText } from 'lucide-react';
+import { Printer, Plus, Wallet, ReceiptText, Trash2 } from 'lucide-react';
 import { CashExpense, CashExpenseHead, CashHandover, CashHandoverChannel, CashHandoverRecipient, PaymentTransaction } from '../types';
 import { buildDailyCashBalances, CASH_CLOSING_START_DATE, PRIOR_HANDOVER_END_DATE, PRIOR_HANDOVER_START_DATE, PRIOR_JOSHI_HANDOVER, PRIOR_RAJESH_HANDOVER } from '../utils/cashAccounting';
 import { formatCurrency, numberToWords } from '../utils/numberToWords';
 
 type ExpenseDraft = Omit<CashExpense, 'voucherNo' | 'createdAt' | 'updatedAt'>;
 type HandoverDraft = Omit<CashHandover, 'createdAt' | 'updatedAt'>;
-const HEADS: CashExpenseHead[] = ['Maintenance', 'Stationery', 'Transport', 'Miscellaneous'];
 const RECIPIENTS: CashHandoverRecipient[] = ['Mr. Joshi', 'Mr. Rajesh'];
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const money = (value: number, symbol: string) => formatCurrency(value, symbol);
@@ -20,33 +19,59 @@ const shortDate = (value: string) => value ? new Date(`${value}T00:00:00`).toLoc
 const inputClass = 'min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
 const buttonClass = 'inline-flex min-h-9 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50';
 
-export function CashExpensesPage({ expenses, currencySymbol, schoolName, schoolPhone, asOfDate, isSheetsConnected, onSave, onUpdate, onBack }: {
-  expenses: CashExpense[]; currencySymbol: string; schoolName: string; schoolPhone: string; asOfDate: string; isSheetsConnected: boolean;
-  onSave: (expense: ExpenseDraft) => Promise<CashExpense>; onUpdate: (expense: CashExpense) => Promise<void>; onBack: () => void;
+export function CashExpensesPage({ expenses, expenseHeads, currencySymbol, schoolName, schoolPhone, asOfDate, isSheetsConnected, onSave, onDelete, onAddExpenseHead, onBack }: {
+  expenses: CashExpense[]; expenseHeads: string[]; currencySymbol: string; schoolName: string; schoolPhone: string; asOfDate: string; isSheetsConnected: boolean;
+  onSave: (expense: ExpenseDraft) => Promise<CashExpense>; onDelete: (expenseId: string) => Promise<void>; onAddExpenseHead: (head: string) => Promise<void>; onBack: () => void;
 }) {
   const [date, setDate] = useState(today());
   const [amount, setAmount] = useState('');
   const [paidTo, setPaidTo] = useState('');
   const [head, setHead] = useState<CashExpenseHead>('Maintenance');
   const [remarks, setRemarks] = useState('');
+  const [newHead, setNewHead] = useState('');
+  const [headBusy, setHeadBusy] = useState(false);
   const [from, setFrom] = useState(CASH_CLOSING_START_DATE);
   const [to, setTo] = useState(asOfDate);
   const [filterHead, setFilterHead] = useState('ALL');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => setTo(asOfDate), [asOfDate]);
-  const periodExpenses = expenses.filter((item) => item.date >= CASH_CLOSING_START_DATE && item.date <= asOfDate);
+  const periodExpenses = expenses.filter((item) => !item.isDeleted && item.date >= CASH_CLOSING_START_DATE && item.date <= asOfDate);
   const total = periodExpenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const categoryTotals = HEADS.map((expenseHead) => ({
+  const categoryTotals = expenseHeads.map((expenseHead) => ({
     expenseHead,
     total: periodExpenses.filter((item) => item.expenseHead === expenseHead).reduce((sum, item) => sum + Number(item.amount || 0), 0),
   }));
-  const filtered = expenses.filter((item) => item.date >= from && item.date <= to && (filterHead === 'ALL' || item.expenseHead === filterHead)).sort((a,b) => b.date.localeCompare(a.date) || b.voucherNo.localeCompare(a.voucherNo));
+  const filtered = expenses.filter((item) => !item.isDeleted && item.date >= from && item.date <= to && (filterHead === 'ALL' || item.expenseHead === filterHead)).sort((a,b) => b.date.localeCompare(a.date) || b.voucherNo.localeCompare(a.voucherNo));
   const printVoucher = (expense: CashExpense) => {
-    const host = document.getElementById('cash-expense-print-root');
-    if (!host) return;
-    host.innerHTML = `<div class="cash-voucher-grid">${['OFFICE COPY','RECEIVER COPY'].map((copy) => `<article class="cash-voucher"><header><div class="cash-voucher-school"><div><h2>${escapeHtml(schoolName || 'KAKATIYA SCHOOL BODUPPAL')}</h2><p>Boduppal, Hyderabad · Phone: ${escapeHtml(schoolPhone || '98480xxxxx')}</p></div><strong>${copy}</strong></div><div class="cash-voucher-title">CASH EXPENSE VOUCHER</div></header><div class="cash-voucher-meta"><div><span>Voucher No:</span> <b>${escapeHtml(expense.voucherNo)}</b></div><div><span>Date:</span> <b>${shortDate(expense.date)}</b></div></div><table><tbody><tr><th>Paid To</th><td>${escapeHtml(expense.paidTo)}</td></tr><tr><th>Expense Head</th><td>${escapeHtml(expense.expenseHead)}</td></tr><tr><th>Remarks</th><td>${escapeHtml(expense.remarks || '—')}</td></tr><tr class="cash-voucher-total"><th>Amount</th><td>${money(expense.amount, currencySymbol)}</td></tr></tbody></table><div class="cash-words"><b>Amount in Words:</b> <i>${escapeHtml(amountWords(expense.amount))}</i></div><footer><span>Authorized Signature</span><span>Receiver Signature</span></footer></article>`).join('')}</div>`;
-    window.print();
+    const copies = ['OFFICE COPY', 'RECEIVER COPY'].map((copy) => `<article class="voucher"><header><div class="school"><div><h1>${escapeHtml(schoolName || 'KAKATIYA SCHOOL BODUPPAL')}</h1><p>Boduppal, Hyderabad · Phone: ${escapeHtml(schoolPhone || '98480xxxxx')}</p></div><strong>${copy}</strong></div><div class="title">CASH EXPENSE VOUCHER</div></header><div class="meta"><div><span>Voucher No:</span> <b>${escapeHtml(expense.voucherNo)}</b></div><div><span>Date:</span> <b>${escapeHtml(shortDate(expense.date))}</b></div></div><table><tbody><tr><th>Paid To</th><td>${escapeHtml(expense.paidTo)}</td></tr><tr><th>Expense Head</th><td>${escapeHtml(expense.expenseHead)}</td></tr><tr><th>Remarks</th><td>${escapeHtml(expense.remarks || '—')}</td></tr><tr class="total"><th>Amount</th><td>${escapeHtml(money(expense.amount, currencySymbol))}</td></tr></tbody></table><div class="words"><b>Amount in Words:</b> <i>${escapeHtml(amountWords(expense.amount))}</i></div><footer><span>Authorized Signature</span><span>Receiver Signature</span></footer></article>`).join('');
+    const printFrame = document.createElement('iframe');
+    printFrame.setAttribute('title', `Expense voucher ${expense.voucherNo}`);
+    printFrame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(printFrame);
+    const printDocument = printFrame.contentDocument;
+    const printWindow = printFrame.contentWindow;
+    if (!printDocument || !printWindow) {
+      printFrame.remove();
+      setError('Expense saved, but the print window could not be opened. Use Print in the register to try again.');
+      return;
+    }
+    printDocument.open();
+    printDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(expense.voucherNo)}</title><style>
+      @page{size:A4 landscape;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:297mm;height:210mm;overflow:hidden;background:#fff;color:#000;font:11.5px/1.25 Arial,sans-serif}
+      .voucher-grid{position:absolute;left:6mm;top:6mm;width:285mm;height:198mm;padding:3mm;display:grid;grid-template-columns:1fr 1fr;gap:3mm}
+      .voucher{height:192mm;min-width:0;border:2px solid #000;border-radius:4px;padding:5mm;display:flex;flex-direction:column;overflow:hidden;break-inside:avoid}
+      header{border-bottom:2px solid #000;padding-bottom:2.5mm;margin-bottom:2.5mm}.school{display:flex;justify-content:space-between;align-items:flex-start;gap:3mm}.school h1{margin:0;font-size:17px;line-height:1.15;font-weight:900;text-transform:uppercase}.school p{margin:1mm 0 0;font-size:10px;color:#374151}.school strong{flex-shrink:0;border:1px solid #000;background:#f3f4f6;padding:1mm 2mm;font-size:10px;text-transform:uppercase}.title{margin-top:2.5mm;text-align:center;font-size:12px;font-weight:900;letter-spacing:.08em}
+      .meta{display:grid;grid-template-columns:1fr 1fr;border:1px solid #000;margin-bottom:2.5mm}.meta div{padding:1.5mm 2mm}.meta div+div{border-left:1px solid #000}.meta span{color:#4b5563;font-weight:600}table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #000;padding:2mm;text-align:left;vertical-align:top}th{width:31%;background:#f3f4f6;font-weight:800}.total th,.total td{border-top:2px solid #000;background:#f3f4f6;font-weight:900;font-size:13px}.total td{text-align:right}.words{border:1px dashed #000;background:#f9fafb;padding:2.5mm;margin-top:2.5mm;font-size:10px}footer{display:flex;justify-content:space-between;gap:8mm;margin-top:auto;padding:17mm 1mm 0}footer span{width:44%;border-top:2px solid #000;padding-top:1.5mm;text-align:center;font-size:10px;font-weight:800}
+      @media print{html,body{width:297mm!important;height:210mm!important;margin:0!important}.voucher-grid{width:285mm!important;height:198mm!important;left:6mm!important;top:6mm!important}}
+    </style></head><body><main class="voucher-grid">${copies}</main></body></html>`);
+    printDocument.close();
+    printWindow.addEventListener('afterprint', () => printFrame.remove(), { once: true });
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      printWindow.focus();
+      printWindow.print();
+    }));
+    window.setTimeout(() => printFrame.remove(), 120_000);
   };
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -62,22 +87,28 @@ export function CashExpensesPage({ expenses, currencySymbol, schoolName, schoolP
       setError(reason instanceof Error ? reason.message : 'Unable to save expense.');
     } finally { setBusy(false); }
   }
-  async function editExpense(expense: CashExpense, key: 'date'|'amount'|'paidTo'|'expenseHead'|'remarks', value: string) {
-    if (!isSheetsConnected) return;
-    try {
-      const nextValue = key === 'amount' ? Number(value) : value;
-      if (key === 'amount' && (typeof nextValue !== 'number' || !Number.isFinite(nextValue) || nextValue <= 0)) return;
-      await onUpdate({ ...expense, [key]: nextValue });
-      setError('');
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to update expense.'); }
+  async function addExpenseHead(event: React.FormEvent) {
+    event.preventDefault();
+    const normalized = newHead.trim().replace(/\s+/g, ' ');
+    if (!normalized || expenseHeads.some((item) => item.toLocaleLowerCase() === normalized.toLocaleLowerCase())) return;
+    setHeadBusy(true);
+    try { await onAddExpenseHead(normalized); setHead(normalized); setNewHead(''); setError(''); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to add expense head.'); }
+    finally { setHeadBusy(false); }
+  }
+  async function deleteExpense(expense: CashExpense) {
+    if (!window.confirm(`Delete voucher ${expense.voucherNo}? It will be removed from the register and cash totals.`)) return;
+    try { await onDelete(expense.id); setError(''); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to delete expense.'); }
   }
   return <section className="cash-page space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><button onClick={onBack} className="mb-2 text-sm font-semibold text-emerald-700">← Back to Student Ledger</button><h1 className="text-xl font-bold text-slate-900">Cash Expenses</h1><p className="text-sm text-slate-500">Record and print cash expense vouchers.</p></div><div className="rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3"><div className="text-xs font-bold uppercase tracking-wide text-emerald-700">Total Cash Expenses</div><div className="text-2xl font-bold text-emerald-800">{money(total, currencySymbol)}</div><div className="text-xs text-slate-500">Since {shortDate(CASH_CLOSING_START_DATE)} to {shortDate(asOfDate)}</div></div></div>
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{categoryTotals.map(({expenseHead,total:headTotal})=><div key={expenseHead} className="rounded-lg border border-slate-200 bg-white px-4 py-3"><div className="text-xs font-semibold text-slate-500">{expenseHead}</div><div className="mt-1 font-bold tabular-nums text-slate-800">{money(headTotal,currencySymbol)}</div></div>)}</div>
     {!isSheetsConnected && <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Cash expense entries are read-only until the updated Cash module is deployed and connected.</div>}
     {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
-    <form onSubmit={submit} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="mb-3 flex items-center gap-2 font-bold text-slate-800"><Plus className="h-4 w-4 text-emerald-600"/>Add Expense</h2><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6"><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Date<input type="date" min={CASH_CLOSING_START_DATE} className={inputClass} value={date} onChange={(e)=>setDate(e.target.value)} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Amount<input type="number" min="0.01" step="0.01" className={inputClass} value={amount} onChange={(e)=>setAmount(e.target.value)} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Paid To<input className={inputClass} value={paidTo} onChange={(e)=>setPaidTo(e.target.value)} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Expense Head<select className={inputClass} value={head} onChange={(e)=>setHead(e.target.value as CashExpenseHead)}>{HEADS.map((item)=><option key={item}>{item}</option>)}</select></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600 sm:col-span-2">Remarks<input className={inputClass} value={remarks} onChange={(e)=>setRemarks(e.target.value)}/></label></div><div className="mt-3 flex justify-end"><button className={buttonClass} disabled={!isSheetsConnected || busy}><ReceiptText className="h-4 w-4"/>{busy?'Saving…':'Save & Print Expense Voucher'}</button></div></form>
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4"><div><h2 className="font-bold text-slate-800">Expense Register</h2><p className="text-xs text-slate-500">Changes recalculate the cash closing balance.</p></div><div className="flex flex-wrap gap-2"><input type="date" className={inputClass} value={from} onChange={(e)=>setFrom(e.target.value)}/><input type="date" className={inputClass} value={to} onChange={(e)=>setTo(e.target.value)}/><select className={inputClass} value={filterHead} onChange={(e)=>setFilterHead(e.target.value)}><option value="ALL">All expense heads</option>{HEADS.map((item)=><option key={item}>{item}</option>)}</select></div></div><div className="overflow-x-auto"><table className="min-w-[930px] w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-600"><tr>{['Date','Voucher No.','Paid To','Expense Head','Remarks','Amount','Action'].map((label)=><th key={label} className="px-3 py-2">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{filtered.map((expense)=><tr key={expense.id} className="hover:bg-slate-50"><td className="px-3 py-2"><ExpenseTextInput value={expense.date} disabled={!isSheetsConnected} label="Expense date" type="date" onSave={(value)=>editExpense(expense,'date',value)}/></td><td className="px-3 py-2 font-mono font-semibold">{expense.voucherNo}</td><td className="px-3 py-2"><ExpenseTextInput value={expense.paidTo} disabled={!isSheetsConnected} label="Paid to" onSave={(value)=>editExpense(expense,'paidTo',value)}/></td><td className="px-3 py-2"><select aria-label="Expense head" className={`${inputClass} min-h-8 px-2`} value={expense.expenseHead} disabled={!isSheetsConnected} onChange={(e)=>void editExpense(expense,'expenseHead',e.target.value)}>{HEADS.map((item)=><option key={item}>{item}</option>)}</select></td><td className="px-3 py-2"><ExpenseTextInput value={expense.remarks} disabled={!isSheetsConnected} label="Remarks" onSave={(value)=>editExpense(expense,'remarks',value)}/></td><td className="px-3 py-2 text-right font-bold tabular-nums"><ExpenseTextInput value={String(expense.amount)} disabled={!isSheetsConnected} label="Amount" type="number" onSave={(value)=>editExpense(expense,'amount',value)}/></td><td className="px-3 py-2"><button type="button" className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold" onClick={()=>printVoucher(expense)}><Printer className="h-3.5 w-3.5"/>Print</button></td></tr>)}{filtered.length===0&&<tr><td colSpan={7} className="p-8 text-center text-sm text-slate-500">No expenses match these filters.</td></tr>}</tbody><tfoot className="bg-slate-50 font-bold"><tr><td colSpan={5} className="px-3 py-2 text-right">Filtered total</td><td className="px-3 py-2 text-right">{money(filtered.reduce((sum,item)=>sum+Number(item.amount||0),0),currencySymbol)}</td><td/></tr></tfoot></table></div></div><div id="cash-expense-print-root" className="hidden"/>
+    <form onSubmit={addExpenseHead} className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="mr-auto"><h2 className="font-bold text-slate-800">Expense Heads</h2><p className="text-xs text-slate-500">Add a shared category for future expenses.</p></div><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">New expense head<input className={inputClass} value={newHead} onChange={(e)=>setNewHead(e.target.value)} maxLength={60} required/></label><button className={buttonClass} disabled={!isSheetsConnected||headBusy}><Plus className="h-4 w-4"/>{headBusy?'Adding…':'Add Expense Head'}</button></form>
+    <form onSubmit={submit} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="mb-3 flex items-center gap-2 font-bold text-slate-800"><Plus className="h-4 w-4 text-emerald-600"/>Add Expense</h2><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6"><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Date<input type="date" min={CASH_CLOSING_START_DATE} className={inputClass} value={date} onChange={(e)=>setDate(e.target.value)} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Amount<input type="number" min="0.01" step="0.01" className={inputClass} value={amount} onChange={(e)=>setAmount(e.target.value)} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Paid To<input className={inputClass} value={paidTo} onChange={(e)=>setPaidTo(e.target.value)} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Expense Head<select className={inputClass} value={head} onChange={(e)=>setHead(e.target.value)}>{expenseHeads.map((item)=><option key={item}>{item}</option>)}</select></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600 sm:col-span-2">Remarks<input className={inputClass} value={remarks} onChange={(e)=>setRemarks(e.target.value)}/></label></div><div className="mt-3 flex justify-end"><button className={buttonClass} disabled={!isSheetsConnected || busy}><ReceiptText className="h-4 w-4"/>{busy?'Saving…':'Save & Print Expense Voucher'}</button></div></form>
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4"><div><h2 className="font-bold text-slate-800">Expense Register</h2><p className="text-xs text-slate-500">Saved vouchers are final. Delete a voucher to remove it from cash totals.</p></div><div className="flex flex-wrap gap-2"><input type="date" className={inputClass} value={from} onChange={(e)=>setFrom(e.target.value)}/><input type="date" className={inputClass} value={to} onChange={(e)=>setTo(e.target.value)}/><select className={inputClass} value={filterHead} onChange={(e)=>setFilterHead(e.target.value)}><option value="ALL">All expense heads</option>{expenseHeads.map((item)=><option key={item}>{item}</option>)}</select></div></div><div className="overflow-x-auto"><table className="min-w-[930px] w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-600"><tr>{['Date','Voucher No.','Paid To','Expense Head','Remarks','Amount','Action'].map((label)=><th key={label} className="px-3 py-2">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{filtered.map((expense)=><tr key={expense.id} className="hover:bg-slate-50"><td className="px-3 py-2">{shortDate(expense.date)}</td><td className="px-3 py-2 font-mono font-semibold">{expense.voucherNo}</td><td className="px-3 py-2">{expense.paidTo}</td><td className="px-3 py-2">{expense.expenseHead}</td><td className="px-3 py-2">{expense.remarks||'—'}</td><td className="px-3 py-2 text-right font-bold tabular-nums">{money(expense.amount,currencySymbol)}</td><td className="px-3 py-2"><div className="flex items-center gap-2"><button type="button" className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold" onClick={()=>printVoucher(expense)}><Printer className="h-3.5 w-3.5"/>Print</button><button type="button" disabled={!isSheetsConnected} className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50" onClick={()=>void deleteExpense(expense)}><Trash2 className="h-3.5 w-3.5"/>Delete</button></div></td></tr>)}{filtered.length===0&&<tr><td colSpan={7} className="p-8 text-center text-sm text-slate-500">No expenses match these filters.</td></tr>}</tbody><tfoot className="bg-slate-50 font-bold"><tr><td colSpan={5} className="px-3 py-2 text-right">Filtered total</td><td className="px-3 py-2 text-right">{money(filtered.reduce((sum,item)=>sum+Number(item.amount||0),0),currencySymbol)}</td><td/></tr></tfoot></table></div></div>
   </section>;
 }
 
@@ -150,12 +181,6 @@ function HandoverEditEntry({item,editable,onUpdate}:{item:CashHandover;editable:
   useEffect(()=>{setDate(item.date);setRecipient(item.recipient);setAmount(String(item.amount));},[item.date,item.recipient,item.amount]);
   const save=()=>{const nextAmount=Number(amount);if(!date||!Number.isFinite(nextAmount)||nextAmount<=0)return;if(date!==item.date||recipient!==item.recipient||nextAmount!==item.amount)void onUpdate({...item,date,recipient,amount:nextAmount});};
   return <div className="flex items-center gap-1"><input aria-label="Handover date" type="date" min={CASH_CLOSING_START_DATE} disabled={!editable} className="w-[7.5rem] rounded border border-slate-200 bg-white px-1 py-1 text-[11px]" value={date} onChange={(e)=>setDate(e.target.value)} onBlur={save}/><select aria-label="Handover recipient" disabled={!editable} className="w-[6.2rem] rounded border border-slate-200 bg-white px-1 py-1 text-[11px]" value={recipient} onChange={(e)=>setRecipient(e.target.value as CashHandoverRecipient)} onBlur={save}>{RECIPIENTS.map((person)=><option key={person}>{person}</option>)}</select><input aria-label={`${item.recipient} handover amount`} type="number" min="0.01" step="0.01" disabled={!editable} className="w-24 rounded border border-transparent bg-transparent px-1 py-0.5 text-right hover:border-slate-300 focus:border-emerald-500 focus:bg-white" value={amount} onChange={(e)=>setAmount(e.target.value)} onBlur={save}/></div>;
-}
-
-function ExpenseTextInput({value,disabled,label,type='text',onSave}:{value:string;disabled:boolean;label:string;type?:string;onSave:(value:string)=>Promise<void>}){
-  const [draft,setDraft]=useState(value);
-  useEffect(()=>setDraft(value),[value]);
-  return <input aria-label={label} type={type} min={type==='number'?0.01:undefined} step={type==='number'?'0.01':undefined} className={`${inputClass} min-h-8 w-full px-2`} value={draft} disabled={disabled} onChange={(e)=>setDraft(e.target.value)} onBlur={()=>{if(draft!==value)void onSave(draft);}}/>;
 }
 
 function escapeHtml(value:string){return value.replace(/[&<>"']/g,(char)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]||char));}

@@ -258,6 +258,14 @@ export async function updateCashExpenseRepo(
   return callAppsScriptAction(scriptUrl, 'updateCashExpense', { expense });
 }
 
+export async function deleteCashExpenseRepo(scriptUrl: string, expenseId: string): Promise<GoogleSheetsResponse> {
+  return callAppsScriptAction(scriptUrl, 'deleteCashExpense', { expenseId });
+}
+
+export async function addCashExpenseHeadRepo(scriptUrl: string, head: string): Promise<GoogleSheetsResponse<{ heads: string[] }>> {
+  return callAppsScriptAction(scriptUrl, 'addCashExpenseHead', { head });
+}
+
 export async function addCashHandoverRepo(
   scriptUrl: string,
   handover: Omit<CashHandover, 'createdAt' | 'updatedAt'>

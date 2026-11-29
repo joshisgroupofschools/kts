@@ -47,6 +47,7 @@ const STORAGE_KEYS = {
   DAY_CLOSE_RECORDS: 'sfc_day_close_records_v2',
   DAILY_TARGET: 'sfc_daily_collection_target_v2',
   CASH_EXPENSES: 'sfc_cash_expenses_v1',
+  CASH_EXPENSE_HEADS: 'sfc_cash_expense_heads_v1',
   CASH_HANDOVERS: 'sfc_cash_handovers_v1',
 };
 
@@ -514,6 +515,23 @@ export function saveCashExpenses(expenses: CashExpense[]) {
     localStorage.setItem(STORAGE_KEYS.CASH_EXPENSES, JSON.stringify(expenses));
   } catch (err) {
     console.error('Failed to save cached cash expenses:', err);
+  }
+}
+
+export function getStoredCashExpenseHeads(): string[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CASH_EXPENSE_HEADS);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCashExpenseHeads(heads: string[]) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.CASH_EXPENSE_HEADS, JSON.stringify(heads));
+  } catch (err) {
+    console.error('Failed to save cached cash expense heads:', err);
   }
 }
 
