@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { getKolkataToday } from '../utils/dateUtils';
 import {
@@ -81,6 +81,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   }, [filteredInstallments, summary.installments, initialFeeType, currentDate]);
 
   const [paymentAmount, setPaymentAmount] = useState<number>(initialAmount);
+  const saveAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
   const [referenceNo, setReferenceNo] = useState('');
   const [remarks, setRemarks] = useState('');
@@ -168,9 +169,21 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false,
     }).format(now);
     const fullDateTime = `${paymentDate} ${timeStr}`;
+    const fingerprint = JSON.stringify({
+      studentId: student.id,
+      paymentDate,
+      paymentAmount,
+      paymentMode,
+      referenceNo: referenceNo.trim(),
+      remarks: remarks.trim(),
+      allocations: allocations.map(({ installmentId, allocatedAmount }) => [installmentId, allocatedAmount]),
+    });
+    if (!saveAttempt.current || saveAttempt.current.fingerprint !== fingerprint) {
+      saveAttempt.current = { fingerprint, id: `pay_${crypto.randomUUID()}` };
+    }
 
     const newTransaction: PaymentTransaction = {
-      id: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      id: saveAttempt.current.id,
       receiptNo: previewReceiptNo,
       studentId: student.id,
       studentName: student.name,
@@ -189,6 +202,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     setIsSaving(true);
     try {
       await onSavePayment(newTransaction, allocations);
+      saveAttempt.current = null;
       confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
     } catch (error: any) {
       setErrorMsg(error?.message || 'Unable to save to the central database. No changes were recorded.');

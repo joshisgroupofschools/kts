@@ -404,6 +404,25 @@ function deleteRowsByStudentIds(sheet, studentIds) {
   }
 }
 
+function deleteRowsByStudentIdsExceptIds(sheet, studentIds, keepIds) {
+  if (!sheet || !studentIds || studentIds.length === 0) return;
+  var studentIdSet = {};
+  var keepIdSet = {};
+  studentIds.forEach(function(id) { if (id) studentIdSet[String(id)] = true; });
+  (keepIds || []).forEach(function(id) { if (id) keepIdSet[String(id)] = true; });
+  var data = sheet.getDataRange().getValues();
+  if (data.length < 2) return;
+  var headers = data[0];
+  var studentIdCol = headers.indexOf('studentId');
+  var idCol = headers.indexOf('id');
+  if (studentIdCol < 0 || idCol < 0) return;
+  for (var r = data.length - 1; r >= 1; r--) {
+    var rowStudentId = String(parseRowValue(data[r][studentIdCol]) || '').trim();
+    var rowId = String(parseRowValue(data[r][idCol]) || '').trim();
+    if (studentIdSet[rowStudentId] && !keepIdSet[rowId]) sheet.deleteRow(r + 1);
+  }
+}
+
 function logAudit(ss, entry) {
   try {
     var sheet = ss.getSheetByName(TAB_NAMES.AUDIT_LOG);
@@ -615,10 +634,17 @@ function recordPaymentHandler(ss, payload) {
   if (idempotencyKey) {
     for (var i = 0; i < existingTxns.length; i++) {
       if (existingTxns[i].idempotencyKey === idempotencyKey || existingTxns[i].id === idempotencyKey) {
+        var existingTransaction = existingTxns[i];
+        var isExistingCancelled = existingTransaction.isCancelled === true || String(existingTransaction.isCancelled).toLowerCase() === 'true';
+        if (isExistingCancelled) {
+          return createJsonResponse({ success: true, data: { transaction: existingTransaction, duplicateDetected: true }, message: 'Payment was already cancelled.', serverTime: new Date().toISOString() });
+        }
+        var repairResult = repairSavedPaymentAfterRetry(ss, existingTransaction, txn);
+        if (!repairResult.success) return createJsonResponse({ success: false, error: repairResult.error, serverTime: new Date().toISOString() });
         return createJsonResponse({
           success: true,
-          data: { transaction: existingTxns[i], duplicateDetected: true },
-          message: 'Payment already recorded (idempotency match).',
+          data: { transaction: existingTransaction, duplicateDetected: true },
+          message: 'Payment already recorded; its allocations and balances were checked.',
           serverTime: new Date().toISOString()
         });
       }
@@ -780,6 +806,77 @@ function recordPaymentHandler(ss, payload) {
     message: 'Payment recorded successfully with Receipt No. ' + receiptNo,
     serverTime: new Date().toISOString()
   });
+}
+
+function repairSavedPaymentAfterRetry(ss, savedTransaction, retryTransaction) {
+  if (String(savedTransaction.studentId) !== String(retryTransaction.studentId) || Math.abs(Number(savedTransaction.amount || 0) - Number(retryTransaction.amount || 0)) > 0.01) {
+    return { success: false, error: 'This payment number is already attached to a different payment. Refresh the page and contact an administrator.' };
+  }
+  var transactionId = String(savedTransaction.id || '');
+  var instSheet = ss.getSheetByName(TAB_NAMES.INSTALLMENTS);
+  var allocSheet = ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS);
+  var installments = getSheetDataAsJson(instSheet);
+  var installmentMap = {};
+  installments.forEach(function(inst) { installmentMap[String(inst.id)] = inst; });
+  var savedAllocationRows = getSheetDataAsJson(allocSheet).filter(function(row) { return String(row.transactionId) === transactionId; });
+  var allocations = Array.isArray(retryTransaction.allocations) && retryTransaction.allocations.length
+    ? retryTransaction.allocations
+    : savedAllocationRows.map(function(row) { return { installmentId: row.installmentId, headName: row.headName, allocatedAmount: row.allocatedAmount }; });
+  var seen = {};
+  var total = 0;
+  for (var i = 0; i < allocations.length; i++) {
+    var allocation = allocations[i];
+    var instId = String(allocation.installmentId || '');
+    var inst = installmentMap[instId];
+    var amount = Number(allocation.allocatedAmount || 0);
+    if (!inst || String(inst.studentId) !== String(savedTransaction.studentId) || !amount || !isFinite(amount) || amount < 0 || seen[instId]) {
+      return { success: false, error: 'The saved payment needs an administrator to review its fee allocations before it can be retried.' };
+    }
+    seen[instId] = true;
+    total += amount;
+  }
+  if (!allocations.length || Math.abs(total - Number(savedTransaction.amount || 0)) > 0.01) {
+    return { success: false, error: 'The saved payment is incomplete and its allocation details are unavailable. Please contact an administrator before retrying.' };
+  }
+
+  var rowsToSave = allocations.map(function(allocation) {
+    var inst = installmentMap[String(allocation.installmentId)];
+    return {
+      id: 'alc_' + transactionId + '_' + allocation.installmentId,
+      transactionId: transactionId,
+      installmentId: allocation.installmentId,
+      studentId: savedTransaction.studentId,
+      headName: allocation.headName || inst.headName || '',
+      allocatedAmount: Number(allocation.allocatedAmount),
+      createdAt: savedTransaction.date || new Date().toISOString()
+    };
+  });
+  upsertRows(allocSheet, 1, rowsToSave);
+
+  var activeTransactions = {};
+  getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.TRANSACTIONS)).forEach(function(transaction) {
+    if (transaction.isCancelled !== true && String(transaction.isCancelled).toLowerCase() !== 'true') activeTransactions[String(transaction.id)] = true;
+  });
+  var targetInstallmentIds = {};
+  allocations.forEach(function(allocation) { targetInstallmentIds[String(allocation.installmentId)] = true; });
+  var paidByInstallment = {};
+  getSheetDataAsJson(allocSheet).forEach(function(row) {
+    var instId = String(row.installmentId || '');
+    if (targetInstallmentIds[instId] && activeTransactions[String(row.transactionId)]) {
+      paidByInstallment[instId] = (paidByInstallment[instId] || 0) + Number(row.allocatedAmount || 0);
+    }
+  });
+  var updated = [];
+  Object.keys(targetInstallmentIds).forEach(function(instId) {
+    var inst = installmentMap[instId];
+    var paid = Math.min(Number(inst.amount || 0), Number(paidByInstallment[instId] || 0));
+    inst.paidAmount = paid;
+    inst.balanceAmount = Math.max(0, Number(inst.amount || 0) - paid);
+    inst.status = inst.balanceAmount <= 0.01 ? 'paid' : (paid > 0 ? 'partial' : 'unpaid');
+    updated.push(inst);
+  });
+  upsertRows(instSheet, 1, updated);
+  return { success: true };
 }
 
 function repairAllPaymentAllocationsHandler(ss, payload) {
@@ -1069,12 +1166,14 @@ function saveFeeStructureHandler(ss, payload) {
     if (installment && installment.studentId) studentIds[String(installment.studentId)] = true;
   });
   var studentIdList = Object.keys(studentIds);
-  if (studentIdList.length > 0) {
-    deleteRowsByStudentIds(ss.getSheetByName(TAB_NAMES.FEE_STRUCTURES), studentIdList);
-    deleteRowsByStudentIds(ss.getSheetByName(TAB_NAMES.INSTALLMENTS), studentIdList);
-  }
+  // Save the replacement first. Only prune old rows after both new sets have
+  // been written, so a failed write cannot leave the student with no fee plan.
   if (structures.length > 0) upsertRows(ss.getSheetByName(TAB_NAMES.FEE_STRUCTURES), 1, structures);
   if (installments.length > 0) upsertRows(ss.getSheetByName(TAB_NAMES.INSTALLMENTS), 1, installments);
+  if (studentIdList.length > 0) {
+    deleteRowsByStudentIdsExceptIds(ss.getSheetByName(TAB_NAMES.FEE_STRUCTURES), studentIdList, structures.map(function(row) { return row.id; }));
+    deleteRowsByStudentIdsExceptIds(ss.getSheetByName(TAB_NAMES.INSTALLMENTS), studentIdList, installments.map(function(row) { return row.id; }));
+  }
   return createJsonResponse({ success: true, message: 'Fee structures & installments saved.', serverTime: new Date().toISOString() });
 }
 
@@ -1240,6 +1339,8 @@ function addCashExpenseHandler(ss, payload) {
   }
   var sheet = ensureCashExpenseSheet(ss);
   var existing = getSheetDataAsJson(sheet);
+  var duplicate = existing.filter(function(row) { return String(row.id) === String(expense.id || ''); })[0];
+  if (duplicate) return createJsonResponse({ success: true, data: { expense: duplicate, duplicateDetected: true }, message: 'Expense was already saved.', serverTime: new Date().toISOString() });
   var maxVoucherNumber = existing.reduce(function(maximum, row) {
     var match = String(row.voucherNo || '').match(/^EXP-(\d+)$/i);
     return match ? Math.max(maximum, Number(match[1])) : maximum;
@@ -1394,6 +1495,10 @@ function getCashHandoverAgainstAvailability(ss, proposed) {
 function addCashHandoverHandler(ss, payload) {
   var handover = payload.handover || {};
   if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Handover date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
+  var handoverSheet = ensureCashHandoverSheet(ss);
+  var savedHandovers = getSheetDataAsJson(handoverSheet);
+  var duplicate = savedHandovers.filter(function(row) { return String(row.id) === String(handover.id || ''); })[0];
+  if (duplicate) return createJsonResponse({ success: true, data: { handover: duplicate, duplicateDetected: true }, message: 'Handover was already saved.', serverTime: new Date().toISOString() });
   handover.channel = handover.channel === 'Online' ? 'Online' : 'Cash';
   handover.againstDate = handover.againstDate || handover.date;
   if (!isValidCashDate(handover.againstDate) || String(handover.againstDate) < '2026-11-14' || String(handover.againstDate) > String(handover.date)) return createJsonResponse({ success: false, error: 'Choose a valid date on or before the handover date for the amount to be against.', serverTime: new Date().toISOString() });
@@ -1403,7 +1508,7 @@ function addCashHandoverHandler(ss, payload) {
   if (Number(handover.amount) > againstAvailability + 0.005) return createJsonResponse({ success: false, error: 'This handover exceeds the available ' + handover.channel.toLowerCase() + ' balance against ' + formatCashVoucherDate(handover.againstDate) + ' (INR ' + againstAvailability.toLocaleString('en-IN') + ').', serverTime: new Date().toISOString() });
   var now = new Date().toISOString();
   handover.id = handover.id || Utilities.getUuid();
-  var existing = getSheetDataAsJson(ensureCashHandoverSheet(ss));
+  var existing = savedHandovers;
   var maxVoucher = existing.reduce(function(maximum, row) { var match = String(row.voucherNo || '').match(/^HND-(\d+)$/i); return match ? Math.max(maximum, Number(match[1])) : maximum; }, existing.length);
   handover.voucherNo = 'HND-' + String(maxVoucher + 1).padStart(3, '0');
   handover.amount = Number(handover.amount);
@@ -1509,6 +1614,30 @@ function importChunkHandler(ss, payload) {
     if (dcList.length > 0) {
       upsertRows(ss.getSheetByName(TAB_NAMES.DAY_CLOSE_RECORDS), 1, dcList);
       recordsProcessed += dcList.length;
+    }
+  }
+  if (data.cashExpenses && data.cashExpenses.length > 0) {
+    upsertRows(ensureCashExpenseSheet(ss), 1, data.cashExpenses);
+    recordsProcessed += data.cashExpenses.length;
+  }
+  if (data.cashHandovers && data.cashHandovers.length > 0) {
+    upsertRows(ensureCashHandoverSheet(ss), 1, data.cashHandovers);
+    recordsProcessed += data.cashHandovers.length;
+  }
+  if (data.cashExpenseHeads && data.cashExpenseHeads.length > 0) {
+    var knownExpenseHeads = {};
+    getCashExpenseHeadNames(ss).forEach(function(head) { knownExpenseHeads[String(head).toLocaleLowerCase()] = true; });
+    var newExpenseHeads = [];
+    data.cashExpenseHeads.forEach(function(item) {
+      var name = String(typeof item === 'string' ? item : (item && item.head) || '').trim().replace(/\s+/g, ' ');
+      var key = name.toLocaleLowerCase();
+      if (!name || knownExpenseHeads[key]) return;
+      knownExpenseHeads[key] = true;
+      newExpenseHeads.push({ id: item && item.id ? item.id : Utilities.getUuid(), head: name, createdAt: item && item.createdAt ? item.createdAt : new Date().toISOString() });
+    });
+    if (newExpenseHeads.length > 0) {
+      upsertRows(ensureCashExpenseHeadsSheet(ss), 1, newExpenseHeads);
+      recordsProcessed += newExpenseHeads.length;
     }
   }
   if (data.schoolProfile || data.tolerance || data.dailyTarget) {

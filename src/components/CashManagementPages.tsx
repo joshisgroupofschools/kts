@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Printer, Plus, Wallet, ReceiptText, X } from 'lucide-react';
 import { CashExpense, CashExpenseHead, CashHandover, CashHandoverChannel, CashHandoverRecipient, PaymentTransaction } from '../types';
 import { buildDailyCashBalances, CASH_CLOSING_START_DATE, getCashAvailableAgainstDate, isCashCancelled, PRIOR_HANDOVER_END_DATE, PRIOR_HANDOVER_START_DATE, PRIOR_JOSHI_HANDOVER, PRIOR_RAJESH_HANDOVER } from '../utils/cashAccounting';
@@ -37,6 +37,7 @@ export function CashExpensesPage({ expenses, expenseHeads, currencySymbol, schoo
   const [filterHead, setFilterHead] = useState('ALL');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const saveAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
   useEffect(() => setTo(asOfDate), [asOfDate]);
   const periodExpenses = expenses.filter((item) => !isCashCancelled(item) && item.date >= CASH_CLOSING_START_DATE && item.date <= asOfDate);
   const total = periodExpenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
@@ -61,9 +62,15 @@ export function CashExpensesPage({ expenses, expenseHeads, currencySymbol, schoo
     if (!isSheetsConnected || busy) return;
     const value = Number(amount);
     if (!date || !Number.isFinite(value) || value <= 0 || !paidTo.trim() || !head.trim() || !remarks.trim()) return;
+    const draft = { date, amount: value, paidTo: paidTo.trim(), expenseHead: head, remarks: remarks.trim() };
+    const fingerprint = JSON.stringify(draft);
+    if (!saveAttempt.current || saveAttempt.current.fingerprint !== fingerprint) {
+      saveAttempt.current = { fingerprint, id: crypto.randomUUID() };
+    }
     setBusy(true);
     try {
-      const expense = await onSave({ id: crypto.randomUUID(), date, amount: value, paidTo: paidTo.trim(), expenseHead: head, remarks: remarks.trim() });
+      const expense = await onSave({ id: saveAttempt.current.id, ...draft });
+      saveAttempt.current = null;
       setAmount(''); setPaidTo(''); setRemarks(''); printVoucher(expense);
       setError('');
     } catch (reason) {
@@ -154,7 +161,7 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
   const card=(label:string,value:number,color:string,detail?:string)=>({label,value,color,detail});
   const cashCards=[card('Cash Received',cashTotals.received,'text-emerald-700'),card('Cash Expenses',cashTotals.expenses,'text-rose-700'),card('Cash Handovers',currentCashHandovers,'text-blue-700'),card('Cash Balance',cashBalance,cashBalance<0?'text-rose-700':'text-slate-900'),card('Cash to Mr. Joshi',cashTotals.joshi,'text-indigo-700'),card('Cash to Mr. Rajesh',cashTotals.rajesh,'text-violet-700')];
   const onlineCards=[card('Online Received',onlineTotals.received,'text-emerald-700'),card('Online Handovers',onlineHandoverTotal,'text-blue-700'),card('Online Balance',onlineBalance,onlineBalance<0?'text-rose-700':'text-slate-900'),card('Online to Mr. Joshi',onlineTotals.joshi,'text-indigo-700'),card('Online to Mr. Rajesh',onlineTotals.rajesh,'text-violet-700')];
-  const totalCards=[card('Total Received',cashTotals.received+onlineTotals.received,'text-emerald-700'),card('Total Expenses',cashTotals.expenses,'text-rose-700'),card('Total Handovers',PRIOR_JOSHI_HANDOVER+PRIOR_RAJESH_HANDOVER+currentCashHandovers+onlineHandoverTotal,'text-blue-700'),card('Current Total Balance',totalBalance,totalBalance<0?'text-rose-700':'text-slate-900'),card('Total to Mr. Joshi',totalJoshiHanded,'text-indigo-700',`Includes ${shortDate(PRIOR_HANDOVER_START_DATE)}?${shortDate(PRIOR_HANDOVER_END_DATE)}: ${money(PRIOR_JOSHI_HANDOVER,currencySymbol)}`),card('Total to Mr. Rajesh',totalRajeshHanded,'text-violet-700',`Includes ${shortDate(PRIOR_HANDOVER_START_DATE)}?${shortDate(PRIOR_HANDOVER_END_DATE)}: ${money(PRIOR_RAJESH_HANDOVER,currencySymbol)}`)];
+  const totalCards=[card('Total Received',cashTotals.received+onlineTotals.received,'text-emerald-700'),card('Total Expenses',cashTotals.expenses,'text-rose-700'),card('Total Handovers',currentCashHandovers+onlineHandoverTotal,'text-blue-700'),card('Current Total Balance',totalBalance,totalBalance<0?'text-rose-700':'text-slate-900'),card('Total to Mr. Joshi',totalJoshiHanded,'text-indigo-700',`Includes ${shortDate(PRIOR_HANDOVER_START_DATE)} to ${shortDate(PRIOR_HANDOVER_END_DATE)}: ${money(PRIOR_JOSHI_HANDOVER,currencySymbol)}`),card('Total to Mr. Rajesh',totalRajeshHanded,'text-violet-700',`Includes ${shortDate(PRIOR_HANDOVER_START_DATE)} to ${shortDate(PRIOR_HANDOVER_END_DATE)}: ${money(PRIOR_RAJESH_HANDOVER,currencySymbol)}`)];
   const sortedHistory=useMemo(()=>{
     const ordered=handovers.slice().sort((a,b)=>a.date.localeCompare(b.date)||String(a.createdAt||'').localeCompare(String(b.createdAt||''))||a.id.localeCompare(b.id));
     const used=new Set<number>();
@@ -194,13 +201,14 @@ function HandoverForm({channel,defaultRecipient,transactions,expenses,handovers,
   const [recipient,setRecipient]=useState<CashHandoverRecipient>(defaultRecipient);
   const [amount,setAmount]=useState('');
   const [busy,setBusy]=useState(false);
+  const saveAttempt=useRef<{fingerprint:string;id:string}|null>(null);
   const rows=useMemo(()=>buildDailyCashBalances(transactions,expenses,handovers,date,channel),[transactions,expenses,handovers,date,channel]);
   const availableOnHandoverDate=Math.max(0,rows[rows.length-1]?.closing||0);
   const availableAgainstDate=useMemo(()=>getCashAvailableAgainstDate(transactions,expenses,handovers,againstDate,channel),[transactions,expenses,handovers,againstDate,channel]);
   const available=Math.min(availableOnHandoverDate,availableAgainstDate);
   const numericAmount=Number(amount);
   const overAvailable=numericAmount>available+0.005;
-  async function submit(event:React.FormEvent){event.preventDefault();if(!isSheetsConnected||busy||!date||!againstDate||!Number.isFinite(numericAmount)||numericAmount<=0)return;if(overAvailable){onError(`The ${channel.toLowerCase()} handover cannot exceed the available ${money(available,currencySymbol)}.`);return;}setBusy(true);try{const remarks=`Handover amount against ${shortDate(againstDate)}; handed over on ${shortDate(date)}.`;await onSave({id:crypto.randomUUID(),date,againstDate,recipient,channel,amount:numericAmount,remarks});setAmount('');onError('');}catch(reason){onError(reason instanceof Error?reason.message:'Unable to save handover.');}finally{setBusy(false);}}
+  async function submit(event:React.FormEvent){event.preventDefault();if(!isSheetsConnected||busy||!date||!againstDate||!Number.isFinite(numericAmount)||numericAmount<=0)return;if(overAvailable){onError(`The ${channel.toLowerCase()} handover cannot exceed the available ${money(available,currencySymbol)}.`);return;}const fingerprint=JSON.stringify({date,againstDate,recipient,channel,amount:numericAmount});if(!saveAttempt.current||saveAttempt.current.fingerprint!==fingerprint)saveAttempt.current={fingerprint,id:crypto.randomUUID()};setBusy(true);try{const remarks=`Handover amount against ${shortDate(againstDate)}; handed over on ${shortDate(date)}.`;await onSave({id:saveAttempt.current.id,date,againstDate,recipient,channel,amount:numericAmount,remarks});saveAttempt.current=null;setAmount('');onError('');}catch(reason){onError(reason instanceof Error?reason.message:'Unable to save handover.');}finally{setBusy(false);}}
   return <form onSubmit={submit} className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="mr-auto"><h3 className="font-bold text-slate-800">Add {channel} Handover</h3><p className="text-xs text-slate-500">Record when the money was handed over and the collection date it is against.</p><p className="mt-1 text-xs font-bold text-emerald-700">Available against {shortDate(againstDate)}: {money(availableAgainstDate,currencySymbol)}</p><p className="text-xs text-slate-500">Available on {shortDate(date)}: {money(availableOnHandoverDate,currencySymbol)}</p>{overAvailable&&<p role="alert" className="mt-1 text-xs font-semibold text-rose-700">Amount exceeds the available balance for the Against Date or Handover Date.</p>}</div><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Handed Over On<input type="date" min={CASH_CLOSING_START_DATE} className={inputClass} value={date} onChange={(e)=>{setDate(e.target.value);if(againstDate>e.target.value)setAgainstDate(e.target.value);}} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Against Date<input type="date" min={CASH_CLOSING_START_DATE} max={date} className={inputClass} value={againstDate} onChange={(e)=>setAgainstDate(e.target.value)} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Recipient<select className={inputClass} value={recipient} onChange={(e)=>setRecipient(e.target.value as CashHandoverRecipient)}>{RECIPIENTS.map((item)=><option key={item}>{item}</option>)}</select></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Amount<input type="number" min="0.01" max={available} step="0.01" className={`${inputClass} ${overAvailable?'border-rose-400':''}`} value={amount} onChange={(e)=>setAmount(e.target.value)} required/></label><button className={buttonClass} disabled={!isSheetsConnected||busy||overAvailable||available<=0}><Wallet className="h-4 w-4"/>{busy?'Saving':'Add Handover'}</button></form>;
 }
 

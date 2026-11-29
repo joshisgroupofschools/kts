@@ -687,6 +687,11 @@ export default function App() {
       feeHeads,
       tolerance,
       schoolProfile: safeSchoolProfile,
+      dayCloseRecords,
+      dailyTarget,
+      cashExpenses,
+      cashExpenseHeads,
+      cashHandovers,
     });
   };
 

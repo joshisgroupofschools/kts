@@ -40,6 +40,18 @@ import { formatCurrency, formatDate, getNextMultipleOfFiveDate } from '../utils/
 import { compareOfficialInstallmentOrder, getInstallmentDisplayName } from '../utils/installmentFormatter';
 import { countWorkingDaysExcludingSundays, getCollectionDeadlineTenth } from '../utils/dateUtils';
 
+function formatPaymentConfirmation(tx: PaymentTransaction, balance: number, balanceDate: string): string {
+  const lines = [
+    `Dear Parent, we have received a fee payment of ₹${Number(tx.amount || 0).toLocaleString('en-IN')} for ${tx.studentName} (${tx.studentClass}).`,
+    '',
+    `Receipt No.: ${tx.receiptNo}`,
+    `Payment Mode: ${tx.paymentMode}`,
+  ];
+  if (tx.paymentMode === 'UPI') lines.push(`Transaction No.: ${tx.referenceNo || 'Not provided'}`);
+  lines.push(`Balance Due till ${formatDate(balanceDate)}: ₹${Number(balance || 0).toLocaleString('en-IN')}`, '', 'Thank you.');
+  return lines.join('\n');
+}
+
 interface TodaysReceiptsModalProps {
   currentDate: string;
   onChangeDate: (date: string) => void;
@@ -840,9 +852,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
                       </button>
                       {student?.phone && (
                         <a
-                          href={`https://wa.me/91${student.phone.replace(/\D/g, '')}?text=${encodeURIComponent(
-                            `Dear Parent, receipt #${tx.receiptNo} of ₹${tx.amount.toLocaleString('en-IN')} has been acknowledged for ${tx.studentName} (${tx.studentClass}). Payment Mode: ${tx.paymentMode}. Remaining Balance Till ${formatDate(reportEndDate)}: ₹${remainingDue.toLocaleString('en-IN')}. Thank you.`
-                          )}`}
+                          href={`https://wa.me/91${student.phone.replace(/\D/g, '')}?text=${encodeURIComponent(formatPaymentConfirmation(tx, remainingDue, reportEndDate))}`}
                           target="_blank"
                           rel="noreferrer"
                           className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-[11px] font-black text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300"
@@ -1171,9 +1181,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
 
                             {student?.phone && (
                               <a
-                                href={`https://wa.me/91${student.phone.replace(/\D/g, '')}?text=${encodeURIComponent(
-                                  `Dear Parent, receipt #${tx.receiptNo} of ₹${tx.amount.toLocaleString('en-IN')} has been acknowledged for ${tx.studentName} (${tx.studentClass}). Payment Mode: ${tx.paymentMode}. Remaining Balance Till ${formatDate(reportEndDate)}: ₹${remainingDue.toLocaleString('en-IN')}. Thank you.`
-                                )}`}
+                                href={`https://wa.me/91${student.phone.replace(/\D/g, '')}?text=${encodeURIComponent(formatPaymentConfirmation(tx, remainingDue, reportEndDate))}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="p-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-300 border border-green-200 dark:border-green-800 transition-colors cursor-pointer"
