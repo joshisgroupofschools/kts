@@ -9,6 +9,8 @@ import {
   StudentFeeStructure,
   ToleranceConfig,
   BackendMode,
+  CashExpense,
+  CashHandover,
 } from '../types';
 import { generateStructuredRealData, lookupStandardClassFee } from '../data/trialSpreadsheetData';
 import { DEFAULT_SCRIPT_WEBAPP_URL } from './googleSheetsScript';
@@ -44,6 +46,8 @@ const STORAGE_KEYS = {
   SIMULATED_DATE: 'sfc_simulated_date_v2',
   DAY_CLOSE_RECORDS: 'sfc_day_close_records_v2',
   DAILY_TARGET: 'sfc_daily_collection_target_v2',
+  CASH_EXPENSES: 'sfc_cash_expenses_v1',
+  CASH_HANDOVERS: 'sfc_cash_handovers_v1',
 };
 
 export const DEFAULT_SPREADSHEET_URL = 'https://docs.google.com/spreadsheets/d/1mdQ2KDmMlfKs1vnYeiG0R0ZmPNrnPJF4w3qaUetXyQQ/edit?gid=0#gid=0';
@@ -493,6 +497,40 @@ export function saveDayCloseRecords(records: Record<string, DayCloseRecord>) {
     localStorage.setItem(STORAGE_KEYS.DAY_CLOSE_RECORDS, JSON.stringify(records));
   } catch (err) {
     console.error('Failed to save day close records:', err);
+  }
+}
+
+export function getStoredCashExpenses(): CashExpense[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CASH_EXPENSES);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCashExpenses(expenses: CashExpense[]) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.CASH_EXPENSES, JSON.stringify(expenses));
+  } catch (err) {
+    console.error('Failed to save cached cash expenses:', err);
+  }
+}
+
+export function getStoredCashHandovers(): CashHandover[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CASH_HANDOVERS);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCashHandovers(handovers: CashHandover[]) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.CASH_HANDOVERS, JSON.stringify(handovers));
+  } catch (err) {
+    console.error('Failed to save cached cash handovers:', err);
   }
 }
 

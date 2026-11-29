@@ -10,5 +10,7 @@ if (start < 0 || end < 0 || end <= start) {
 }
 
 const templateBody = source.slice(start + startMarker.length, end);
-const code = Function(`return \`${templateBody.replaceAll('`', '\\`')}\`;`)();
+// Preserve regex escapes such as \d when evaluating the source template.
+const escapedTemplateBody = templateBody.replaceAll('\\', '\\\\').replaceAll('`', '\\`');
+const code = Function(`return \`${escapedTemplateBody}\`;`)();
 await writeFile(new URL('../apps-script/Code.gs', import.meta.url), code, 'utf8');

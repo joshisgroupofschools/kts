@@ -117,6 +117,30 @@ export interface DayCloseRecord {
   notes?: string;
 }
 
+export type CashExpenseHead = 'Maintenance' | 'Stationery' | 'Transport' | 'Miscellaneous';
+export type CashHandoverRecipient = 'Mr. Joshi' | 'Mr. Rajesh';
+
+export interface CashExpense {
+  id: string;
+  voucherNo: string;
+  date: string; // YYYY-MM-DD
+  amount: number;
+  paidTo: string;
+  expenseHead: CashExpenseHead;
+  remarks: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CashHandover {
+  id: string;
+  date: string; // YYYY-MM-DD
+  recipient: CashHandoverRecipient;
+  amount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ToleranceConfig {
   mode: 'percentage' | 'fixed_amount' | 'month_until';
   value: number; // e.g. 25 for 25% or 500 for ₹500
@@ -302,4 +326,4 @@ export interface MigrationVerificationReport {
   errors: string[];
 }
 
-export type AppView = 'LEDGER' | 'ANALYTICS' | 'FLAGGED_RECEIPTS' | 'TRIAL_VERIFICATION';
+export type AppView = 'LEDGER' | 'ANALYTICS' | 'FLAGGED_RECEIPTS' | 'TRIAL_VERIFICATION' | 'CASH_EXPENSES' | 'CASH_CLOSING';

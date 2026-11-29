@@ -9,7 +9,9 @@ import {
   SchoolProfile,
   DayCloseRecord,
   GoogleSheetsResponse,
-  MigrationVerificationReport
+  MigrationVerificationReport,
+  CashExpense,
+  CashHandover,
 } from '../types';
 
 const REQUEST_TIMEOUT_MS = 25000;
@@ -240,6 +242,34 @@ export async function reopenDayRepo(
   date: string
 ): Promise<GoogleSheetsResponse> {
   return callAppsScriptAction(scriptUrl, 'reopenDay', { date });
+}
+
+export async function addCashExpenseRepo(
+  scriptUrl: string,
+  expense: Omit<CashExpense, 'voucherNo' | 'createdAt' | 'updatedAt'>
+): Promise<GoogleSheetsResponse<{ expense: CashExpense }>> {
+  return callAppsScriptAction(scriptUrl, 'addCashExpense', { expense });
+}
+
+export async function updateCashExpenseRepo(
+  scriptUrl: string,
+  expense: CashExpense
+): Promise<GoogleSheetsResponse<{ expense: CashExpense }>> {
+  return callAppsScriptAction(scriptUrl, 'updateCashExpense', { expense });
+}
+
+export async function addCashHandoverRepo(
+  scriptUrl: string,
+  handover: Omit<CashHandover, 'createdAt' | 'updatedAt'>
+): Promise<GoogleSheetsResponse<{ handover: CashHandover }>> {
+  return callAppsScriptAction(scriptUrl, 'addCashHandover', { handover });
+}
+
+export async function updateCashHandoverRepo(
+  scriptUrl: string,
+  handover: CashHandover
+): Promise<GoogleSheetsResponse<{ handover: CashHandover }>> {
+  return callAppsScriptAction(scriptUrl, 'updateCashHandover', { handover });
 }
 
 export async function importChunkRepo(

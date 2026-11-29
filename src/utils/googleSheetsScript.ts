@@ -36,7 +36,9 @@ var TAB_NAMES = {
   DAY_CLOSE_RECORDS: 'DayCloseRecords',
   RECEIPT_COUNTER: 'ReceiptCounter',
   AUDIT_LOG: 'AuditLog',
-  MIGRATION_REPORT: 'MigrationReport'
+  MIGRATION_REPORT: 'MigrationReport',
+  CASH_EXPENSES: 'CashExpenses',
+  CASH_HANDOVERS: 'CashHandovers'
 };
 
 var TARGET_SPREADSHEET_ID = '1mdQ2KDmMlfKs1vnYeiG0R0ZmPNrnPJF4w3qaUetXyQQ';
@@ -150,6 +152,18 @@ function handleAction(action, payload) {
 
     case 'closeDay':
       return closeDayHandler(ss, payload);
+
+    case 'addCashExpense':
+      return addCashExpenseHandler(ss, payload);
+
+    case 'updateCashExpense':
+      return updateCashExpenseHandler(ss, payload);
+
+    case 'addCashHandover':
+      return addCashHandoverHandler(ss, payload);
+
+    case 'updateCashHandover':
+      return updateCashHandoverHandler(ss, payload);
 
     case 'reopenDay':
       return reopenDayHandler(ss, payload);
@@ -425,6 +439,10 @@ function getBootstrapData(ss) {
   var settingsList = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.SETTINGS));
   var dayClosesList = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.DAY_CLOSE_RECORDS));
   var counterList = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.RECEIPT_COUNTER));
+  // Cash-book tabs are intentionally read-only on bootstrap: do not create any
+  // new tabs or modify the spreadsheet merely by opening the app.
+  var cashExpenses = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_EXPENSES));
+  var cashHandovers = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_HANDOVERS));
 
   // Map Allocations back to Transactions
   var allocationInstallments = {};
@@ -519,6 +537,9 @@ function getBootstrapData(ss) {
       tolerance: tolerance,
       dailyTarget: dailyTarget,
       dayCloseRecords: dayCloseRecords,
+      cashExpenses: cashExpenses,
+      cashHandovers: cashHandovers,
+      cashAccountingVersion: 1,
       nextReceiptSequence: nextReceiptSequence,
       syncedAt: new Date().toISOString(),
       revision: getRevision()
@@ -1115,6 +1136,112 @@ function saveDailyTargetHandler(ss, payload) {
   settingsObj.dailyTarget = dailyTarget;
   upsertRows(settingsSheet, 1, [settingsObj]);
   return createJsonResponse({ success: true, message: 'Daily target updated.', serverTime: new Date().toISOString() });
+}
+
+function ensureCashExpenseSheet(ss) {
+  var sheet = ss.getSheetByName(TAB_NAMES.CASH_EXPENSES);
+  if (!sheet) {
+    sheet = ss.insertSheet(TAB_NAMES.CASH_EXPENSES);
+    var headers = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt'];
+    sheet.appendRow(headers);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function ensureCashHandoverSheet(ss) {
+  var sheet = ss.getSheetByName(TAB_NAMES.CASH_HANDOVERS);
+  if (!sheet) {
+    sheet = ss.insertSheet(TAB_NAMES.CASH_HANDOVERS);
+    var headers = ['id', 'date', 'recipient', 'amount', 'createdAt', 'updatedAt'];
+    sheet.appendRow(headers);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function isValidCashDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+}
+
+function validateCashExpense(expense) {
+  var heads = ['Maintenance', 'Stationery', 'Transport', 'Miscellaneous'];
+  return expense && isValidCashDate(expense.date) && String(expense.date) >= '2026-11-15' && Number(expense.amount) > 0 &&
+    isFinite(Number(expense.amount)) && String(expense.paidTo || '').trim() &&
+    heads.indexOf(String(expense.expenseHead || '')) >= 0;
+}
+
+function addCashExpenseHandler(ss, payload) {
+  var expense = payload.expense || {};
+  if (!validateCashExpense(expense)) {
+    return createJsonResponse({ success: false, error: 'Date, positive amount, Paid To, and a valid Expense Head are required.', serverTime: new Date().toISOString() });
+  }
+  var sheet = ensureCashExpenseSheet(ss);
+  var existing = getSheetDataAsJson(sheet);
+  var maxVoucherNumber = existing.reduce(function(maximum, row) {
+    var match = String(row.voucherNo || '').match(/^EXP-(\d+)$/i);
+    return match ? Math.max(maximum, Number(match[1])) : maximum;
+  }, 0);
+  var now = new Date().toISOString();
+  expense.id = expense.id || Utilities.getUuid();
+  expense.voucherNo = 'EXP-' + String(maxVoucherNumber + 1).padStart(3, '0');
+  expense.amount = Number(expense.amount);
+  expense.paidTo = String(expense.paidTo).trim();
+  expense.remarks = String(expense.remarks || '').trim();
+  expense.createdAt = now;
+  expense.updatedAt = now;
+  upsertRows(sheet, 1, [expense]);
+  return createJsonResponse({ success: true, data: { expense: expense }, message: 'Cash expense saved.', serverTime: now });
+}
+
+function updateCashExpenseHandler(ss, payload) {
+  var expense = payload.expense || {};
+  var sheet = ss.getSheetByName(TAB_NAMES.CASH_EXPENSES);
+  if (!sheet || !expense.id) return createJsonResponse({ success: false, error: 'Cash expense was not found.', serverTime: new Date().toISOString() });
+  var existing = getSheetDataAsJson(sheet).filter(function(row) { return String(row.id) === String(expense.id); })[0];
+  if (!existing) return createJsonResponse({ success: false, error: 'Cash expense was not found.', serverTime: new Date().toISOString() });
+  if (!validateCashExpense(expense)) return createJsonResponse({ success: false, error: 'Date, positive amount, Paid To, and a valid Expense Head are required.', serverTime: new Date().toISOString() });
+  expense.voucherNo = existing.voucherNo;
+  expense.createdAt = existing.createdAt;
+  expense.updatedAt = new Date().toISOString();
+  expense.amount = Number(expense.amount);
+  expense.paidTo = String(expense.paidTo).trim();
+  expense.remarks = String(expense.remarks || '').trim();
+  upsertRows(sheet, 1, [expense]);
+  return createJsonResponse({ success: true, data: { expense: expense }, message: 'Cash expense updated.', serverTime: expense.updatedAt });
+}
+
+function validateCashHandover(handover) {
+  return handover && isValidCashDate(handover.date) && String(handover.date) >= '2026-11-15' && Number(handover.amount) > 0 &&
+    isFinite(Number(handover.amount)) && ['Mr. Joshi', 'Mr. Rajesh'].indexOf(String(handover.recipient || '')) >= 0;
+}
+
+function addCashHandoverHandler(ss, payload) {
+  var handover = payload.handover || {};
+  if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
+  var now = new Date().toISOString();
+  handover.id = handover.id || Utilities.getUuid();
+  handover.amount = Number(handover.amount);
+  handover.createdAt = now;
+  handover.updatedAt = now;
+  upsertRows(ensureCashHandoverSheet(ss), 1, [handover]);
+  return createJsonResponse({ success: true, data: { handover: handover }, message: 'Cash handover saved.', serverTime: now });
+}
+
+function updateCashHandoverHandler(ss, payload) {
+  var handover = payload.handover || {};
+  var sheet = ss.getSheetByName(TAB_NAMES.CASH_HANDOVERS);
+  if (!sheet || !handover.id) return createJsonResponse({ success: false, error: 'Cash handover was not found.', serverTime: new Date().toISOString() });
+  var existing = getSheetDataAsJson(sheet).filter(function(row) { return String(row.id) === String(handover.id); })[0];
+  if (!existing) return createJsonResponse({ success: false, error: 'Cash handover was not found.', serverTime: new Date().toISOString() });
+  if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
+  handover.createdAt = existing.createdAt;
+  handover.updatedAt = new Date().toISOString();
+  handover.amount = Number(handover.amount);
+  upsertRows(sheet, 1, [handover]);
+  return createJsonResponse({ success: true, data: { handover: handover }, message: 'Cash handover updated.', serverTime: handover.updatedAt });
 }
 
 function closeDayHandler(ss, payload) {

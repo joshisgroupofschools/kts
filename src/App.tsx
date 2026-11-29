@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import {
   AppView,
   ClassFeeConfig,
+  CashExpense,
+  CashHandover,
   DayCloseRecord,
   FeeHeadDefinition,
   Installment,
@@ -41,6 +43,8 @@ import {
   getDailyCollectionTarget,
   getDayCloseRecords,
   getStoredClassConfigs,
+  getStoredCashExpenses,
+  getStoredCashHandovers,
   getStoredFeeHeads,
   getStoredInstallments,
   getStoredSchoolProfile,
@@ -50,6 +54,8 @@ import {
   getStoredTransactions,
   restoreDataFromJson,
   saveClassConfigs,
+  saveCashExpenses,
+  saveCashHandovers,
   saveDailyCollectionTarget,
   saveDayCloseRecords,
   saveGoogleScriptUrl,
@@ -78,6 +84,10 @@ import {
   setStudentActiveRepo,
   updateTransactionSlipRepo,
   callAppsScriptAction,
+  addCashExpenseRepo,
+  updateCashExpenseRepo,
+  addCashHandoverRepo,
+  updateCashHandoverRepo,
 } from './services/googleSheetsRepository';
 import { Navbar } from './components/Navbar';
 import { FinancialDashboard } from './components/FinancialDashboard';
@@ -98,6 +108,7 @@ import { TrialVerificationView } from './components/TrialVerificationView';
 import { TodaysReceiptsModal } from './components/TodaysReceiptsModal';
 import { PasscodeGate } from './components/PasscodeGate';
 import { FlaggedReceiptsView, getDuplicateReceiptGroups } from './components/FlaggedReceiptsView';
+import { CashExpensesPage, CashClosingPage } from './components/CashManagementPages';
 import { ArrowRight, CheckCircle2, Coins, FileSpreadsheet, Sparkles, Users } from 'lucide-react';
 
 const getTransportMonthsFromRemarks = (remarks?: string) => {
@@ -121,6 +132,9 @@ export default function App() {
   const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(() => getStoredSchoolProfile());
   const [dailyTarget, setDailyTarget] = useState<number>(() => getDailyCollectionTarget());
   const [dayCloseRecords, setDayCloseRecords] = useState<Record<string, DayCloseRecord>>(() => getDayCloseRecords());
+  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => getStoredCashExpenses());
+  const [cashHandovers, setCashHandovers] = useState<CashHandover[]>(() => getStoredCashHandovers());
+  const [cashBackendReady, setCashBackendReady] = useState(false);
 
   // View state: LEDGER, ANALYTICS, or TRIAL_VERIFICATION
   const [currentView, setCurrentView] = useState<AppView>(() => {
@@ -128,6 +142,7 @@ export default function App() {
     if (saved === 'ANALYTICS') return 'ANALYTICS';
     if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
     if (saved === 'TRIAL_VERIFICATION') return 'TRIAL_VERIFICATION';
+    if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING') return saved;
     return 'LEDGER';
   });
   const [appliedSuccessToast, setAppliedSuccessToast] = useState(false);
@@ -234,6 +249,9 @@ export default function App() {
     saveSchoolProfile(schoolProfile);
   }, [schoolProfile]);
 
+  useEffect(() => saveCashExpenses(cashExpenses), [cashExpenses]);
+  useEffect(() => saveCashHandovers(cashHandovers), [cashHandovers]);
+
   const [isOnline, setIsOnline] = useState<boolean>(false);
 
   const applyBootstrapData = useCallback((data: any) => {
@@ -250,6 +268,9 @@ export default function App() {
     if (data.tolerance) setTolerance((prev) => ({ ...prev, ...data.tolerance }));
     if (typeof data.dailyTarget === 'number') setDailyTarget(data.dailyTarget);
     if (data.dayCloseRecords) setDayCloseRecords(data.dayCloseRecords);
+    if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses);
+    if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers);
+    setCashBackendReady(data.cashAccountingVersion === 1);
   }, []);
 
   const refreshFromSheets = useCallback(async (showSpinner = false): Promise<boolean> => {
@@ -734,6 +755,31 @@ export default function App() {
     await refreshFromSheets(true);
   };
 
+  const handleAddCashExpense = async (expense: Omit<CashExpense, 'voucherNo' | 'createdAt' | 'updatedAt'>) => {
+    const result = await addCashExpenseRepo(scriptUrl, expense);
+    if (!result.success || !result.data?.expense) throw new Error(result.error || 'Unable to save cash expense.');
+    await refreshFromSheets(true);
+    return result.data.expense;
+  };
+
+  const handleUpdateCashExpense = async (expense: CashExpense) => {
+    const result = await updateCashExpenseRepo(scriptUrl, expense);
+    if (!result.success) throw new Error(result.error || 'Unable to update cash expense.');
+    await refreshFromSheets(true);
+  };
+
+  const handleAddCashHandover = async (handover: Omit<CashHandover, 'createdAt' | 'updatedAt'>) => {
+    const result = await addCashHandoverRepo(scriptUrl, handover);
+    if (!result.success) throw new Error(result.error || 'Unable to save cash handover.');
+    await refreshFromSheets(true);
+  };
+
+  const handleUpdateCashHandover = async (handover: CashHandover) => {
+    const result = await updateCashHandoverRepo(scriptUrl, handover);
+    if (!result.success) throw new Error(result.error || 'Unable to update cash handover.');
+    await refreshFromSheets(true);
+  };
+
   const handleUpdateTransactionSlip = async (
     txId: string,
     slipGiven: boolean,
@@ -842,7 +888,31 @@ export default function App() {
 
 
         {/* View Switch: Cross-Check Room, Dedicated Financial Analytics Page, or Master Student Ledger */}
-        {currentView === 'TRIAL_VERIFICATION' ? (
+        {currentView === 'CASH_EXPENSES' ? (
+          <CashExpensesPage
+            expenses={cashExpenses}
+            currencySymbol={safeSchoolProfile.currencySymbol}
+            schoolName={safeSchoolProfile.schoolName}
+            schoolPhone={safeSchoolProfile.phone}
+            asOfDate={asOfDate}
+            isSheetsConnected={isSheetsConnected && cashBackendReady}
+            onSave={handleAddCashExpense}
+            onUpdate={handleUpdateCashExpense}
+            onBack={() => handleSetCurrentView('LEDGER')}
+          />
+        ) : currentView === 'CASH_CLOSING' ? (
+          <CashClosingPage
+            transactions={transactions}
+            expenses={cashExpenses}
+            handovers={cashHandovers}
+            currencySymbol={safeSchoolProfile.currencySymbol}
+            asOfDate={asOfDate}
+            isSheetsConnected={isSheetsConnected && cashBackendReady}
+            onSaveHandover={handleAddCashHandover}
+            onUpdateHandover={handleUpdateCashHandover}
+            onBack={() => handleSetCurrentView('LEDGER')}
+          />
+        ) : currentView === 'TRIAL_VERIFICATION' ? (
           <TrialVerificationView
             schoolProfile={safeSchoolProfile}
             onBackToApp={() => handleSetCurrentView('LEDGER')}
