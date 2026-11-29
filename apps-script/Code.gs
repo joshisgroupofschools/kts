@@ -1357,6 +1357,40 @@ function getCashHandoverAvailability(ss, proposed) {
   return { allowed: allowed, available: Math.max(0, availableAtHandoverDate) };
 }
 
+function getCashHandoverAgainstAvailability(ss, proposed) {
+  var channel = proposed.channel || 'Cash';
+  var date = String(proposed.againstDate || proposed.date || '');
+  var start = '2026-11-14';
+  var transactions = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.TRANSACTIONS));
+  var expenses = channel === 'Cash' ? getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_EXPENSES)) : [];
+  var handovers = getSheetDataAsJson(ensureCashHandoverSheet(ss));
+  var received = transactions.reduce(function(sum, row) {
+    var rowDate = String(row.date || '').slice(0, 10);
+    var rowChannel = String(row.paymentMode || '') === 'Cash' ? 'Cash' : 'Online';
+    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
+    return sum + (!cancelled && rowChannel === channel && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
+  }, 0);
+  var spent = expenses.reduce(function(sum, row) {
+    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
+    var rowDate = String(row.date || '');
+    return sum + (!cancelled && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
+  }, 0);
+  var physicallyHandedByDate = handovers.reduce(function(sum, row) {
+    var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
+    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
+    var rowDate = String(row.date || '');
+    return sum + (!cancelled && rowChannel === channel && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
+  }, 0);
+  var reservedByLaterHandovers = handovers.reduce(function(sum, row) {
+    var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
+    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
+    var rowDate = String(row.date || '');
+    var againstDate = String(row.againstDate || row.date || '');
+    return sum + (!cancelled && rowChannel === channel && againstDate === date && rowDate > date ? Number(row.amount || 0) : 0);
+  }, 0);
+  return Math.max(0, received - spent - physicallyHandedByDate - reservedByLaterHandovers);
+}
+
 function addCashHandoverHandler(ss, payload) {
   var handover = payload.handover || {};
   if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Handover date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
@@ -1364,7 +1398,9 @@ function addCashHandoverHandler(ss, payload) {
   handover.againstDate = handover.againstDate || handover.date;
   if (!isValidCashDate(handover.againstDate) || String(handover.againstDate) < '2026-11-14' || String(handover.againstDate) > String(handover.date)) return createJsonResponse({ success: false, error: 'Choose a valid date on or before the handover date for the amount to be against.', serverTime: new Date().toISOString() });
   var availability = getCashHandoverAvailability(ss, handover);
-  if (!availability.allowed) return createJsonResponse({ success: false, error: 'This handover exceeds the available ' + handover.channel.toLowerCase() + ' balance of INR ' + availability.available.toLocaleString('en-IN') + '.', serverTime: new Date().toISOString() });
+  if (!availability.allowed) return createJsonResponse({ success: false, error: 'This handover exceeds the available ' + handover.channel.toLowerCase() + ' balance on the handover date (INR ' + availability.available.toLocaleString('en-IN') + ').', serverTime: new Date().toISOString() });
+  var againstAvailability = getCashHandoverAgainstAvailability(ss, handover);
+  if (Number(handover.amount) > againstAvailability + 0.005) return createJsonResponse({ success: false, error: 'This handover exceeds the available ' + handover.channel.toLowerCase() + ' balance against ' + formatCashVoucherDate(handover.againstDate) + ' (INR ' + againstAvailability.toLocaleString('en-IN') + ').', serverTime: new Date().toISOString() });
   var now = new Date().toISOString();
   handover.id = handover.id || Utilities.getUuid();
   var existing = getSheetDataAsJson(ensureCashHandoverSheet(ss));

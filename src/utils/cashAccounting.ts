@@ -85,3 +85,30 @@ export function buildDailyCashBalances(
     return row;
   });
 }
+
+/** Cash available for a handover allocated to one collection date.
+ * Later physical handovers already allocated against that date reserve the funds;
+ * handovers made on or before that date are already reflected in its closing.
+ */
+export function getCashAvailableAgainstDate(
+  transactions: PaymentTransaction[],
+  expenses: CashExpense[],
+  handovers: CashHandover[],
+  againstDate: string,
+  channel: CashHandoverChannel,
+  excludeHandoverId?: string,
+): number {
+  const consideredHandovers = excludeHandoverId ? handovers.filter((handover) => handover.id !== excludeHandoverId) : handovers;
+  const rows = buildDailyCashBalances(transactions, expenses, consideredHandovers, againstDate, channel);
+  const closingOnDate = rows[rows.length - 1]?.closing || 0;
+  const reservedByLaterHandovers = consideredHandovers.reduce((total, handover) => {
+    const handoverChannel = handover.channel || 'Cash';
+    const handoverAgainstDate = handover.againstDate || handover.date;
+    if (
+      isCashCancelled(handover) || handoverChannel !== channel ||
+      handoverAgainstDate !== againstDate || handover.date <= againstDate
+    ) return total;
+    return total + Number(handover.amount || 0);
+  }, 0);
+  return Math.max(0, closingOnDate - reservedByLaterHandovers);
+}
