@@ -326,7 +326,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                  Today's Receipts & Day Reconciliation
+                  Fee Receipt
                 </h2>
                 {existingDayClose ? (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1">

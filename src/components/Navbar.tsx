@@ -481,7 +481,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 {([
                   { view: 'CASH_EXPENSES' as const, title: 'Cash Expenses', subtitle: 'Expense vouchers and filtered register', icon: Receipt },
-                  { view: 'CASH_CLOSING' as const, title: 'Cash Closing', subtitle: 'Daily cash balance and handovers', icon: Wallet },
+                  { view: 'CASH_CLOSING' as const, title: 'Accounts Closing', subtitle: 'Daily cash balance and handovers', icon: Wallet },
                 ]).map(({ view, title, subtitle, icon: Icon }) => (
                   <button
                     key={view}
@@ -523,7 +523,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </div>
                       <div>
                         <div className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
-                          Today's Receipts & Day Close
+                          Fee Receipt
                           {todaysStats && todaysStats.count > 0 && (
                             <span className="text-[9px] px-1.5 py-0.2 bg-emerald-600 text-white rounded font-bold">
                               {todaysStats.count} Recorded

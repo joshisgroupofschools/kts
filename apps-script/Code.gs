@@ -1230,13 +1230,13 @@ function validateCashExpense(ss, expense) {
   var heads = getCashExpenseHeadNames(ss);
   return expense && isValidCashDate(expense.date) && String(expense.date) >= '2026-11-14' && Number(expense.amount) > 0 &&
     isFinite(Number(expense.amount)) && String(expense.paidTo || '').trim() &&
-    heads.indexOf(String(expense.expenseHead || '')) >= 0;
+    heads.indexOf(String(expense.expenseHead || '')) >= 0 && String(expense.remarks || '').trim();
 }
 
 function addCashExpenseHandler(ss, payload) {
   var expense = payload.expense || {};
   if (!validateCashExpense(ss, expense)) {
-    return createJsonResponse({ success: false, error: 'Date, positive amount, Paid To, and a valid Expense Head are required.', serverTime: new Date().toISOString() });
+    return createJsonResponse({ success: false, error: 'Date, positive amount, Paid To, Expense Head, and Remarks are required.', serverTime: new Date().toISOString() });
   }
   var sheet = ensureCashExpenseSheet(ss);
   var existing = getSheetDataAsJson(sheet);

@@ -921,6 +921,8 @@ export default function App() {
             expenses={cashExpenses}
             handovers={cashHandovers}
             currencySymbol={safeSchoolProfile.currencySymbol}
+            schoolName={safeSchoolProfile.schoolName}
+            schoolPhone={safeSchoolProfile.phone}
             asOfDate={asOfDate}
             isSheetsConnected={isSheetsConnected && cashBackendReady}
             onSaveHandover={handleAddCashHandover}

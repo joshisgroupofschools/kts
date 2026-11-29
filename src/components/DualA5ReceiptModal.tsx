@@ -313,6 +313,8 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
         {/* Print Stylesheet guaranteeing 1:1 identical appearance */}
         <style>{`
           @media print {
+            @page { size: A4 landscape !important; margin: 6mm !important; }
+            html, body { width: 297mm !important; height: 210mm !important; min-height: 210mm !important; max-height: 210mm !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
             body {
               background: #ffffff !important;
               color: #000000 !important;
@@ -367,10 +369,6 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
             .receipt-single-box td {
               padding-top: 1mm !important;
               padding-bottom: 1mm !important;
-            }
-            @page {
-              size: A4 landscape;
-              margin: 6mm;
             }
           }
         `}</style>
