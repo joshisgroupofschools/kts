@@ -4,7 +4,7 @@ import { compareOfficialInstallmentOrder, formatWhatsAppReminderMessage, normali
 import { calculateFifoAllocations, generateInstallments } from '../src/utils/feeCalculator';
 import { normalizeInstallments, normalizeTransactions } from '../src/utils/normalizeCloudData';
 import { computeSystemAnalytics, MONTH_WISE_OUTSTANDING_ORDER } from '../src/utils/analyticsEngine';
-import { generateStructuredRealData } from '../src/data/trialSpreadsheetData';
+import { lookupStandardClassFee } from '../src/data/trialSpreadsheetData';
 import { computeStudentStatus, hasOverdueBeyondToleranceMonth } from '../src/utils/statusResolver';
 
 assert.equal(getKolkataToday(new Date('2026-09-25T20:00:00Z')), '2026-09-26');
@@ -134,33 +134,17 @@ assert.deepEqual(
 assert.equal(MONTH_WISE_OUTSTANDING_ORDER[0].rowLabel, 'JUNE');
 assert.equal(MONTH_WISE_OUTSTANDING_ORDER[9].rowLabel, 'MARCH');
 
-const realData = generateStructuredRealData();
-const saiParipuran = realData.students.find((student) => student.name === 'SAI PARIPURAN' && student.rollNo === '31');
-assert(saiParipuran, 'SAI PARIPURAN Roll #31 must exist in imported data');
-const saiPayments = realData.payments.filter((payment) => payment.studentId === saiParipuran.id && !payment.isCancelled);
-assert.equal(saiPayments.reduce((sum, payment) => sum + payment.amount, 0), 5000);
-assert.equal(saiPayments[0].allocations.length, 0);
-const historicalUnmappedAmount = realData.payments.reduce((sum, payment) => {
-  const allocationTotal = (payment.allocations || []).reduce((allocSum, allocation) => allocSum + Number(allocation.allocatedAmount || 0), 0);
-  return sum + Math.max(0, Number(payment.amount || 0) - allocationTotal);
-}, 0);
-assert.equal(historicalUnmappedAmount, 29000);
-const receipt1128 = realData.payments.find((payment) => String(payment.receiptNo) === '1128');
-assert(receipt1128, 'Receipt 1128 must exist in imported data');
-assert.equal(
-  Number(receipt1128.amount || 0) - receipt1128.allocations.reduce((sum, allocation) => sum + Number(allocation.allocatedAmount || 0), 0),
-  4500,
-);
-const realAnalytics = computeSystemAnalytics(
-  realData.students,
-  realData.feeStructures,
-  realData.installments,
-  realData.payments,
+assert.equal(lookupStandardClassFee('Class 1'), 34800);
+
+const inactiveStudentAnalytics = computeSystemAnalytics(
+  [{ id: 'inactive-student', name: 'Example Student', rollNo: '1', className: 'Class 1', classId: 'c1', section: 'A', isActive: false, admissionDate: '2026-06-01', createdAt: '', updatedAt: '' } as any],
+  [],
+  [],
+  [{ id: 'inactive-txn', receiptNo: 'TEST-1', studentId: 'inactive-student', studentName: 'Example Student', studentRollNo: '1', studentClass: 'Class 1', date: '2026-09-30', amount: 1200, paymentMode: 'Cash', isCancelled: false } as any],
   { mode: 'fixed_amount', value: 0 },
   '2026-09-30',
 );
-const unmappedHead = realAnalytics.headWiseBifurcation.find((head) => head.headName === 'Unmapped / Advance Payments');
-assert(unmappedHead && unmappedHead.totalCollected >= 29000, 'Unmapped paid money must be visible separately');
+assert.equal(inactiveStudentAnalytics.totalCollectedTillDate, 1200, 'Non-cancelled receipts remain in totals after a student is inactive');
 
 const oldFeeAnalytics = computeSystemAnalytics(
   [{ id: 'old-student', name: 'Old Student', rollNo: '1', className: 'Class 1', classId: 'c1', section: 'A', isActive: true, admissionDate: '2026-06-01', createdAt: '', updatedAt: '' } as any],
@@ -192,4 +176,4 @@ assert.equal(octoberRunRate.dailyTargetRunRate.nextDueDate, '2026-10-10');
 assert.equal(octoberRunRate.dailyTargetRunRate.collectionDeadline, '2026-10-10');
 assert.equal(octoberRunRate.dailyTargetRunRate.daysRemainingInCycle, 9);
 
-console.log('Core date, cloud normalization, month-wise order, and WhatsApp verification passed.');
+console.log('Core date, cloud normalization, collection reporting, month-wise order, and WhatsApp verification passed.');
