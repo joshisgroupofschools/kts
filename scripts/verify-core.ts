@@ -1,6 +1,6 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { countWorkingDaysExcludingSundays, getCollectionDeadlineTenth, getKolkataToday } from '../src/utils/dateUtils';
-import { compareOfficialInstallmentOrder, formatWhatsAppReminderMessage, normalizePhoneNumber, getInstallmentDisplayName } from '../src/utils/installmentFormatter';
+import { compareOfficialInstallmentOrder, formatWhatsAppReminderMessage, getSmsHref, normalizePhoneNumber, getInstallmentDisplayName } from '../src/utils/installmentFormatter';
 import { calculateFifoAllocations, generateInstallments } from '../src/utils/feeCalculator';
 import { normalizeInstallments, normalizeTransactions } from '../src/utils/normalizeCloudData';
 import { computeSystemAnalytics, MONTH_WISE_OUTSTANDING_ORDER } from '../src/utils/analyticsEngine';
@@ -17,10 +17,13 @@ assert.equal(
 );
 assert.equal(normalizePhoneNumber('98765 43210'), '919876543210');
 assert.equal(normalizePhoneNumber('12345'), '');
+assert(getSmsHref('98765 43210', '*Hello*')?.includes('Hello'));
+assert(!getSmsHref('98765 43210', '*Hello*')?.includes('%2A'));
 
 const result = formatWhatsAppReminderMessage(
   { name: 'CH. DATHA MANIKANTA', className: 'Class 6' },
   {
+    totalDue: 18589,
     installments: [
       { headName: 'School Tuition Fee', installmentNumber: 1, totalInstallments: 7, dueDate: '2026-07-10', balanceAmount: 3974, status: 'partial' },
       { headName: 'Transport / Bus Fee', installmentNumber: 2, totalInstallments: 10, dueDate: '2026-07-10', balanceAmount: 1900, status: 'unpaid' },
@@ -33,23 +36,25 @@ const result = formatWhatsAppReminderMessage(
 );
 
 assert.equal(result.totalSum, 8590);
+assert.equal(result.totalBalance, 18589);
+assert(result.message.includes('total pending balance'));
+assert(result.message.includes('Amount overdue till 25/09/2026'));
 assert(!result.message.includes('₹9,999'));
 assert(result.message.includes('Kakatiya School, Boduppal'));
-assert(result.message.includes('total due till 25/09/2026 is ₹8,590'));
 assert(result.message.includes('SCHOOL FEES – JULY INSTALMENT 1/7'));
 assert(result.message.includes('TRANSPORT – JULY INSTALMENT 2/10'));
 assert(result.message.includes('OLD FEES – FEBRUARY INSTALMENT 1/3'));
 assert(!result.message.includes('OLD FEES – SEPTEMBER INSTALMENT 1/7'));
 const actionReminder = formatWhatsAppReminderMessage(
   { name: 'Action Student', className: 'Class 6' },
-  { installments: [{ headName: 'School Fees', installmentNumber: 1, totalInstallments: 7, dueDate: '2026-07-10', balanceAmount: 100, status: 'unpaid' }] },
+  { totalDue: 18589, installments: [{ headName: 'School Fees', installmentNumber: 1, totalInstallments: 7, dueDate: '2026-07-10', balanceAmount: 100, status: 'unpaid' }] },
   { schoolName: 'Kakatiya School Boduppal' },
   '2026-09-25',
   '2026-12-10',
   'ACTION_REQUIRED',
 );
-assert(actionReminder.message.includes('Kindly clear the fees immediately to avoid any action.'));
-assert(!actionReminder.message.includes('pending fees by 10/12/2026'));
+assert(actionReminder.message.includes('Permission date recorded by the school: 10/12/2026.'));
+assert(actionReminder.message.includes('Kindly clear the pending fees by 10/12/2026.'));
 const idCardStudent = { isActive: true, permissionExpiresAt: '2026-11-29', manualCategoryOverride: 'id_card' } as any;
 const idCardFinancials = { dueTillDate: 1000, expectedTillDate: 1000, totalPaid: 100, hasUncommittedFee: false };
 assert.equal(computeStudentStatus(idCardStudent, idCardFinancials, { mode: 'fixed_amount', value: 500 }, '2026-11-29').actionTier, 'ID_CARD');
@@ -177,3 +182,4 @@ assert.equal(octoberRunRate.dailyTargetRunRate.collectionDeadline, '2026-10-10')
 assert.equal(octoberRunRate.dailyTargetRunRate.daysRemainingInCycle, 9);
 
 console.log('Core date, cloud normalization, collection reporting, month-wise order, and WhatsApp verification passed.');
+

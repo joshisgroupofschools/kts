@@ -6,7 +6,8 @@ import {
   SchoolProfile,
   AnalyticsSummary,
 } from '../types';
-import { formatWhatsAppReminderMessage, normalizePhoneNumber } from '../utils/installmentFormatter';
+import { formatWhatsAppReminderMessage, getSmsHref, normalizePhoneNumber } from '../utils/installmentFormatter';
+import { BulkReminderModal } from './BulkReminderModal';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -94,6 +95,8 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
   const [dueSearchQuery, setDueSearchQuery] = useState('');
   const [dueSortBy, setDueSortBy] = useState<'totalDue' | 'dueTillDate' | 'name' | 'rollNo'>('totalDue');
   const [dueSortOrder, setDueSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [selectedReminderIds, setSelectedReminderIds] = useState<string[]>([]);
+  const [showBulkReminder, setShowBulkReminder] = useState(false);
 
   // Filters for Paid Report
   const [paidClassFilter, setPaidClassFilter] = useState('ALL');
@@ -161,6 +164,25 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
           : a.student.name.localeCompare(b.student.name);
       });
   }, [summaries, dueClassFilter, dueSearchQuery, dueStatusFilter, dueSortBy, dueSortOrder]);
+
+  const eligibleReminderRows = useMemo(
+    () => dueReportData.filter((summary) => summary.dueTillDate > 0 && !!normalizePhoneNumber(summary.student.phone)),
+    [dueReportData],
+  );
+  const selectedReminderRows = useMemo(() => {
+    const selectedIds = new Set(selectedReminderIds);
+    return summaries.filter((summary) => selectedIds.has(summary.student.id) && summary.dueTillDate > 0 && !!normalizePhoneNumber(summary.student.phone));
+  }, [summaries, selectedReminderIds]);
+  const allVisibleReminderRowsSelected = eligibleReminderRows.length > 0 && eligibleReminderRows.every((summary) => selectedReminderIds.includes(summary.student.id));
+
+  const toggleVisibleReminderRows = () => {
+    if (allVisibleReminderRowsSelected) {
+      const visibleIds = new Set(eligibleReminderRows.map((summary) => summary.student.id));
+      setSelectedReminderIds((current) => current.filter((id) => !visibleIds.has(id)));
+      return;
+    }
+    setSelectedReminderIds((current) => Array.from(new Set([...current, ...eligibleReminderRows.map((summary) => summary.student.id)])));
+  };
 
   const dueMetrics = useMemo(() => {
     let countWithDue = 0;
@@ -980,12 +1002,29 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
             </div>
           </div>
 
+          <div className="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-3 text-sm text-emerald-950">
+              <button type="button" onClick={toggleVisibleReminderRows} disabled={!eligibleReminderRows.length} className="rounded-lg border border-emerald-300 bg-white px-3 py-2 font-bold disabled:cursor-not-allowed disabled:opacity-50">
+                {allVisibleReminderRowsSelected ? 'Unselect visible parents' : `Select visible parents (${eligibleReminderRows.length})`}
+              </button>
+              <span><strong>{selectedReminderRows.length}</strong> parents selected</span>
+              <span className="text-xs text-emerald-800">Only parents with overdue fees and a valid phone can be selected.</span>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setSelectedReminderIds([])} disabled={!selectedReminderIds.length} className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-white disabled:opacity-40">Clear</button>
+              <button type="button" onClick={() => setShowBulkReminder(true)} disabled={!selectedReminderRows.length} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">Prepare individual messages</button>
+            </div>
+          </div>
+
           {/* Due Table */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold">
                   <tr>
+                    <th className="py-2.5 px-2 text-center" title="Select parents with overdue fees and a valid phone">
+                      <input type="checkbox" aria-label="Select all visible parents with a valid phone" checked={allVisibleReminderRowsSelected} disabled={!eligibleReminderRows.length} onChange={toggleVisibleReminderRows} />
+                    </th>
                     <th className="py-2.5 px-3 w-12 text-center">Roll</th>
                     <th className="py-2.5 px-2">Class</th>
                     <th className="py-2.5 px-3">Student Name</th>
@@ -1001,7 +1040,7 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {dueReportData.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-8 text-center text-slate-400 italic">
+                      <td colSpan={11} className="py-8 text-center text-slate-400 italic">
                         No students match the due report criteria.
                       </td>
                     </tr>
@@ -1017,6 +1056,17 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
                             isCritical ? 'bg-rose-50/20 dark:bg-rose-950/10' : ''
                           }`}
                         >
+                          <td className="px-2 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${s.student.name} for a fee reminder`}
+                              disabled={s.dueTillDate <= 0 || !normalizePhoneNumber(s.student.phone)}
+                              checked={selectedReminderIds.includes(s.student.id)}
+                              onChange={(event) => setSelectedReminderIds((current) => event.target.checked
+                                ? Array.from(new Set([...current, s.student.id]))
+                                : current.filter((id) => id !== s.student.id))}
+                            />
+                          </td>
                           <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-500">
                             #{s.student.rollNo}
                           </td>
@@ -1111,7 +1161,7 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
                                   >
                                     <MessageCircle className="w-3.5 h-3.5" />
                                   </a>
-                                  <a href={`sms:${s.student.phone}?body=${encodeURIComponent(message.replace(/\\*/g, ''))}`} className="p-1 bg-sky-50 dark:bg-sky-950/60 text-sky-600 rounded-lg" title="Send SMS Reminder"><MessageCircle className="w-3.5 h-3.5" /></a></> );
+                                  <a href={getSmsHref(s.student.phone, message) || undefined} className="p-1 bg-sky-50 dark:bg-sky-950/60 text-sky-600 rounded-lg" title="Send SMS Reminder"><MessageCircle className="w-3.5 h-3.5" /></a></> );
                               })()}
                             </div>
                           </td>
@@ -1332,6 +1382,9 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {showBulkReminder && selectedReminderRows.length > 0 && (
+        <BulkReminderModal recipients={selectedReminderRows} schoolProfile={schoolProfile} asOfDate={asOfDate} onClose={() => setShowBulkReminder(false)} />
       )}
     </div>
   );

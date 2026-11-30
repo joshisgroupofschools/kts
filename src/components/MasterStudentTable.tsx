@@ -9,7 +9,7 @@ import {
   ToleranceConfig,
 } from '../types';
 import { formatCurrency, formatDate } from '../utils/numberToWords';
-import { getInstallmentDisplayName, formatWhatsAppReminderMessage, normalizePhoneNumber } from '../utils/installmentFormatter';
+import { getInstallmentDisplayName, formatWhatsAppReminderMessage, getSmsHref, normalizePhoneNumber } from '../utils/installmentFormatter';
 import { getStatusCategoryMeta } from '../utils/statusResolver';
 import { getClassSortIndex } from '../utils/classOrder';
 import { lookupStandardClassFee } from '../data/trialSpreadsheetData';
@@ -1725,7 +1725,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                             const { message, hasDue } = formatWhatsAppReminderMessage(student, item, schoolProfile, asOfDate, student.permissionExpiresAt, item.actionTier);
                             const phoneNum = normalizePhoneNumber(student.phone);
                             if (!hasDue || !phoneNum) return null;
-                            return <><a href={`https://wa.me/${phoneNum}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex h-7 w-7 items-center justify-center rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" title="WhatsApp reminder"><MessageCircle className="w-3.5 h-3.5" /></a><a href={`sms:${student.phone}?body=${encodeURIComponent(message.replace(/\*/g, ''))}`} onClick={(e) => e.stopPropagation()} className="inline-flex h-7 w-7 items-center justify-center rounded bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300" title="SMS reminder"><MessageCircle className="w-3.5 h-3.5" /></a></>;
+                            return <><a href={`https://wa.me/${phoneNum}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex h-7 w-7 items-center justify-center rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" title="WhatsApp reminder"><MessageCircle className="w-3.5 h-3.5" /></a><a href={getSmsHref(student.phone, message) || undefined} onClick={(e) => e.stopPropagation()} className="inline-flex h-7 w-7 items-center justify-center rounded bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300" title="SMS reminder"><MessageCircle className="w-3.5 h-3.5" /></a></>;
                           })()}
                         </div>
                       </td>

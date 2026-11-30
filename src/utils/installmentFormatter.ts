@@ -99,46 +99,65 @@ export function getInstallmentDisplayName(
 
 export function formatWhatsAppReminderMessage(
   student: { name: string; className: string },
-  summary: { installments?: any[] },
+  summary: { installments?: any[]; totalDue?: number },
   schoolProfile: { schoolName?: string },
   asOfDate: string = getKolkataToday(),
   permissionDate?: string,
   actionTier?: 'ACTION_REQUIRED' | 'PERMISSION_SLIP' | 'ID_CARD',
-): { message: string; totalSum: number; hasDue: boolean } {
+): { message: string; totalSum: number; totalBalance: number; hasDue: boolean } {
   const schoolName = (schoolProfile?.schoolName || 'Kakatiya School, Boduppal')
     .replace(/Kakatiya School\s+Boduppal/i, 'Kakatiya School, Boduppal');
   const studentClass = student.className.startsWith('Class') ? student.className : `Class ${student.className}`;
-  const dueInstallments = (summary.installments || [])
+  const allInstallments = summary.installments || [];
+  const dueInstallments = allInstallments
     .filter((item) => Number(item.balanceAmount) > 0 && item.status !== 'paid' && item.dueDate <= asOfDate)
     .sort(compareOfficialInstallmentOrder);
 
-  if (!dueInstallments.length) return { message: '', totalSum: 0, hasDue: false };
+  if (!dueInstallments.length) return { message: '', totalSum: 0, totalBalance: 0, hasDue: false };
 
   const totalSum = dueInstallments.reduce((sum, item) => sum + Number(item.balanceAmount || 0), 0);
+  const totalBalance = Math.max(0, Number(summary.totalDue ?? allInstallments.reduce((sum, item) => sum + Number(item.balanceAmount || 0), 0)));
+  const rupee = '\u20B9';
   const lines = dueInstallments.map((item) =>
-    `- *${getInstallmentDisplayName(item.headName, item.installmentNumber, item.totalInstallments, item.dueDate)}:* ₹${Number(item.balanceAmount).toLocaleString('en-IN')}`
+    `- *${getInstallmentDisplayName(item.headName, item.installmentNumber, item.totalInstallments, item.dueDate)}:* ${rupee}${Number(item.balanceAmount).toLocaleString('en-IN')}`
   );
-  const nextDueDate = (summary.installments || [])
+  const nextDueDate = allInstallments
     .filter((item) => Number(item.balanceAmount) > 0 && item.status !== 'paid' && item.dueDate > asOfDate)
     .map((item) => String(item.dueDate))
     .sort()[0];
-  const paymentDeadline = permissionDate || nextDueDate || asOfDate;
-  const closingLine = actionTier === 'ACTION_REQUIRED'
-    ? 'Kindly clear the fees immediately to avoid any action.'
-    : `Kindly clear the pending fees by ${formatDateOnly(paymentDeadline)}.`;
+  const permissionLine = permissionDate
+    ? `Permission date recorded by the school: ${formatDateOnly(permissionDate)}.`
+    : '';
+  const closingLine = permissionDate
+    ? `Kindly clear the pending fees by ${formatDateOnly(permissionDate)}.`
+    : actionTier === 'ACTION_REQUIRED'
+      ? 'Please contact the school office as soon as possible about the pending fees.'
+      : nextDueDate
+        ? `Kindly clear the pending fees by ${formatDateOnly(nextDueDate)}.`
+        : 'Please contact the school office to discuss the pending fees.';
   const message = `Dear Parent, reminder from *${schoolName}* regarding fee payment for *${student.name.toUpperCase()} (${studentClass})*.
 
-Your *total due till ${formatDateOnly(asOfDate)} is ₹${totalSum.toLocaleString('en-IN')}*, towards:
+Your *total pending balance is ${rupee}${totalBalance.toLocaleString('en-IN')}*.
+Amount overdue till ${formatDateOnly(asOfDate)}: *${rupee}${totalSum.toLocaleString('en-IN')}*.
 
 ${lines.join('\n')}
 
-${closingLine} *Thank you.*`;
-  return { message, totalSum, hasDue: true };
+${permissionLine ? `${permissionLine}\n` : ''}${closingLine} *Thank you.*`;
+  return { message, totalSum, totalBalance, hasDue: true };
 }
-
 export function normalizePhoneNumber(phone?: string): string {
   const cleaned = (phone || '').replace(/\D/g, '');
   if (/^[6-9]\d{9}$/.test(cleaned)) return `91${cleaned}`;
   if (/^91[6-9]\d{9}$/.test(cleaned)) return cleaned;
   return '';
+}
+
+export function toSmsText(message: string): string {
+  return message.replace(/\*/g, '').trim();
+}
+
+export function getSmsHref(phone: string | undefined, message: string): string | null {
+  const phoneNumber = normalizePhoneNumber(phone);
+  if (!phoneNumber) return null;
+  return `sms:+${phoneNumber}?body=${encodeURIComponent(toSmsText(message))}`;
 }
