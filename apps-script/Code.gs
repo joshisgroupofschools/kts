@@ -1029,9 +1029,7 @@ function cancelPaymentHandler(ss, payload) {
     return createJsonResponse({ success: false, error: 'Transaction not found: ' + transactionId, serverTime: new Date().toISOString() });
   }
 
-  if (targetTxn.isCancelled) {
-    return createJsonResponse({ success: true, data: { transaction: targetTxn, duplicateDetected: true }, message: 'Transaction was already cancelled.', serverTime: new Date().toISOString() });
-  }
+  var alreadyCancelled = targetTxn.isCancelled === true || String(targetTxn.isCancelled).toLowerCase() === 'true';
 
   // Restore installment balances
   var allocSheet = ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS);
@@ -1050,44 +1048,61 @@ function cancelPaymentHandler(ss, payload) {
     instMap[allInstallments[k].id] = allInstallments[k];
   }
 
-  var updatedInsts = [];
-  for (var j = 0; j < txnAllocations.length; j++) {
-    var alc = txnAllocations[j];
-    var inst = instMap[alc.installmentId];
-    if (inst) {
-      var alcAmt = Number(alc.allocatedAmount || 0);
-      var newPaid = Math.max(0, Number(inst.paidAmount || 0) - alcAmt);
-      var newBal = Math.max(0, Number(inst.amount || 0) - newPaid);
-      inst.paidAmount = newPaid;
-      inst.balanceAmount = newBal;
-      inst.status = newBal <= 0.01 ? 'paid' : (newPaid > 0 ? 'partial' : 'unpaid');
-      updatedInsts.push(inst);
+  // Recalculate affected installments from all surviving allocations. This is
+  // safe to repeat if the receipt was marked cancelled but a previous balance
+  // write failed midway.
+  var activeTxnIds = {};
+  txns.forEach(function(txn) {
+    var isCancelled = txn.id === transactionId || txn.isCancelled === true || String(txn.isCancelled).toLowerCase() === 'true';
+    if (!isCancelled) activeTxnIds[String(txn.id)] = true;
+  });
+  var affectedInstallmentIds = {};
+  txnAllocations.forEach(function(allocation) { affectedInstallmentIds[String(allocation.installmentId)] = true; });
+  var activePaidByInstallment = {};
+  allAllocations.forEach(function(allocation) {
+    if (activeTxnIds[String(allocation.transactionId)]) {
+      var installmentId = String(allocation.installmentId);
+      activePaidByInstallment[installmentId] = (activePaidByInstallment[installmentId] || 0) + Number(allocation.allocatedAmount || 0);
     }
+  });
+  var updatedInsts = [];
+  Object.keys(affectedInstallmentIds).forEach(function(installmentId) {
+    var inst = instMap[installmentId];
+    if (!inst) return;
+    var newPaid = Math.min(Math.max(0, Number(inst.amount || 0)), Math.max(0, activePaidByInstallment[installmentId] || 0));
+    var newBal = Math.max(0, Number(inst.amount || 0) - newPaid);
+    inst.paidAmount = newPaid;
+    inst.balanceAmount = newBal;
+    inst.status = newBal <= 0.01 ? 'paid' : (newPaid > 0 ? 'partial' : 'unpaid');
+    updatedInsts.push(inst);
+  });
+
+  if (!alreadyCancelled) {
+    targetTxn.isCancelled = true;
+    targetTxn.cancellationReason = reason;
+    targetTxn.cancelledAt = new Date().toISOString();
+    targetTxn.status = 'CANCELLED';
+    upsertRows(txnsSheet, 1, [targetTxn]);
   }
-
-  targetTxn.isCancelled = true;
-  targetTxn.cancellationReason = reason;
-  targetTxn.cancelledAt = new Date().toISOString();
-  targetTxn.status = 'CANCELLED';
-
-  upsertRows(txnsSheet, 1, [targetTxn]);
   if (updatedInsts.length > 0) upsertRows(instSheet, 1, updatedInsts);
 
-  logAudit(ss, {
-    eventId: 'evt_cancel_' + transactionId,
-    action: 'CANCEL_PAYMENT',
-    entityType: 'TRANSACTION',
-    entityId: transactionId,
-    studentId: targetTxn.studentId,
-    receiptNo: targetTxn.receiptNo,
-    afterSummary: 'Cancelled receipt ' + targetTxn.receiptNo + ' (Reason: ' + reason + ')',
-    success: true
-  });
+  if (!alreadyCancelled) {
+    logAudit(ss, {
+      eventId: 'evt_cancel_' + transactionId,
+      action: 'CANCEL_PAYMENT',
+      entityType: 'TRANSACTION',
+      entityId: transactionId,
+      studentId: targetTxn.studentId,
+      receiptNo: targetTxn.receiptNo,
+      afterSummary: 'Cancelled receipt ' + targetTxn.receiptNo + ' (Reason: ' + reason + ')',
+      success: true
+    });
+  }
 
   return createJsonResponse({
     success: true,
     data: { transaction: targetTxn },
-    message: 'Receipt ' + targetTxn.receiptNo + ' cancelled and installment balances restored.',
+    message: alreadyCancelled ? 'Receipt was already cancelled; installment balances were checked and repaired.' : 'Receipt ' + targetTxn.receiptNo + ' cancelled and installment balances restored.',
     serverTime: new Date().toISOString()
   });
 }
@@ -1166,13 +1181,33 @@ function saveFeeStructureHandler(ss, payload) {
     if (installment && installment.studentId) studentIds[String(installment.studentId)] = true;
   });
   var studentIdList = Object.keys(studentIds);
-  // Save the replacement first. Only prune old rows after both new sets have
-  // been written, so a failed write cannot leave the student with no fee plan.
-  if (structures.length > 0) upsertRows(ss.getSheetByName(TAB_NAMES.FEE_STRUCTURES), 1, structures);
-  if (installments.length > 0) upsertRows(ss.getSheetByName(TAB_NAMES.INSTALLMENTS), 1, installments);
-  if (studentIdList.length > 0) {
-    deleteRowsByStudentIdsExceptIds(ss.getSheetByName(TAB_NAMES.FEE_STRUCTURES), studentIdList, structures.map(function(row) { return row.id; }));
-    deleteRowsByStudentIdsExceptIds(ss.getSheetByName(TAB_NAMES.INSTALLMENTS), studentIdList, installments.map(function(row) { return row.id; }));
+  var structureSheet = ss.getSheetByName(TAB_NAMES.FEE_STRUCTURES);
+  var installmentSheet = ss.getSheetByName(TAB_NAMES.INSTALLMENTS);
+  var studentIdLookup = {};
+  studentIdList.forEach(function(id) { studentIdLookup[String(id)] = true; });
+  var previousStructures = getSheetDataAsJson(structureSheet).filter(function(row) { return studentIdLookup[String(row.studentId)]; });
+  var previousInstallments = getSheetDataAsJson(installmentSheet).filter(function(row) { return studentIdLookup[String(row.studentId)]; });
+  try {
+    // Save both replacement sets before pruning so a failed write cannot leave
+    // a partially replaced fee plan. If any step fails, restore the old rows.
+    if (structures.length > 0) upsertRows(structureSheet, 1, structures);
+    if (installments.length > 0) upsertRows(installmentSheet, 1, installments);
+    if (studentIdList.length > 0) {
+      deleteRowsByStudentIdsExceptIds(structureSheet, studentIdList, structures.map(function(row) { return row.id; }));
+      deleteRowsByStudentIdsExceptIds(installmentSheet, studentIdList, installments.map(function(row) { return row.id; }));
+    }
+  } catch (saveError) {
+    try {
+      if (previousStructures.length > 0) upsertRows(structureSheet, 1, previousStructures);
+      if (previousInstallments.length > 0) upsertRows(installmentSheet, 1, previousInstallments);
+      if (studentIdList.length > 0) {
+        deleteRowsByStudentIdsExceptIds(structureSheet, studentIdList, previousStructures.map(function(row) { return row.id; }));
+        deleteRowsByStudentIdsExceptIds(installmentSheet, studentIdList, previousInstallments.map(function(row) { return row.id; }));
+      }
+    } catch (rollbackError) {
+      throw new Error('Fee plan save failed and automatic rollback also failed. Please retry saving the same fee plan. Original error: ' + saveError.toString() + '; rollback error: ' + rollbackError.toString());
+    }
+    throw saveError;
   }
   return createJsonResponse({ success: true, message: 'Fee structures & installments saved.', serverTime: new Date().toISOString() });
 }
@@ -1561,6 +1596,66 @@ function reopenDayHandler(ss, payload) {
 function importChunkHandler(ss, payload) {
   var chunkIndex = payload.chunkIndex || 0;
   var data = payload.data || {};
+  var requiredArrays = ['students', 'structures', 'installments', 'transactions'];
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return createJsonResponse({ success: false, error: 'Backup data must be a JSON object.', serverTime: new Date().toISOString() });
+  }
+  for (var requiredIndex = 0; requiredIndex < requiredArrays.length; requiredIndex++) {
+    if (!Array.isArray(data[requiredArrays[requiredIndex]])) {
+      return createJsonResponse({ success: false, error: 'Backup is missing the ' + requiredArrays[requiredIndex] + ' list. No data was imported.', serverTime: new Date().toISOString() });
+    }
+  }
+  var optionalArrays = ['classConfigs', 'feeHeads', 'cashExpenses', 'cashExpenseHeads', 'cashHandovers'];
+  for (var optionalIndex = 0; optionalIndex < optionalArrays.length; optionalIndex++) {
+    if (data[optionalArrays[optionalIndex]] !== undefined && !Array.isArray(data[optionalArrays[optionalIndex]])) {
+      return createJsonResponse({ success: false, error: 'Backup has an invalid ' + optionalArrays[optionalIndex] + ' list. No data was imported.', serverTime: new Date().toISOString() });
+    }
+  }
+  if (data.dayCloseRecords !== undefined && !Array.isArray(data.dayCloseRecords) && (typeof data.dayCloseRecords !== 'object' || data.dayCloseRecords === null)) {
+    return createJsonResponse({ success: false, error: 'Backup has invalid daily closing records. No data was imported.', serverTime: new Date().toISOString() });
+  }
+  if (data.schoolProfile !== undefined && (!data.schoolProfile || typeof data.schoolProfile !== 'object' || Array.isArray(data.schoolProfile))) {
+    return createJsonResponse({ success: false, error: 'Backup has invalid school settings. No data was imported.', serverTime: new Date().toISOString() });
+  }
+  if (data.tolerance !== undefined && (!data.tolerance || typeof data.tolerance !== 'object' || Array.isArray(data.tolerance))) {
+    return createJsonResponse({ success: false, error: 'Backup has invalid fee tolerance settings. No data was imported.', serverTime: new Date().toISOString() });
+  }
+  if (data.dailyTarget !== undefined && !isFinite(Number(data.dailyTarget))) {
+    return createJsonResponse({ success: false, error: 'Backup has an invalid daily target. No data was imported.', serverTime: new Date().toISOString() });
+  }
+  var backupRecordCount = requiredArrays.concat(optionalArrays).reduce(function(total, key) {
+    return total + (Array.isArray(data[key]) ? data[key].length : 0);
+  }, 0);
+  if (data.dayCloseRecords) backupRecordCount += Array.isArray(data.dayCloseRecords) ? data.dayCloseRecords.length : Object.keys(data.dayCloseRecords).length;
+  if (!backupRecordCount && !data.schoolProfile && !data.tolerance) {
+    return createJsonResponse({ success: false, error: 'Backup contains no records. No data was imported.', serverTime: new Date().toISOString() });
+  }
+  var requiredIdKeys = {
+    students: ['id'], structures: ['id', 'studentId'], installments: ['id', 'studentId'],
+    transactions: ['id', 'studentId'], classConfigs: ['id'], feeHeads: ['id'],
+    cashExpenses: ['id'], cashHandovers: ['id']
+  };
+  for (var tableKey in requiredIdKeys) {
+    var rows = data[tableKey] || [];
+    for (var rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      var row = rows[rowIndex];
+      if (!row || typeof row !== 'object' || requiredIdKeys[tableKey].some(function(field) { return !row[field]; })) {
+        return createJsonResponse({ success: false, error: 'Backup has an invalid record in ' + tableKey + '. No data was imported.', serverTime: new Date().toISOString() });
+      }
+      if (tableKey === 'transactions' && !isFinite(Number(row.amount))) {
+        return createJsonResponse({ success: false, error: 'Backup has a transaction with an invalid amount. No data was imported.', serverTime: new Date().toISOString() });
+      }
+      if ((tableKey === 'cashExpenses' || tableKey === 'cashHandovers') && !isFinite(Number(row.amount))) {
+        return createJsonResponse({ success: false, error: 'Backup has an invalid amount in ' + tableKey + '. No data was imported.', serverTime: new Date().toISOString() });
+      }
+    }
+  }
+  var dayCloseRows = data.dayCloseRecords ? (Array.isArray(data.dayCloseRecords) ? data.dayCloseRecords : Object.values(data.dayCloseRecords)) : [];
+  for (var closeIndex = 0; closeIndex < dayCloseRows.length; closeIndex++) {
+    if (!dayCloseRows[closeIndex] || typeof dayCloseRows[closeIndex] !== 'object' || !(dayCloseRows[closeIndex].date || dayCloseRows[closeIndex].id)) {
+      return createJsonResponse({ success: false, error: 'Backup has an invalid daily closing record. No data was imported.', serverTime: new Date().toISOString() });
+    }
+  }
   var recordsProcessed = 0;
 
   if (data.students && data.students.length > 0) {
@@ -1612,6 +1707,9 @@ function importChunkHandler(ss, payload) {
   if (data.dayCloseRecords) {
     var dcList = Array.isArray(data.dayCloseRecords) ? data.dayCloseRecords : Object.values(data.dayCloseRecords);
     if (dcList.length > 0) {
+      dcList.forEach(function(record) {
+        if (record && !record.id) record.id = record.date || '';
+      });
       upsertRows(ss.getSheetByName(TAB_NAMES.DAY_CLOSE_RECORDS), 1, dcList);
       recordsProcessed += dcList.length;
     }
@@ -1648,9 +1746,15 @@ function importChunkHandler(ss, payload) {
       dailyTarget: data.dailyTarget || 20000
     }]);
     if (data.schoolProfile && data.schoolProfile.nextReceiptSequence) {
+      var receiptCounterSheet = ss.getSheetByName(TAB_NAMES.RECEIPT_COUNTER);
+      var existingCounters = getSheetDataAsJson(receiptCounterSheet);
+      var currentSequence = 0;
+      existingCounters.forEach(function(counter) {
+        currentSequence = Math.max(currentSequence, Number(counter.nextReceiptSequence || 0));
+      });
       upsertRows(ss.getSheetByName(TAB_NAMES.RECEIPT_COUNTER), 1, [{
         id: 'main_counter',
-        nextReceiptSequence: Number(data.schoolProfile.nextReceiptSequence),
+        nextReceiptSequence: Math.max(currentSequence, Number(data.schoolProfile.nextReceiptSequence)),
         updatedAt: new Date().toISOString()
       }]);
     }

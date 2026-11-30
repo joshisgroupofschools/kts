@@ -12,7 +12,7 @@ import {
   CashExpense,
   CashHandover,
 } from '../types';
-import { generateStructuredRealData, lookupStandardClassFee } from '../data/trialSpreadsheetData';
+import { lookupStandardClassFee } from '../data/trialSpreadsheetData';
 import { DEFAULT_SCRIPT_WEBAPP_URL } from './googleSheetsScript';
 import { getKolkataToday } from './dateUtils';
 
@@ -114,14 +114,13 @@ export const DEFAULT_FEE_HEADS: FeeHeadDefinition[] = [
   { id: 'head_spot', headName: 'Spot / Miscellaneous Fee', isMandatory: false, isSpotFee: true, description: 'On-the-spot fee additions (events, fines, trips)' },
 ];
 
-// Initial Seed Data Generator using full 228 student records
+// Empty local fallback: production records are loaded from Google Sheets.
 export function getInitialSeedData() {
-  const real = generateStructuredRealData();
   return {
-    students: real.students,
-    structures: real.feeStructures,
-    installments: real.installments,
-    transactions: real.payments,
+    students: [],
+    structures: [],
+    installments: [],
+    transactions: [],
     classConfigs: DEFAULT_CLASS_CONFIGS,
     feeHeads: DEFAULT_FEE_HEADS,
     schoolProfile: DEFAULT_SCHOOL_PROFILE,
@@ -133,23 +132,18 @@ export function getInitialSeedData() {
 // Getters & Setters for individual entities
 // -------------------------------------------------------------
 export function getStoredStudents(): Student[] {
-  const version = localStorage.getItem(DATA_VERSION_KEY);
   const raw = localStorage.getItem(STORAGE_KEYS.STUDENTS);
-
-  if (version !== CURRENT_DATA_VERSION || !raw) {
-    const seed = getInitialSeedData();
-    saveAllInitialData(seed);
+  if (!raw) {
+    // Initialize only the missing student cache. Do not overwrite other
+    // locally cached records when recovering from a missing students key.
+    localStorage.setItem(STORAGE_KEYS.STUDENTS, '[]');
     localStorage.setItem(DATA_VERSION_KEY, CURRENT_DATA_VERSION);
-    return seed.students;
+    return [];
   }
   try {
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length < 10) {
-      const seed = getInitialSeedData();
-      saveAllInitialData(seed);
-      localStorage.setItem(DATA_VERSION_KEY, CURRENT_DATA_VERSION);
-      return seed.students;
-    }
+    if (!Array.isArray(parsed)) return [];
+    localStorage.setItem(DATA_VERSION_KEY, CURRENT_DATA_VERSION);
     return parsed.map((s: Student) => ({
       ...s,
       isActive: s.isActive !== false,
@@ -179,9 +173,7 @@ export function getStoredStructures(): StudentFeeStructure[] {
   if (!raw) return getInitialSeedData().structures;
   try {
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length < 10) {
-      return getInitialSeedData().structures;
-    }
+    if (!Array.isArray(parsed)) return getInitialSeedData().structures;
     // Reconcile standard actual fees for school tuition structures
     const students = getStoredStudents();
     const studentClassMap = new Map<string, string>();
@@ -219,9 +211,7 @@ export function getStoredInstallments(): Installment[] {
   if (!raw) return getInitialSeedData().installments;
   try {
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length < 10) {
-      return getInitialSeedData().installments;
-    }
+    if (!Array.isArray(parsed)) return getInitialSeedData().installments;
     return parsed;
   } catch {
     return [];
@@ -476,6 +466,10 @@ export function restoreDataFromJson(file: File): Promise<any | null> {
         alert('Invalid JSON backup file.');
         resolve(null);
       }
+    };
+    reader.onerror = () => {
+      alert('Could not read the selected backup file.');
+      resolve(null);
     };
     reader.readAsText(file);
   });

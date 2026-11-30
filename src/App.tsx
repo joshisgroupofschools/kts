@@ -107,7 +107,6 @@ import { BackupMigrateSheetsModal } from './components/BackupMigrateSheetsModal'
 import { SchoolSettingsModal } from './components/SchoolSettingsModal';
 import { HelpModal } from './components/HelpModal';
 import { BulkUploadModal } from './components/BulkUploadModal';
-import { TrialVerificationView } from './components/TrialVerificationView';
 import { TodaysReceiptsModal } from './components/TodaysReceiptsModal';
 import { PasscodeGate } from './components/PasscodeGate';
 import { FlaggedReceiptsView, getDuplicateReceiptGroups } from './components/FlaggedReceiptsView';
@@ -142,12 +141,11 @@ export default function App() {
   const [cashHandovers, setCashHandovers] = useState<CashHandover[]>(() => getStoredCashHandovers());
   const [cashBackendReady, setCashBackendReady] = useState(false);
 
-  // View state: LEDGER, ANALYTICS, or TRIAL_VERIFICATION
+  // Current app page state.
   const [currentView, setCurrentView] = useState<AppView>(() => {
     const saved = localStorage.getItem('sfc_current_view');
     if (saved === 'ANALYTICS') return 'ANALYTICS';
     if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
-    if (saved === 'TRIAL_VERIFICATION') return 'TRIAL_VERIFICATION';
     if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING') return saved;
     return 'LEDGER';
   });
@@ -696,14 +694,20 @@ export default function App() {
   };
 
   const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
     const file = e.target.files?.[0];
     if (!file) return;
-    const restored = await restoreDataFromJson(file);
-    if (restored) {
+    try {
+      const restored = await restoreDataFromJson(file);
+      if (!restored) return;
       const result = await importChunkRepo(scriptUrl, Date.now(), restored);
       if (!result.success) throw new Error(result.error || 'Unable to import backup into Google Sheets.');
       await refreshFromSheets(true);
-      alert('Data backup safely merged into Google Sheets.');
+      alert('Data backup merged into Google Sheets. Records not in the backup were preserved.');
+    } catch (error) {
+      alert(`Backup was not imported: ${error instanceof Error ? error.message : 'Please check the file and try again.'}`);
+    } finally {
+      input.value = '';
     }
   };
 
@@ -934,11 +938,6 @@ export default function App() {
             onSaveHandover={handleAddCashHandover}
             onCancelHandover={handleCancelCashHandover}
             onBack={() => handleSetCurrentView('LEDGER')}
-          />
-        ) : currentView === 'TRIAL_VERIFICATION' ? (
-          <TrialVerificationView
-            schoolProfile={safeSchoolProfile}
-            onBackToApp={() => handleSetCurrentView('LEDGER')}
           />
         ) : currentView === 'ANALYTICS' ? (
           <PasscodeGate

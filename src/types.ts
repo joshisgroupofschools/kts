@@ -339,4 +339,4 @@ export interface MigrationVerificationReport {
   errors: string[];
 }
 
-export type AppView = 'LEDGER' | 'ANALYTICS' | 'FLAGGED_RECEIPTS' | 'TRIAL_VERIFICATION' | 'CASH_EXPENSES' | 'CASH_CLOSING';
+export type AppView = 'LEDGER' | 'ANALYTICS' | 'FLAGGED_RECEIPTS' | 'CASH_EXPENSES' | 'CASH_CLOSING';

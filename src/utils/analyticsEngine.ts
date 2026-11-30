@@ -124,18 +124,18 @@ export function computeSystemAnalytics(
   });
 
   // Calculate All-Time Valid Collections Breakdown (Cash vs UPI) & Grand Total
-  const allActiveTransactions = payments.filter((p) => !p.isCancelled && activeStudentIdSet.has(p.studentId));
-  const totalCollectedTillDate = allActiveTransactions.reduce((sum, p) => sum + p.amount, 0);
-  const totalCashCollected = allActiveTransactions
+  const allValidTransactions = payments.filter((p) => !p.isCancelled);
+  const totalCollectedTillDate = allValidTransactions.reduce((sum, p) => sum + p.amount, 0);
+  const totalCashCollected = allValidTransactions
     .filter((p) => p.paymentMode === 'Cash')
     .reduce((sum, p) => sum + p.amount, 0);
-  const totalUpiCollected = allActiveTransactions
+  const totalUpiCollected = allValidTransactions
     .filter((p) => p.paymentMode === 'UPI')
     .reduce((sum, p) => sum + p.amount, 0);
 
   // Calculate Today's Collections
   const todayStart = currentDateString;
-  const todayTransactions = allActiveTransactions.filter(
+  const todayTransactions = allValidTransactions.filter(
     (p) => p.date && p.date.startsWith(todayStart)
   );
 
@@ -267,7 +267,7 @@ export function computeSystemAnalytics(
     return Array.from(headStatsMap.keys()).find((key) => normalizeFeeHead(key) === officialHead);
   };
   const installmentById = new Map(installments.map((inst) => [inst.id, inst]));
-  allActiveTransactions.forEach((txn) => {
+  allValidTransactions.forEach((txn) => {
     let allocatedTotal = 0;
     (txn.allocations || []).forEach((allocation) => {
       const amount = Number(allocation.allocatedAmount || 0);
@@ -448,10 +448,10 @@ export function computeSystemAnalytics(
     todayOther,
     totalConcessionGiven,
     concessionStudentsCount,
-    totalTransactionsCount: allActiveTransactions.length,
+    totalTransactionsCount: allValidTransactions.length,
     averageReceiptAmount:
-      allActiveTransactions.length > 0
-        ? Math.round(totalCollectedTillDate / allActiveTransactions.length)
+      allValidTransactions.length > 0
+        ? Math.round(totalCollectedTillDate / allValidTransactions.length)
         : 0,
     dailyTargetRunRate: {
       targetDailyAmount,
