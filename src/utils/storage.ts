@@ -157,13 +157,6 @@ export function getStoredStudents(): Student[] {
   }
 }
 
-export function reinitializeToV2Data() {
-  const seed = getInitialSeedData();
-  saveAllInitialData(seed);
-  localStorage.setItem(DATA_VERSION_KEY, CURRENT_DATA_VERSION);
-  return seed;
-}
-
 export function saveStudents(students: Student[]) {
   localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(students));
 }
@@ -351,94 +344,6 @@ export function getGoogleScriptUrl(): string {
 
 export function saveGoogleScriptUrl(url: string) {
   localStorage.setItem(STORAGE_KEYS.SHEETS_SCRIPT_URL, url);
-}
-
-function saveAllInitialData(seed: ReturnType<typeof getInitialSeedData>) {
-  saveStudents(seed.students);
-  saveStructures(seed.structures);
-  saveInstallments(seed.installments);
-  saveTransactions(seed.transactions);
-  saveClassConfigs(seed.classConfigs);
-  saveFeeHeads(seed.feeHeads);
-  saveSchoolProfile(seed.schoolProfile);
-  saveToleranceConfig(seed.tolerance);
-  saveSpreadsheetUrl(DEFAULT_SPREADSHEET_URL);
-}
-
-export function clearAllLocalData() {
-  localStorage.clear();
-}
-
-// -------------------------------------------------------------
-// Google Sheets Backend Integration Handlers
-// -------------------------------------------------------------
-export async function pushToGoogleSheets(
-  scriptUrl: string,
-  students: Student[],
-  structures: StudentFeeStructure[],
-  installments: Installment[],
-  transactions: PaymentTransaction[],
-  classConfigs: ClassFeeConfig[],
-  tolerance: ToleranceConfig,
-  schoolProfile: SchoolProfile
-): Promise<boolean> {
-  if (!scriptUrl) return false;
-  try {
-    const payload = {
-      action: 'syncAllData',
-      data: {
-        students,
-        structures,
-        feeStructures: structures,
-        installments,
-        transactions,
-        payments: transactions,
-        classConfigs,
-        tolerance,
-        schoolProfile,
-      },
-    };
-
-    const response = await fetch(scriptUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload),
-      redirect: 'follow',
-    });
-
-    const text = await response.text();
-    let result;
-    try {
-      result = JSON.parse(text);
-    } catch {
-      // If response is HTML or redirect text
-      return response.ok;
-    }
-    return result.status === 'success' || response.ok;
-  } catch (err) {
-    console.error('Failed to push data to Google Sheets:', err);
-    return false;
-  }
-}
-
-export async function pullFromGoogleSheets(scriptUrl: string): Promise<any | null> {
-  if (!scriptUrl) return null;
-  try {
-    const fetchUrl = scriptUrl.includes('?') ? `${scriptUrl}&action=getAllData` : `${scriptUrl}?action=getAllData`;
-    const response = await fetch(fetchUrl, {
-      method: 'GET',
-      redirect: 'follow',
-    });
-    const text = await response.text();
-    const result = JSON.parse(text);
-    if (result.status === 'success' && result.data) {
-      return result.data;
-    }
-    return null;
-  } catch (err) {
-    console.error('Failed to pull data from Google Sheets:', err);
-    return null;
-  }
 }
 
 // -------------------------------------------------------------

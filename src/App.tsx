@@ -38,7 +38,6 @@ import { formatCurrency, formatDate } from './utils/numberToWords';
 import {
   DEFAULT_SCHOOL_PROFILE,
   DEFAULT_TOLERANCE,
-  clearAllLocalData,
   exportDataAsJson,
   getDailyCollectionTarget,
   getDayCloseRecords,
