@@ -15,10 +15,18 @@ import {
 } from '../types';
 
 const REQUEST_TIMEOUT_MS = 25000;
+const WRITE_TIMEOUT_MS = 60000;
 
-async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = window.setTimeout(
+    () => controller.abort(new DOMException('The request timed out.', 'TimeoutError')),
+    timeoutMs,
+  );
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } finally {
@@ -52,7 +60,7 @@ export async function callAppsScriptAction<T = any>(
       },
       body: JSON.stringify(fullPayload),
       redirect: 'follow'
-    });
+    }, WRITE_TIMEOUT_MS);
 
     const text = await response.text();
     let json: GoogleSheetsResponse<T>;
@@ -70,6 +78,12 @@ export async function callAppsScriptAction<T = any>(
     return json;
   } catch (err: any) {
     console.error(`Google Sheets API call failed [${action}]:`, err);
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return {
+        success: false,
+        error: 'Google Sheets took too long to confirm this save. It may still have completed. Wait a few seconds, refresh the page, and check the student before trying again.'
+      };
+    }
     return {
       success: false,
       error: err.message || 'Network error connecting to Google Sheets API.'
