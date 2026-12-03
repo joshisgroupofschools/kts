@@ -391,7 +391,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   const currencySymbol = schoolProfile?.currencySymbol || '₹';
   const todayDateStr = asOfDate || getKolkataToday();
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTier, setSelectedTier] = useState<ActionTier | 'ALL'>('ALL');
+  const [selectedTier, setSelectedTier] = useState<ActionTier | 'ALL' | 'NO_ID_CARD'>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<StatusCategory | 'ALL'>('ALL');
   const [selectedDueMonth, setSelectedDueMonth] = useState<AcademicMonth>('ALL');
   const [monthSubFilter, setMonthSubFilter] = useState<'ALL' | 'X' | 'Y'>('ALL');
@@ -412,6 +412,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
       idCard: summaries.filter((s) => s.actionTier === 'ID_CARD').length,
       permission: summaries.filter((s) => s.actionTier === 'PERMISSION_SLIP').length,
       action: summaries.filter((s) => s.actionTier === 'ACTION_REQUIRED').length,
+      noIdCard: summaries.filter((s) => s.actionTier !== 'ID_CARD').length,
     };
   }, [summaries]);
 
@@ -525,7 +526,10 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
       const student = item.student;
 
       // Workflow Tier filter (ID Card / Permission Slip / Action Required)
-      if (selectedTier !== 'ALL' && item.actionTier !== selectedTier) {
+      if (selectedTier === 'NO_ID_CARD' && item.actionTier === 'ID_CARD') {
+        return false;
+      }
+      if (selectedTier !== 'ALL' && selectedTier !== 'NO_ID_CARD' && item.actionTier !== selectedTier) {
         return false;
       }
 
@@ -903,6 +907,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                 <option value="ID_CARD">ID Card ({tierCounts.idCard})</option>
                 <option value="PERMISSION_SLIP">Permission Slip ({tierCounts.permission})</option>
                 <option value="ACTION_REQUIRED">Action Required ({tierCounts.action})</option>
+                <option value="NO_ID_CARD">No ID Card ({tierCounts.noIdCard})</option>
               </select>
             </div>
 

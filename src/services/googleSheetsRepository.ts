@@ -15,7 +15,6 @@ import {
 } from '../types';
 
 const REQUEST_TIMEOUT_MS = 25000;
-const WRITE_TIMEOUT_MS = 60000;
 
 async function fetchWithTimeout(
   input: RequestInfo | URL,
@@ -53,14 +52,16 @@ export async function callAppsScriptAction<T = any>(
   };
 
   try {
-    const response = await fetchWithTimeout(scriptUrl, {
+    // Do not abort writes on a client timer. Apps Script may still commit a
+    // change after a timeout, leaving the user unsure whether to retry.
+    const response = await fetch(scriptUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'text/plain;charset=utf-8'
       },
       body: JSON.stringify(fullPayload),
       redirect: 'follow'
-    }, WRITE_TIMEOUT_MS);
+    });
 
     const text = await response.text();
     let json: GoogleSheetsResponse<T>;
