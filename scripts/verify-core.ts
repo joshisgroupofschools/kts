@@ -63,6 +63,23 @@ const novemberStartTolerance = { mode: 'month_until' as const, value: 11 };
 assert.equal(hasOverdueBeyondToleranceMonth([{ dueDate: '2026-10-10', balanceAmount: 100 } as any], novemberStartTolerance, '2026-11-28'), true);
 assert.equal(hasOverdueBeyondToleranceMonth([{ dueDate: '2026-11-10', balanceAmount: 100 } as any], novemberStartTolerance, '2026-11-28'), false);
 assert.equal(getInstallmentDisplayName('Books', 1), 'BOOKS DUE');
+assert.equal(getInstallmentDisplayName('Annual Day Fees', 1, 1, '2026-12-09'), 'ANNUAL DAY FEES – DECEMBER INSTALMENT 1/1');
+const annualDayInstallment = generateInstallments('annual-fee', 'student', 'Annual Day Fees', 1500, 1, undefined, 10, 2026)[0];
+assert.equal(annualDayInstallment.amount, 1500);
+assert.equal(annualDayInstallment.dueDate, '2026-12-09');
+const novemberAnnualDecemberOrder = [
+  { id: 'nov-school', headName: 'School Fees', installmentNumber: 5, totalInstallments: 7, dueDate: '2026-11-10', amount: 1000, balanceAmount: 1000 },
+  { id: 'nov-transport', headName: 'Transport', installmentNumber: 6, totalInstallments: 10, dueDate: '2026-11-10', amount: 600, balanceAmount: 600 },
+  { id: 'annual-day', headName: 'Annual Day Fees', installmentNumber: 1, totalInstallments: 1, dueDate: '2026-12-09', amount: 1500, balanceAmount: 1500 },
+  { id: 'dec-school', headName: 'School Fees', installmentNumber: 6, totalInstallments: 7, dueDate: '2026-12-10', amount: 2000, balanceAmount: 2000 },
+  { id: 'jan-school', headName: 'School Fees', installmentNumber: 7, totalInstallments: 7, dueDate: '2027-01-10', amount: 2000, balanceAmount: 2000 },
+];
+const novemberAnnualDecemberAllocation = calculateFifoAllocations(novemberAnnualDecemberOrder as any, 3100);
+assert.deepEqual(
+  novemberAnnualDecemberAllocation.map((allocation) => [allocation.installmentId, allocation.allocatedAmount]),
+  [['nov-school', 1000], ['nov-transport', 600], ['annual-day', 1500]],
+  'Payments must cover November dues, then Annual Day Fees, before the December school installment.',
+);
 assert.equal(getInstallmentDisplayName('Transport', 2, undefined, '2026-07-10'), 'TRANSPORT – JULY INSTALMENT 2/10');
 assert.equal(getInstallmentDisplayName('Old Fees', 3, 3, '2027-04-10'), 'OLD FEES – APRIL INSTALMENT 3/3');
 const allocationOrder = [

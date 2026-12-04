@@ -47,6 +47,7 @@ export function getOfficialInstallmentOrder(item: {
   const installmentNumber = Number(item.installmentNumber || 0);
 
   if (head === 'Books') return 0;
+  if (head.toLowerCase() === 'annual day fees') return 115;
   if (head === 'Transport') {
     const transportOrder: Record<number, number> = { 6: 10, 7: 30, 8: 50, 9: 70, 10: 90, 11: 110, 12: 130, 1: 150, 2: 160, 3: 170 };
     return transportOrder[month] ?? 900;

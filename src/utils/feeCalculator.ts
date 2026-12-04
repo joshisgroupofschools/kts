@@ -47,6 +47,9 @@ export function generateInstallments(
   } else if (head === 'Books') {
     finalCount = 1;
     finalStartMonth = 5;
+  } else if (head.toLowerCase() === 'annual day fees') {
+    finalCount = 1;
+    finalStartMonth = 11; // December, after November and before December school fees.
   } else if (head === 'School Fees') {
     finalCount = 7;
     finalStartMonth = 6;
@@ -77,7 +80,8 @@ export function generateInstallments(
 
     // Format YYYY-MM-DD
     const monthStr = String(month + 1).padStart(2, '0');
-    const dayStr = String(dueDayOfMonth).padStart(2, '0');
+    const installmentDueDay = head.toLowerCase() === 'annual day fees' ? 9 : dueDayOfMonth;
+    const dayStr = String(installmentDueDay).padStart(2, '0');
     const dueDate = `${year}-${monthStr}-${dayStr}`;
 
     installments.push({
