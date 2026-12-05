@@ -134,6 +134,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
     'committed_transport_fees',
     'committed_old_fees',
     'committed_books_fees',
+    'committed_annual_day_fees',
     'total_committed_fees',
     'total_collected',
     'total_due',
@@ -199,9 +200,10 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
     const books = headWiseBifurcation.find((h) => h.headName.toLowerCase().includes('book'));
     const dress = headWiseBifurcation.find((h) => h.headName.toLowerCase().includes('dress') || h.headName.toLowerCase().includes('uniform'));
     const oldDue = headWiseBifurcation.find((h) => h.headName.toLowerCase().includes('old') || h.headName.toLowerCase().includes('due'));
+    const annualDay = headWiseBifurcation.find((h) => h.headName.toLowerCase().includes('annual day fees'));
     const unmapped = headWiseBifurcation.find((h) => h.headName.toLowerCase().includes('unmapped') || h.headName.toLowerCase().includes('advance'));
 
-    return { school, transport, books, dress, oldDue, unmapped };
+    return { school, transport, books, dress, oldDue, annualDay, unmapped };
   }, [headWiseBifurcation]);
 
   // Percentage calculations
@@ -214,6 +216,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
       { key: 'transport', label: 'Transport Fees', stat: feeHeadMap.transport },
       { key: 'old', label: 'Old Fees', stat: feeHeadMap.oldDue },
       { key: 'books', label: 'Books Fees', stat: feeHeadMap.books },
+      { key: 'annual_day', label: 'Annual Day Fees', stat: feeHeadMap.annualDay },
     ];
     return rows.map((row) => ({
       ...row,
@@ -228,8 +231,9 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
   const committedTransportFees = feeHeadMap.transport?.totalCommitted || 0;
   const committedOldFees = feeHeadMap.oldDue?.totalCommitted || 0;
   const committedBooksFees = feeHeadMap.books?.totalCommitted || 0;
+  const committedAnnualDayFees = feeHeadMap.annualDay?.totalCommitted || 0;
   const totalCommittedFees =
-    totalCommittedRevenue + committedTransportFees + committedOldFees + committedBooksFees;
+    totalCommittedRevenue + committedTransportFees + committedOldFees + committedBooksFees + committedAnnualDayFees;
   const todayMustCollect = dailyTargetRunRate?.targetDailyAmount || 0;
 
   const metricCards = [
@@ -291,10 +295,18 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
       tone: 'emerald',
     },
     {
+      key: 'committed_annual_day_fees',
+      title: 'Committed Annual Day Fees',
+      value: committedAnnualDayFees,
+      note: `${feeHeadMap.annualDay?.activeStudentsCount || 0} students · due 9 Dec 2026`,
+      icon: Award,
+      tone: 'purple',
+    },
+    {
       key: 'total_committed_fees',
       title: 'Total Committed Fees',
       value: totalCommittedFees,
-      note: 'School + transport + old + books',
+      note: 'School + transport + old + books + Annual Day',
       icon: Layers,
       tone: 'indigo',
     },
@@ -1085,7 +1097,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">
                   Month-wise Outstanding Student Analysis
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Each student is counted once under their earliest outstanding month; amounts remain month-wise.</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Each student is counted once under their earliest outstanding month. December amounts include Annual Day Fees due 9 Dec and the school installment due 10 Dec.</p>
               </div>
             </div>
             <span className="text-[11px] font-mono text-slate-500">

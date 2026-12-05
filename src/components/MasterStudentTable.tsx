@@ -1461,7 +1461,9 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                           {(() => {
                             const dueByMonth = new Map<string, number>();
                             item.installments.filter((inst) => inst.balanceAmount > 0 && inst.dueDate <= todayDateStr).forEach((inst) => {
-                              const monthName = new Date(inst.dueDate + 'T00:00:00').toLocaleDateString('en-IN', { month: 'short' });
+                              const monthName = inst.headName.toLowerCase().includes('annual day fees')
+                                ? 'Annual Day'
+                                : new Date(inst.dueDate + 'T00:00:00').toLocaleDateString('en-IN', { month: 'short' });
                               dueByMonth.set(monthName, (dueByMonth.get(monthName) || 0) + inst.balanceAmount);
                             });
                             const dues = [...dueByMonth.entries()];
