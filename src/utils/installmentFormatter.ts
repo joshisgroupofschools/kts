@@ -104,14 +104,14 @@ export function formatWhatsAppReminderMessage(
   schoolProfile: { schoolName?: string },
   asOfDate: string = getKolkataToday(),
   permissionDate?: string,
-  actionTier?: 'ACTION_REQUIRED' | 'PERMISSION_SLIP' | 'ID_CARD',
+  _actionTier?: 'ACTION_REQUIRED' | 'PERMISSION_SLIP' | 'ID_CARD',
 ): { message: string; totalSum: number; totalBalance: number; hasDue: boolean } {
   const schoolName = (schoolProfile?.schoolName || 'Kakatiya School, Boduppal')
     .replace(/Kakatiya School\s+Boduppal/i, 'Kakatiya School, Boduppal');
   const studentClass = student.className.startsWith('Class') ? student.className : `Class ${student.className}`;
   const allInstallments = summary.installments || [];
   const dueInstallments = allInstallments
-    .filter((item) => Number(item.balanceAmount) > 0 && item.status !== 'paid' && item.dueDate <= asOfDate)
+    .filter((item) => Number(item.balanceAmount) > 0 && item.status !== 'paid' && !!parseDateOnly(item.dueDate) && item.dueDate <= asOfDate)
     .sort(compareOfficialInstallmentOrder);
 
   if (!dueInstallments.length) return { message: '', totalSum: 0, totalBalance: 0, hasDue: false };
@@ -119,31 +119,19 @@ export function formatWhatsAppReminderMessage(
   const totalSum = dueInstallments.reduce((sum, item) => sum + Number(item.balanceAmount || 0), 0);
   const totalBalance = Math.max(0, Number(summary.totalDue ?? allInstallments.reduce((sum, item) => sum + Number(item.balanceAmount || 0), 0)));
   const rupee = '\u20B9';
-  const lines = dueInstallments.map((item) =>
-    `- *${getInstallmentDisplayName(item.headName, item.installmentNumber, item.totalInstallments, item.dueDate)}:* ${rupee}${Number(item.balanceAmount).toLocaleString('en-IN')}`
+  const oldestPendingInstallment = dueInstallments.reduce((oldest, item) =>
+    item.dueDate < oldest.dueDate ? item : oldest
   );
-  const nextDueDate = allInstallments
-    .filter((item) => Number(item.balanceAmount) > 0 && item.status !== 'paid' && item.dueDate > asOfDate)
-    .map((item) => String(item.dueDate))
-    .sort()[0];
-  const permissionLine = permissionDate
-    ? `Permission date recorded by the school: ${formatDateOnly(permissionDate)}.`
-    : '';
-  const closingLine = permissionDate
-    ? `Kindly clear the pending fees by ${formatDateOnly(permissionDate)}.`
-    : actionTier === 'ACTION_REQUIRED'
-      ? 'Please contact the school office as soon as possible about the pending fees.'
-      : nextDueDate
-        ? `Kindly clear the pending fees by ${formatDateOnly(nextDueDate)}.`
-        : 'Please contact the school office to discuss the pending fees.';
-  const message = `Dear Parent, reminder from *${schoolName}* regarding fee payment for *${student.name.toUpperCase()} (${studentClass})*.
-
-Your *total pending balance is ${rupee}${totalBalance.toLocaleString('en-IN')}*.
-Amount overdue till ${formatDateOnly(asOfDate)}: *${rupee}${totalSum.toLocaleString('en-IN')}*.
-
-${lines.join('\n')}
-
-${permissionLine ? `${permissionLine}\n` : ''}${closingLine} *Thank you.*`;
+  const oldestPendingDate = parseDateOnly(oldestPendingInstallment.dueDate);
+  const oldestPendingMonth = oldestPendingDate ? MONTHS[oldestPendingDate.month - 1] : '';
+  const pendingSinceLine = oldestPendingMonth ? ` has been pending since ${oldestPendingMonth}` : ' is pending';
+  const formattedPermissionDate = permissionDate ? formatDateOnly(permissionDate) : '';
+  const permissionLine = !permissionDate
+    ? ''
+    : permissionDate < asOfDate
+      ? `You requested to pay by ${formattedPermissionDate}, and that date has passed. Kindly clear the pending amount as soon as possible.`
+      : `On your request, you can clear the amount by ${formattedPermissionDate}.`;
+  const message = `Dear Parent, ${rupee}${totalSum.toLocaleString('en-IN')}${pendingSinceLine} for *${student.name.toUpperCase()} (${studentClass})* at *${schoolName}*.\n\nTotal pending balance: ${rupee}${totalBalance.toLocaleString('en-IN')}.${permissionLine ? `\n${permissionLine}` : ''}\n\nThank you.`;
   return { message, totalSum, totalBalance, hasDue: true };
 }
 export function normalizePhoneNumber(phone?: string): string {

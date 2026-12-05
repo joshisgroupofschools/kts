@@ -61,7 +61,7 @@ export const BulkReminderModal: React.FC<BulkReminderModalProps> = ({ recipients
                   <p className="mt-1 text-sm text-slate-700">
                     Balance: <strong>{formatCurrency(totalBalance, schoolProfile.currencySymbol)}</strong>
                     <span className="px-2 text-slate-400">|</span>
-                    Overdue: <strong>{formatCurrency(totalSum, schoolProfile.currencySymbol)}</strong>
+                    Pending now: <strong>{formatCurrency(totalSum, schoolProfile.currencySymbol)}</strong>
                     <span className="px-2 text-slate-400">|</span>
                     Permission date: <strong>{summary.student.permissionExpiresAt ? formatDate(summary.student.permissionExpiresAt) : 'Not set'}</strong>
                   </p>

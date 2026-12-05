@@ -37,24 +37,36 @@ const result = formatWhatsAppReminderMessage(
 
 assert.equal(result.totalSum, 8590);
 assert.equal(result.totalBalance, 18589);
-assert(result.message.includes('total pending balance'));
-assert(result.message.includes('Amount overdue till 25/09/2026'));
+assert(result.message.includes('₹8,590 has been pending since July'));
+assert(result.message.includes('Total pending balance: ₹18,589.'));
 assert(!result.message.includes('₹9,999'));
 assert(result.message.includes('Kakatiya School, Boduppal'));
-assert(result.message.includes('SCHOOL FEES – JULY INSTALMENT 1/7'));
-assert(result.message.includes('TRANSPORT – JULY INSTALMENT 2/10'));
-assert(result.message.includes('OLD FEES – FEBRUARY INSTALMENT 1/3'));
-assert(!result.message.includes('OLD FEES – SEPTEMBER INSTALMENT 1/7'));
-const actionReminder = formatWhatsAppReminderMessage(
-  { name: 'Action Student', className: 'Class 6' },
-  { totalDue: 18589, installments: [{ headName: 'School Fees', installmentNumber: 1, totalInstallments: 7, dueDate: '2026-07-10', balanceAmount: 100, status: 'unpaid' }] },
+assert(!result.message.includes('INSTALMENT'));
+const validPermissionReminder = formatWhatsAppReminderMessage(
+  { name: 'Permission Student', className: 'Class 6' },
+  { totalDue: 100, installments: [{ headName: 'School Fees', installmentNumber: 1, totalInstallments: 7, dueDate: '2026-07-10', balanceAmount: 100, status: 'unpaid' }] },
   { schoolName: 'Kakatiya School Boduppal' },
   '2026-09-25',
   '2026-12-10',
   'ACTION_REQUIRED',
 );
-assert(actionReminder.message.includes('Permission date recorded by the school: 10/12/2026.'));
-assert(actionReminder.message.includes('Kindly clear the pending fees by 10/12/2026.'));
+assert(validPermissionReminder.message.includes('On your request, you can clear the amount by 10/12/2026.'));
+const expiredPermissionReminder = formatWhatsAppReminderMessage(
+  { name: 'Expired Permission Student', className: 'Class 6' },
+  { totalDue: 100, installments: [{ headName: 'School Fees', installmentNumber: 1, totalInstallments: 7, dueDate: '2026-07-10', balanceAmount: 100, status: 'unpaid' }] },
+  { schoolName: 'Kakatiya School Boduppal' },
+  '2026-12-11',
+  '2026-12-10',
+);
+assert(expiredPermissionReminder.message.includes('You requested to pay by 10/12/2026, and that date has passed. Kindly clear the pending amount as soon as possible.'));
+const noPermissionReminder = formatWhatsAppReminderMessage(
+  { name: 'No Permission Student', className: 'Class 6' },
+  { totalDue: 100, installments: [{ headName: 'School Fees', installmentNumber: 1, totalInstallments: 7, dueDate: '2026-07-10', balanceAmount: 100, status: 'unpaid' }] },
+  { schoolName: 'Kakatiya School Boduppal' },
+  '2026-12-11',
+);
+assert(!noPermissionReminder.message.includes('requested to pay'));
+assert(!noPermissionReminder.message.includes('Please contact the school office'));
 const idCardStudent = { isActive: true, permissionExpiresAt: '2026-11-29', manualCategoryOverride: 'id_card' } as any;
 const idCardFinancials = { dueTillDate: 1000, expectedTillDate: 1000, totalPaid: 100, hasUncommittedFee: false };
 assert.equal(computeStudentStatus(idCardStudent, idCardFinancials, { mode: 'fixed_amount', value: 500 }, '2026-11-29').actionTier, 'ID_CARD');
