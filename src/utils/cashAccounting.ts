@@ -6,7 +6,7 @@ export const CASH_OPENING_BALANCE = 3155;
 export const DEFAULT_CASH_EXPENSE_HEADS = ['Maintenance', 'Stationery', 'Transport', 'Miscellaneous'];
 export const PRIOR_HANDOVER_START_DATE = '2026-05-01';
 export const PRIOR_HANDOVER_END_DATE = '2026-11-13';
-export const PRIOR_JOSHI_HANDOVER = 3_417_875;
+export const PRIOR_JOSHI_HANDOVER = 3_397_875;
 export const PRIOR_RAJESH_HANDOVER = 1_284_443;
 
 export function isCashCancelled(entry: { isCancelled?: unknown; isDeleted?: unknown }): boolean {
