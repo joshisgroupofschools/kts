@@ -275,7 +275,7 @@ export default function App() {
     if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses.map((expense: CashExpense) => ({ ...expense, entryType: expense.entryType === 'GAIN' ? 'GAIN' : 'EXPENSE', isCancelled: isCashCancelled(expense) })));
     if (Array.isArray(data.cashExpenseHeads)) setCashExpenseHeads(Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...data.cashExpenseHeads])));
     if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers.map((handover: CashHandover) => ({ ...handover, channel: handover.channel === 'Online' ? 'Online' : 'Cash' })));
-    setCashBackendReady(Number(data.cashAccountingVersion) >= 4);
+    setCashBackendReady(Number(data.cashAccountingVersion) >= 5);
   }, []);
 
   const refreshFromSheets = useCallback(async (showSpinner = false): Promise<boolean> => {

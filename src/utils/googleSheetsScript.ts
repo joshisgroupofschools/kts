@@ -572,7 +572,7 @@ function getBootstrapData(ss) {
       cashExpenses: cashExpenses,
       cashExpenseHeads: cashExpenseHeads,
       cashHandovers: cashHandovers,
-      cashAccountingVersion: 4,
+      cashAccountingVersion: 5,
       nextReceiptSequence: nextReceiptSequence,
       syncedAt: new Date().toISOString(),
       revision: getRevision()
@@ -1467,7 +1467,7 @@ function getCashHandoverAvailability(ss, proposed) {
   transactions.forEach(function(row) { var date = String(row.date || '').slice(0, 10); if (date > end) end = date; });
   expenses.forEach(function(row) { if (String(row.date || '') > end) end = String(row.date); });
   handovers.forEach(function(row) { if (String(row.date || '') > end) end = String(row.date); });
-  var opening = 0;
+  var opening = channel === 'Cash' ? 3155 : 0;
   var availableAtHandoverDate = 0;
   var allowed = true;
   var cursor = new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1, Number(start.slice(8, 10))));
@@ -1547,7 +1547,8 @@ function getCashHandoverAgainstAvailability(ss, proposed) {
     var againstDate = String(row.againstDate || row.date || '');
     return sum + (!cancelled && rowChannel === channel && againstDate === date && rowDate > date ? Number(row.amount || 0) : 0);
   }, 0);
-  return Math.max(0, received + miscGains - spent - physicallyHandedByDate - reservedByLaterHandovers);
+  var openingBalance = channel === 'Cash' ? 3155 : 0;
+  return Math.max(0, openingBalance + received + miscGains - spent - physicallyHandedByDate - reservedByLaterHandovers);
 }
 
 function addCashHandoverHandler(ss, payload) {

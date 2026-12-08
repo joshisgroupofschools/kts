@@ -1,6 +1,7 @@
 import { CashExpense, CashHandover, CashHandoverChannel, PaymentTransaction } from '../types';
 
 export const CASH_CLOSING_START_DATE = '2026-11-14';
+export const CASH_OPENING_BALANCE = 3155;
 export const DEFAULT_CASH_EXPENSE_HEADS = ['Maintenance', 'Stationery', 'Transport', 'Miscellaneous'];
 export const PRIOR_HANDOVER_START_DATE = '2026-05-01';
 export const PRIOR_HANDOVER_END_DATE = '2026-11-13';
@@ -82,7 +83,7 @@ export function buildDailyCashBalances(
     totals.set(handover.date, (totals.get(handover.date) || 0) + Number(handover.amount || 0));
   });
 
-  let opening = 0;
+  let opening = channel === 'Cash' ? CASH_OPENING_BALANCE : 0;
   return dateSequence(startDate, endDate).map((date) => {
     const feesReceived = receiptTotals.get(date) || 0;
     const miscGains = gainTotals.get(date) || 0;
