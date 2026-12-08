@@ -132,6 +132,12 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
 
   const cash = useMemo(() => buildCashPeriodSummary(transactions, expenses, handovers, loadedRange.from, loadedRange.to, 'Cash'), [transactions, expenses, handovers, loadedRange]);
   const online = useMemo(() => buildCashPeriodSummary(transactions, expenses, handovers, loadedRange.from, loadedRange.to, 'Online'), [transactions, expenses, handovers, loadedRange]);
+  const laterTakenByRecipient = useMemo(() => handovers.reduce((totals, item) => {
+    if (isCashCancelled(item) || item.date < CASH_CLOSING_START_DATE || item.date > loadedRange.to) return totals;
+    if (item.recipient === 'Mr. Joshi') totals.joshi += Number(item.amount || 0);
+    if (item.recipient === 'Mr. Rajesh') totals.rajesh += Number(item.amount || 0);
+    return totals;
+  }, { joshi: 0, rajesh: 0 }), [handovers, loadedRange.to]);
   const overallocatedHandoverIds = useMemo(() => new Set<string>(), []);
 
   const sortedHistory = useMemo(() => {
@@ -196,6 +202,15 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
     </article>
   );
 
+  const totalTakenCard = (recipient: 'Mr. Joshi' | 'Mr. Rajesh', prior: number, later: number) => (
+    <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Taken by {recipient}</div>
+      <div className="mt-2 flex justify-between gap-3 text-xs text-slate-600"><span>1 May–13 Nov</span><span className="font-semibold tabular-nums">{money(prior, currencySymbol)}</span></div>
+      <div className="mt-1 flex justify-between gap-3 text-xs text-slate-600"><span>14 Nov–{shortDate(loadedRange.to)}</span><span className="font-semibold tabular-nums">{money(later, currencySymbol)}</span></div>
+      <div className="mt-2 flex justify-between gap-3 border-t border-slate-100 pt-2 text-sm font-bold text-slate-900"><span>Total taken</span><span className="tabular-nums">{money(prior + later, currencySymbol)}</span></div>
+    </article>
+  );
+
   function channelSummary(channel: CashHandoverChannel, summary: ReturnType<typeof buildCashPeriodSummary>, amount: string, setAmount: (value: string) => void, recipient: CashHandoverRecipient, setRecipient: (value: string) => void, handoverDate: string, setHandoverDate: (value: string) => void) {
     const availableOnHandoverDate = getCashAvailableAgainstDate(transactions, expenses, handovers, handoverDate, channel);
     const projectedClosing = summary.closing - Number(amount || 0);
@@ -227,6 +242,16 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
     {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
     <form onSubmit={loadPeriod} className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">From Date<input type="date" min={CASH_CLOSING_START_DATE} max={toDate} className={inputClass} value={fromDate} onChange={(event) => setFromDate(event.target.value)} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">To Date<input type="date" min={fromDate || CASH_CLOSING_START_DATE} className={inputClass} value={toDate} onChange={(event) => setToDate(event.target.value)} required/></label><button className={buttonClass}><ReceiptText className="h-4 w-4"/>Load Closing</button></form>
     <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900">Opening balance is carried forward from the day before the selected period. Cash received includes fee collections and miscellaneous cash gains. Online shows online fee collections.</div>
+    <section aria-label="Accounts totals" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      {totalTakenCard('Mr. Rajesh', PRIOR_RAJESH_HANDOVER, laterTakenByRecipient.rajesh)}
+      {totalTakenCard('Mr. Joshi', PRIOR_JOSHI_HANDOVER, laterTakenByRecipient.joshi)}
+      <article className={'rounded-xl border bg-white p-4 shadow-sm ' + (cash.closing + online.closing < 0 ? 'border-rose-300' : 'border-slate-200')}>
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Cash-in-School · as of {shortDate(loadedRange.to)}</div>
+        <div className={'mt-2 text-xl font-bold tabular-nums ' + (cash.closing + online.closing < 0 ? 'text-rose-700' : 'text-slate-900')}>{money(cash.closing + online.closing, currencySymbol)}</div>
+        <div className="mt-2 flex justify-between gap-3 text-xs text-slate-600"><span>Cash in hand</span><span className="font-semibold tabular-nums">{money(cash.closing, currencySymbol)}</span></div>
+        <div className="mt-1 flex justify-between gap-3 text-xs text-slate-600"><span>Online balance</span><span className="font-semibold tabular-nums">{money(online.closing, currencySymbol)}</span></div>
+      </article>
+    </section>
     {channelSummary('Cash', cash, cashAmount, setCashAmount, cashRecipient, setCashRecipient, cashHandoverDate, setCashHandoverDate)}
     {channelSummary('Online', online, onlineAmount, setOnlineAmount, onlineRecipient, setOnlineRecipient, onlineHandoverDate, setOnlineHandoverDate)}
     <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">Prior handovers from 1 May to 13 November 2026 are historical totals and are outside the new closing period: Mr. Joshi {money(PRIOR_JOSHI_HANDOVER, currencySymbol)}; Mr. Rajesh {money(PRIOR_RAJESH_HANDOVER, currencySymbol)}.</div>
