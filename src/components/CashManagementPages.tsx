@@ -164,9 +164,8 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
       return;
     }
     setLoadedRange({ from: fromDate, to: toDate });
-    const earliestHandoverDate = toDate < CASH_HANDOVER_START_DATE ? CASH_HANDOVER_START_DATE : toDate;
-    setCashHandoverDate((date) => date < earliestHandoverDate ? earliestHandoverDate : date);
-    setOnlineHandoverDate((date) => date < earliestHandoverDate ? earliestHandoverDate : date);
+    setCashHandoverDate((date) => date < CASH_HANDOVER_START_DATE ? CASH_HANDOVER_START_DATE : date);
+    setOnlineHandoverDate((date) => date < CASH_HANDOVER_START_DATE ? CASH_HANDOVER_START_DATE : date);
     setError('');
   }
 
@@ -174,13 +173,14 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
     const amount = Number(channel === 'Cash' ? cashAmount : onlineAmount);
     const summary = channel === 'Cash' ? cash : online;
     if (!isSheetsConnected || !Number.isFinite(amount) || amount <= 0) return;
-    if (amount > summary.closing + 0.005) {
-      setError('The handover amount cannot be more than the available ' + channel.toLowerCase() + ' balance of ' + money(Math.max(0, summary.closing), currencySymbol) + '.');
+    const availableOnHandoverDate = getCashAvailableAgainstDate(transactions, expenses, handovers, handoverDate, channel);
+    if (handoverDate < CASH_HANDOVER_START_DATE || amount > availableOnHandoverDate + 0.005) {
+      setError('The handover amount cannot be more than the available ' + channel.toLowerCase() + ' balance on ' + shortDate(handoverDate) + ': ' + money(availableOnHandoverDate, currencySymbol) + '.');
       return;
     }
     setSavingChannel(channel);
     try {
-      await onSaveHandover({ id: crypto.randomUUID(), date: handoverDate, againstDate: loadedRange.to, channel, recipient: channel === 'Cash' ? cashRecipient : onlineRecipient, amount, remarks: 'Handover against period ' + shortDate(loadedRange.from) + ' to ' + shortDate(loadedRange.to) + '; handed over on ' + shortDate(handoverDate) + '.' });
+      await onSaveHandover({ id: crypto.randomUUID(), date: handoverDate, againstDate: handoverDate, channel, recipient: channel === 'Cash' ? cashRecipient : onlineRecipient, amount, remarks: 'Handover against period ' + shortDate(loadedRange.from) + ' to ' + shortDate(loadedRange.to) + '; handed over on ' + shortDate(handoverDate) + '.' });
       if (channel === 'Cash') setCashAmount(''); else setOnlineAmount('');
       setError('');
     } catch (reason) {
@@ -207,6 +207,7 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
   );
 
   function channelSummary(channel: CashHandoverChannel, summary: ReturnType<typeof buildCashPeriodSummary>, amount: string, setAmount: (value: string) => void, recipient: CashHandoverRecipient, setRecipient: (value: string) => void, handoverDate: string, setHandoverDate: (value: string) => void) {
+    const availableOnHandoverDate = getCashAvailableAgainstDate(transactions, expenses, handovers, handoverDate, channel);
     const projectedClosing = summary.closing - Number(amount || 0);
     const isCash = channel === 'Cash';
     return <section className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-sm">
@@ -223,9 +224,9 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
       </div>
       <div className="grid grid-cols-1 gap-3 border-t border-slate-200 bg-white p-4 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Handover To<select className={inputClass} value={recipient} onChange={(event) => setRecipient(event.target.value as CashHandoverRecipient)}>{RECIPIENTS.map((person) => <option key={person}>{person}</option>)}</select></label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Date of Handover<input type="date" min={loadedRange.to < CASH_HANDOVER_START_DATE ? CASH_HANDOVER_START_DATE : loadedRange.to} className={inputClass} value={handoverDate} onChange={(event) => setHandoverDate(event.target.value)} required/></label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Amount to Handover<input type="number" min="0.01" max={Math.max(0, summary.closing)} step="0.01" className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount"/></label>
-        <button type="button" className={buttonClass} disabled={!isSheetsConnected || savingChannel !== null || !handoverDate || handoverDate < CASH_HANDOVER_START_DATE || handoverDate < loadedRange.to || !Number(amount) || Number(amount) > summary.closing + 0.005} onClick={() => void savePeriodHandover(channel, handoverDate)}><Wallet className="h-4 w-4"/>{savingChannel === channel ? 'Saving...' : 'Save Handover'}</button>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Date of Handover<input type="date" min={CASH_HANDOVER_START_DATE} className={inputClass} value={handoverDate} onChange={(event) => setHandoverDate(event.target.value)} required/></label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Amount to Handover<input type="number" min="0.01" max={Math.max(0, availableOnHandoverDate)} step="0.01" className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount"/></label>
+        <button type="button" className={buttonClass} disabled={!isSheetsConnected || savingChannel !== null || !handoverDate || handoverDate < CASH_HANDOVER_START_DATE || !Number(amount) || Number(amount) > availableOnHandoverDate + 0.005} onClick={() => void savePeriodHandover(channel, handoverDate)}><Wallet className="h-4 w-4"/>{savingChannel === channel ? 'Saving...' : 'Save Handover'}</button>
       </div>
     </section>;
   }
