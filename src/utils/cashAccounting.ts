@@ -146,7 +146,7 @@ export function buildCashPeriodSummary(
  * Later physical handovers already allocated against that date reserve the funds;
  * handovers made on or before that date are already reflected in its closing.
  */
-export function getCashAvailableAgainstDate(
+export function getCashBalanceAgainstDate(
   transactions: PaymentTransaction[],
   expenses: CashExpense[],
   handovers: CashHandover[],
@@ -166,5 +166,5 @@ export function getCashAvailableAgainstDate(
     ) return total;
     return total + Number(handover.amount || 0);
   }, 0);
-  return Math.max(0, closingOnDate - reservedByLaterHandovers);
+  return closingOnDate - reservedByLaterHandovers;
 }
