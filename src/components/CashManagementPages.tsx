@@ -111,9 +111,9 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
   transactions: PaymentTransaction[]; expenses: CashExpense[]; handovers: CashHandover[]; currencySymbol: string; schoolName: string; schoolPhone: string; asOfDate: string; isSheetsConnected: boolean;
   onSaveHandover: (handover: HandoverDraft) => Promise<void>; onCancelHandover: (handoverId: string) => Promise<void>; onBack: () => void;
 }) {
-  const [fromDate, setFromDate] = useState(CASH_CLOSING_START_DATE);
+  const [fromDate, setFromDate] = useState(asOfDate);
   const [toDate, setToDate] = useState(asOfDate);
-  const [loadedRange, setLoadedRange] = useState({ from: CASH_CLOSING_START_DATE, to: asOfDate });
+  const [loadedRange, setLoadedRange] = useState({ from: asOfDate, to: asOfDate });
   const [error, setError] = useState('');
   const [historyFrom, setHistoryFrom] = useState(CASH_CLOSING_START_DATE);
   const [historyTo, setHistoryTo] = useState(asOfDate);
@@ -128,7 +128,7 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
   const [cashHandoverDate, setCashHandoverDate] = useState(asOfDate);
   const [onlineHandoverDate, setOnlineHandoverDate] = useState(asOfDate);
   const [savingChannel, setSavingChannel] = useState<CashHandoverChannel | null>(null);
-  useEffect(() => { setToDate(asOfDate); setHistoryTo(asOfDate); }, [asOfDate]);
+  useEffect(() => { setFromDate(asOfDate); setToDate(asOfDate); setLoadedRange({ from: asOfDate, to: asOfDate }); setHistoryTo(asOfDate); }, [asOfDate]);
 
   const cash = useMemo(() => buildCashPeriodSummary(transactions, expenses, handovers, loadedRange.from, loadedRange.to, 'Cash'), [transactions, expenses, handovers, loadedRange]);
   const online = useMemo(() => buildCashPeriodSummary(transactions, expenses, handovers, loadedRange.from, loadedRange.to, 'Online'), [transactions, expenses, handovers, loadedRange]);
