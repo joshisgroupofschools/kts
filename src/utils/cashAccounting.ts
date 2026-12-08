@@ -1,6 +1,7 @@
 import { CashExpense, CashHandover, CashHandoverChannel, PaymentTransaction } from '../types';
 
 export const CASH_CLOSING_START_DATE = '2026-11-14';
+export const CASH_HANDOVER_START_DATE = '2026-11-16';
 export const CASH_OPENING_BALANCE = 3155;
 export const DEFAULT_CASH_EXPENSE_HEADS = ['Maintenance', 'Stationery', 'Transport', 'Miscellaneous'];
 export const PRIOR_HANDOVER_START_DATE = '2026-05-01';

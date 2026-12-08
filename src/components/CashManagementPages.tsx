@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Printer, Plus, Wallet, ReceiptText, X } from 'lucide-react';
 import { CashEntryType, CashExpense, CashExpenseHead, CashHandover, CashHandoverChannel, CashHandoverRecipient, PaymentTransaction } from '../types';
-import { buildCashPeriodSummary, CASH_CLOSING_START_DATE, getCashAvailableAgainstDate, isCashCancelled, PRIOR_JOSHI_HANDOVER, PRIOR_RAJESH_HANDOVER } from '../utils/cashAccounting';
+import { buildCashPeriodSummary, CASH_CLOSING_START_DATE, CASH_HANDOVER_START_DATE, getCashAvailableAgainstDate, isCashCancelled, PRIOR_JOSHI_HANDOVER, PRIOR_RAJESH_HANDOVER } from '../utils/cashAccounting';
 import { formatCurrency, numberToWords } from '../utils/numberToWords';
 
 type ExpenseDraft = Omit<CashExpense, 'voucherNo' | 'createdAt' | 'updatedAt'>;
@@ -164,8 +164,9 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
       return;
     }
     setLoadedRange({ from: fromDate, to: toDate });
-    setCashHandoverDate((date) => date < toDate ? toDate : date);
-    setOnlineHandoverDate((date) => date < toDate ? toDate : date);
+    const earliestHandoverDate = toDate < CASH_HANDOVER_START_DATE ? CASH_HANDOVER_START_DATE : toDate;
+    setCashHandoverDate((date) => date < earliestHandoverDate ? earliestHandoverDate : date);
+    setOnlineHandoverDate((date) => date < earliestHandoverDate ? earliestHandoverDate : date);
     setError('');
   }
 
@@ -222,9 +223,9 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
       </div>
       <div className="grid grid-cols-1 gap-3 border-t border-slate-200 bg-white p-4 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Handover To<select className={inputClass} value={recipient} onChange={(event) => setRecipient(event.target.value as CashHandoverRecipient)}>{RECIPIENTS.map((person) => <option key={person}>{person}</option>)}</select></label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Date of Handover<input type="date" min={loadedRange.to} className={inputClass} value={handoverDate} onChange={(event) => setHandoverDate(event.target.value)} required/></label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Date of Handover<input type="date" min={loadedRange.to < CASH_HANDOVER_START_DATE ? CASH_HANDOVER_START_DATE : loadedRange.to} className={inputClass} value={handoverDate} onChange={(event) => setHandoverDate(event.target.value)} required/></label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Amount to Handover<input type="number" min="0.01" max={Math.max(0, summary.closing)} step="0.01" className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount"/></label>
-        <button type="button" className={buttonClass} disabled={!isSheetsConnected || savingChannel !== null || !handoverDate || handoverDate < loadedRange.to || !Number(amount) || Number(amount) > summary.closing + 0.005} onClick={() => void savePeriodHandover(channel, handoverDate)}><Wallet className="h-4 w-4"/>{savingChannel === channel ? 'Saving...' : 'Save Handover'}</button>
+        <button type="button" className={buttonClass} disabled={!isSheetsConnected || savingChannel !== null || !handoverDate || handoverDate < CASH_HANDOVER_START_DATE || handoverDate < loadedRange.to || !Number(amount) || Number(amount) > summary.closing + 0.005} onClick={() => void savePeriodHandover(channel, handoverDate)}><Wallet className="h-4 w-4"/>{savingChannel === channel ? 'Saving...' : 'Save Handover'}</button>
       </div>
     </section>;
   }

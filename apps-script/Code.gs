@@ -1436,7 +1436,7 @@ function addCashExpenseHeadHandler(ss, payload) {
 
 function validateCashHandover(handover) {
   var channel = String(handover && handover.channel || 'Cash');
-  return handover && isValidCashDate(handover.date) && String(handover.date) >= '2026-11-14' && Number(handover.amount) > 0 &&
+  return handover && isValidCashDate(handover.date) && String(handover.date) >= '2026-11-16' && Number(handover.amount) > 0 &&
     isFinite(Number(handover.amount)) && ['Mr. Joshi', 'Mr. Rajesh'].indexOf(String(handover.recipient || '')) >= 0 &&
     ['Cash', 'Online'].indexOf(channel) >= 0;
 }
@@ -1551,7 +1551,7 @@ function addCashHandoverHandler(ss, payload) {
   if (duplicate) return createJsonResponse({ success: true, data: { handover: duplicate, duplicateDetected: true }, message: 'Handover was already saved.', serverTime: new Date().toISOString() });
   handover.channel = handover.channel === 'Online' ? 'Online' : 'Cash';
   handover.againstDate = handover.againstDate || handover.date;
-  if (!isValidCashDate(handover.againstDate) || String(handover.againstDate) < '2026-11-14' || String(handover.againstDate) > String(handover.date)) return createJsonResponse({ success: false, error: 'Choose a valid date on or before the handover date for the amount to be against.', serverTime: new Date().toISOString() });
+  if (!isValidCashDate(handover.date) || String(handover.date) < '2026-11-16' || !isValidCashDate(handover.againstDate) || String(handover.againstDate) < '2026-11-14' || String(handover.againstDate) > String(handover.date)) return createJsonResponse({ success: false, error: 'Handover date must be 16 Nov 2026 or later, and the against date must be on or before it.', serverTime: new Date().toISOString() });
   var availability = getCashHandoverAvailability(ss, handover);
   if (!availability.allowed) return createJsonResponse({ success: false, error: 'This handover exceeds the available ' + handover.channel.toLowerCase() + ' balance on the handover date (INR ' + availability.available.toLocaleString('en-IN') + ').', serverTime: new Date().toISOString() });
   var againstAvailability = getCashHandoverAgainstAvailability(ss, handover);
