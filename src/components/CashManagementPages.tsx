@@ -125,6 +125,8 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
   const [onlineRecipient, setOnlineRecipient] = useState<CashHandoverRecipient>('Mr. Joshi');
   const [cashAmount, setCashAmount] = useState('');
   const [onlineAmount, setOnlineAmount] = useState('');
+  const [cashHandoverDate, setCashHandoverDate] = useState(asOfDate);
+  const [onlineHandoverDate, setOnlineHandoverDate] = useState(asOfDate);
   const [savingChannel, setSavingChannel] = useState<CashHandoverChannel | null>(null);
   useEffect(() => { setToDate(asOfDate); setHistoryTo(asOfDate); }, [asOfDate]);
 
@@ -162,10 +164,12 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
       return;
     }
     setLoadedRange({ from: fromDate, to: toDate });
+    setCashHandoverDate((date) => date < toDate ? toDate : date);
+    setOnlineHandoverDate((date) => date < toDate ? toDate : date);
     setError('');
   }
 
-  async function savePeriodHandover(channel: CashHandoverChannel) {
+  async function savePeriodHandover(channel: CashHandoverChannel, handoverDate: string) {
     const amount = Number(channel === 'Cash' ? cashAmount : onlineAmount);
     const summary = channel === 'Cash' ? cash : online;
     if (!isSheetsConnected || !Number.isFinite(amount) || amount <= 0) return;
@@ -175,7 +179,7 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
     }
     setSavingChannel(channel);
     try {
-      await onSaveHandover({ id: crypto.randomUUID(), date: loadedRange.to, againstDate: loadedRange.to, channel, recipient: channel === 'Cash' ? cashRecipient : onlineRecipient, amount, remarks: 'Handover against period ' + shortDate(loadedRange.from) + ' to ' + shortDate(loadedRange.to) + '; handed over on ' + shortDate(loadedRange.to) + '.' });
+      await onSaveHandover({ id: crypto.randomUUID(), date: handoverDate, againstDate: loadedRange.to, channel, recipient: channel === 'Cash' ? cashRecipient : onlineRecipient, amount, remarks: 'Handover against period ' + shortDate(loadedRange.from) + ' to ' + shortDate(loadedRange.to) + '; handed over on ' + shortDate(handoverDate) + '.' });
       if (channel === 'Cash') setCashAmount(''); else setOnlineAmount('');
       setError('');
     } catch (reason) {
@@ -201,7 +205,7 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
     </article>
   );
 
-  function channelSummary(channel: CashHandoverChannel, summary: ReturnType<typeof buildCashPeriodSummary>, amount: string, setAmount: (value: string) => void, recipient: CashHandoverRecipient, setRecipient: (value: CashHandoverRecipient) => void) {
+  function channelSummary(channel: CashHandoverChannel, summary: ReturnType<typeof buildCashPeriodSummary>, amount: string, setAmount: (value: string) => void, recipient: CashHandoverRecipient, setRecipient: (value: string) => void, handoverDate: string, setHandoverDate: (value: string) => void) {
     const projectedClosing = summary.closing - Number(amount || 0);
     const isCash = channel === 'Cash';
     return <section className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-sm">
@@ -216,10 +220,11 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
         {periodCard('Available Before New Handover', summary.closing, currencySymbol, undefined, summary.closing < 0)}
         {periodCard('Closing After This Handover', projectedClosing, currencySymbol, 'Updates after saving the handover', projectedClosing < 0)}
       </div>
-      <div className="grid grid-cols-1 gap-3 border-t border-slate-200 bg-white p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+      <div className="grid grid-cols-1 gap-3 border-t border-slate-200 bg-white p-4 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Handover To<select className={inputClass} value={recipient} onChange={(event) => setRecipient(event.target.value as CashHandoverRecipient)}>{RECIPIENTS.map((person) => <option key={person}>{person}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Date of Handover<input type="date" min={loadedRange.to} className={inputClass} value={handoverDate} onChange={(event) => setHandoverDate(event.target.value)} required/></label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Amount to Handover<input type="number" min="0.01" max={Math.max(0, summary.closing)} step="0.01" className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount"/></label>
-        <button type="button" className={buttonClass} disabled={!isSheetsConnected || savingChannel !== null || !Number(amount) || Number(amount) > summary.closing + 0.005} onClick={() => void savePeriodHandover(channel)}><Wallet className="h-4 w-4"/>{savingChannel === channel ? 'Saving...' : 'Save Handover'}</button>
+        <button type="button" className={buttonClass} disabled={!isSheetsConnected || savingChannel !== null || !handoverDate || handoverDate < loadedRange.to || !Number(amount) || Number(amount) > summary.closing + 0.005} onClick={() => void savePeriodHandover(channel, handoverDate)}><Wallet className="h-4 w-4"/>{savingChannel === channel ? 'Saving...' : 'Save Handover'}</button>
       </div>
     </section>;
   }
@@ -230,8 +235,8 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
     {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
     <form onSubmit={loadPeriod} className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">From Date<input type="date" min={CASH_CLOSING_START_DATE} max={toDate} className={inputClass} value={fromDate} onChange={(event) => setFromDate(event.target.value)} required/></label><label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">To Date<input type="date" min={fromDate || CASH_CLOSING_START_DATE} className={inputClass} value={toDate} onChange={(event) => setToDate(event.target.value)} required/></label><button className={buttonClass}><ReceiptText className="h-4 w-4"/>Load Closing</button></form>
     <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900">Opening balance is carried forward from the day before the selected period. Cash received includes fee collections and miscellaneous cash gains. Online shows online fee collections.</div>
-    {channelSummary('Cash', cash, cashAmount, setCashAmount, cashRecipient, setCashRecipient)}
-    {channelSummary('Online', online, onlineAmount, setOnlineAmount, onlineRecipient, setOnlineRecipient)}
+    {channelSummary('Cash', cash, cashAmount, setCashAmount, cashRecipient, setCashRecipient, cashHandoverDate, setCashHandoverDate)}
+    {channelSummary('Online', online, onlineAmount, setOnlineAmount, onlineRecipient, setOnlineRecipient, onlineHandoverDate, setOnlineHandoverDate)}
     <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">Prior handovers from 1 May to 13 November 2026 are historical totals and are outside the new closing period: Mr. Joshi {money(PRIOR_JOSHI_HANDOVER, currencySymbol)}; Mr. Rajesh {money(PRIOR_RAJESH_HANDOVER, currencySymbol)}.</div>
     <HandoverHistory handovers={sortedHistory} allHandovers={handovers} overallocatedIds={overallocatedHandoverIds} currencySymbol={currencySymbol} schoolName={schoolName} schoolPhone={schoolPhone} onDateFilter={(from, to) => { setHistoryFrom(from); setHistoryTo(to); }} historyFrom={historyFrom} historyTo={historyTo} historyChannel={historyChannel} onChannelChange={setHistoryChannel} historyRecipient={historyRecipient} onRecipientChange={setHistoryRecipient} historyStatus={historyStatus} onStatusChange={setHistoryStatus} isSheetsConnected={isSheetsConnected} cancellingId={cancellingId} onCancel={(item) => void cancelHandover(item)}/>
   </section>;
