@@ -210,7 +210,7 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
         {periodCard('Opening Balance', summary.opening, currencySymbol)}
         {periodCard('Fees Received', summary.feesReceived, currencySymbol)}
         {isCash && periodCard('Misc. Cash Gains', summary.miscGains, currencySymbol)}
-        {periodCard(isCash ? 'Cash Received Total' : 'Online Received Total', summary.received, currencySymbol, isCash ? 'Fees + miscellaneous cash gains' : 'Fee payments received online')}
+        {periodCard(isCash ? 'Cash Received Total' : 'Online Received Total', summary.opening + summary.received, currencySymbol, isCash ? 'Opening + fees + miscellaneous cash gains' : 'Opening + online fee payments')}
         {periodCard('Expenses', summary.expenses, currencySymbol)}
         {periodCard('Already Handed Over', summary.handover, currencySymbol)}
         {periodCard('Available Before New Handover', summary.closing, currencySymbol, undefined, summary.closing < 0)}
