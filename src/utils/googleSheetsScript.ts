@@ -1561,10 +1561,6 @@ function addCashHandoverHandler(ss, payload) {
   handover.channel = handover.channel === 'Online' ? 'Online' : 'Cash';
   handover.againstDate = handover.againstDate || handover.date;
   if (!isValidCashDate(handover.date) || String(handover.date) < '2026-11-16' || !isValidCashDate(handover.againstDate) || String(handover.againstDate) < '2026-11-14' || String(handover.againstDate) > String(handover.date)) return createJsonResponse({ success: false, error: 'Handover date must be 16 Nov 2026 or later, and the against date must be on or before it.', serverTime: new Date().toISOString() });
-  var availability = getCashHandoverAvailability(ss, handover);
-  if (!availability.allowed) return createJsonResponse({ success: false, error: 'This handover exceeds the available ' + handover.channel.toLowerCase() + ' balance on the handover date (INR ' + availability.available.toLocaleString('en-IN') + ').', serverTime: new Date().toISOString() });
-  var againstAvailability = getCashHandoverAgainstAvailability(ss, handover);
-  if (Number(handover.amount) > againstAvailability + 0.005) return createJsonResponse({ success: false, error: 'This handover exceeds the available ' + handover.channel.toLowerCase() + ' balance against ' + formatCashVoucherDate(handover.againstDate) + ' (INR ' + againstAvailability.toLocaleString('en-IN') + ').', serverTime: new Date().toISOString() });
   var now = new Date().toISOString();
   handover.id = handover.id || Utilities.getUuid();
   var existing = savedHandovers;

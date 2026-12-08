@@ -132,16 +132,7 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
 
   const cash = useMemo(() => buildCashPeriodSummary(transactions, expenses, handovers, loadedRange.from, loadedRange.to, 'Cash'), [transactions, expenses, handovers, loadedRange]);
   const online = useMemo(() => buildCashPeriodSummary(transactions, expenses, handovers, loadedRange.from, loadedRange.to, 'Online'), [transactions, expenses, handovers, loadedRange]);
-  const overallocatedHandoverIds = useMemo(() => {
-    const ids = new Set<string>();
-    handovers.forEach((item) => {
-      if (isCashCancelled(item)) return;
-      const channel = item.channel || 'Cash';
-      const available = getCashAvailableAgainstDate(transactions, expenses, handovers, item.againstDate || item.date, channel, item.id);
-      if (Number(item.amount) > available + 0.005) ids.add(item.id);
-    });
-    return ids;
-  }, [transactions, expenses, handovers]);
+  const overallocatedHandoverIds = useMemo(() => new Set<string>(), []);
 
   const sortedHistory = useMemo(() => {
     const ordered = handovers.slice().sort((a, b) => a.date.localeCompare(b.date) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || a.id.localeCompare(b.id));
@@ -173,8 +164,8 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
     const amount = Number(channel === 'Cash' ? cashAmount : onlineAmount);
     if (!isSheetsConnected || !Number.isFinite(amount) || amount <= 0) return;
     const availableOnHandoverDate = getCashAvailableAgainstDate(transactions, expenses, handovers, handoverDate, channel);
-    if (handoverDate < CASH_HANDOVER_START_DATE || amount > availableOnHandoverDate + 0.005) {
-      setError('The handover amount cannot be more than the available ' + channel.toLowerCase() + ' balance on ' + shortDate(handoverDate) + ': ' + money(availableOnHandoverDate, currencySymbol) + '.');
+    if (handoverDate < CASH_HANDOVER_START_DATE) {
+      setError('Choose a handover date on or after 16 November 2026.');
       return;
     }
     setSavingChannel(channel);
@@ -224,7 +215,7 @@ export function CashClosingPage({ transactions, expenses, handovers, currencySym
       <div className="grid grid-cols-1 gap-3 border-t border-slate-200 bg-white p-4 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Handover To<select className={inputClass} value={recipient} onChange={(event) => setRecipient(event.target.value as CashHandoverRecipient)}>{RECIPIENTS.map((person) => <option key={person}>{person}</option>)}</select></label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Date of Handover<input type="date" min={CASH_HANDOVER_START_DATE} className={inputClass} value={handoverDate} onChange={(event) => setHandoverDate(event.target.value)} required/></label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Amount to Handover<input type="number" min="0.01" step="0.01" className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount"/><span className={'text-[11px] font-medium ' + (Number(amount) > availableOnHandoverDate + 0.005 ? 'text-rose-700' : 'text-slate-500')}>Available on {shortDate(handoverDate)}: {money(availableOnHandoverDate, currencySymbol)}{Number(amount) > availableOnHandoverDate + 0.005 ? ' — amount is above available balance' : ''}</span></label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Amount to Handover<input type="number" min="0.01" step="0.01" className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount"/><span className="text-[11px] font-medium text-slate-500">Available on {shortDate(handoverDate)}: {money(availableOnHandoverDate, currencySymbol)} · Negative closing balances are allowed and will be included in the account total.</span></label>
         <button type="button" className={buttonClass} disabled={!isSheetsConnected || savingChannel !== null || !handoverDate || handoverDate < CASH_HANDOVER_START_DATE || !Number(amount)} onClick={() => void savePeriodHandover(channel, handoverDate)}><Wallet className="h-4 w-4"/>{savingChannel === channel ? 'Saving...' : 'Save Handover'}</button>
       </div>
     </section>;
