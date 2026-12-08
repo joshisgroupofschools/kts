@@ -135,7 +135,7 @@ export default function App() {
   const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(() => getStoredSchoolProfile());
   const [dailyTarget, setDailyTarget] = useState<number>(() => getDailyCollectionTarget());
   const [dayCloseRecords, setDayCloseRecords] = useState<Record<string, DayCloseRecord>>(() => getDayCloseRecords());
-  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => getStoredCashExpenses().map((expense) => ({ ...expense, isCancelled: isCashCancelled(expense) })));
+  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => getStoredCashExpenses().map((expense) => ({ ...expense, entryType: expense.entryType === 'GAIN' ? 'GAIN' : 'EXPENSE', isCancelled: isCashCancelled(expense) })));
   const [cashExpenseHeads, setCashExpenseHeads] = useState<string[]>(() => Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...getStoredCashExpenseHeads()])));
   const [cashHandovers, setCashHandovers] = useState<CashHandover[]>(() => getStoredCashHandovers());
   const [cashBackendReady, setCashBackendReady] = useState(false);
@@ -272,10 +272,10 @@ export default function App() {
     if (data.tolerance) setTolerance((prev) => ({ ...prev, ...data.tolerance }));
     if (typeof data.dailyTarget === 'number') setDailyTarget(data.dailyTarget);
     if (data.dayCloseRecords) setDayCloseRecords(data.dayCloseRecords);
-    if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses.map((expense: CashExpense) => ({ ...expense, isCancelled: isCashCancelled(expense) })));
+    if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses.map((expense: CashExpense) => ({ ...expense, entryType: expense.entryType === 'GAIN' ? 'GAIN' : 'EXPENSE', isCancelled: isCashCancelled(expense) })));
     if (Array.isArray(data.cashExpenseHeads)) setCashExpenseHeads(Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...data.cashExpenseHeads])));
     if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers.map((handover: CashHandover) => ({ ...handover, channel: handover.channel === 'Online' ? 'Online' : 'Cash' })));
-    setCashBackendReady(Number(data.cashAccountingVersion) >= 3);
+    setCashBackendReady(Number(data.cashAccountingVersion) >= 4);
   }, []);
 
   const refreshFromSheets = useCallback(async (showSpinner = false): Promise<boolean> => {

@@ -563,7 +563,7 @@ function getBootstrapData(ss) {
       cashExpenses: cashExpenses,
       cashExpenseHeads: cashExpenseHeads,
       cashHandovers: cashHandovers,
-      cashAccountingVersion: 3,
+      cashAccountingVersion: 4,
       nextReceiptSequence: nextReceiptSequence,
       syncedAt: new Date().toISOString(),
       revision: getRevision()
@@ -1281,17 +1281,17 @@ function ensureCashExpenseSheet(ss) {
   var sheet = ss.getSheetByName(TAB_NAMES.CASH_EXPENSES);
   if (!sheet) {
     sheet = ss.insertSheet(TAB_NAMES.CASH_EXPENSES);
-    var headers = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt'];
+    var headers = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt', 'entryType'];
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
   } else if (!sheet.getLastColumn()) {
-    var emptyHeaders = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt'];
+    var emptyHeaders = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt', 'entryType'];
     sheet.appendRow(emptyHeaders);
     sheet.getRange(1, 1, 1, emptyHeaders.length).setFontWeight('bold').setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
   } else {
-    ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt']);
+    ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt', 'entryType']);
   }
   return sheet;
 }
@@ -1363,9 +1363,10 @@ function isValidCashDate(value) {
 
 function validateCashExpense(ss, expense) {
   var heads = getCashExpenseHeadNames(ss);
+  var entryType = String(expense && expense.entryType || 'EXPENSE').toUpperCase();
   return expense && isValidCashDate(expense.date) && String(expense.date) >= '2026-11-14' && Number(expense.amount) > 0 &&
     isFinite(Number(expense.amount)) && String(expense.paidTo || '').trim() &&
-    heads.indexOf(String(expense.expenseHead || '')) >= 0 && String(expense.remarks || '').trim();
+    ['EXPENSE', 'GAIN'].indexOf(entryType) >= 0 && heads.indexOf(String(expense.expenseHead || '')) >= 0 && String(expense.remarks || '').trim();
 }
 
 function addCashExpenseHandler(ss, payload) {
@@ -1377,14 +1378,17 @@ function addCashExpenseHandler(ss, payload) {
   var existing = getSheetDataAsJson(sheet);
   var duplicate = existing.filter(function(row) { return String(row.id) === String(expense.id || ''); })[0];
   if (duplicate) return createJsonResponse({ success: true, data: { expense: duplicate, duplicateDetected: true }, message: 'Expense was already saved.', serverTime: new Date().toISOString() });
+  var entryType = String(expense.entryType || 'EXPENSE').toUpperCase();
+  var entryPrefix = entryType === 'GAIN' ? 'GAIN-' : 'EXP-';
   var maxVoucherNumber = existing.reduce(function(maximum, row) {
-    var match = String(row.voucherNo || '').match(/^EXP-(\d+)$/i);
+    var match = String(row.voucherNo || '').match(new RegExp('^' + entryPrefix + '(\\d+)$', 'i'));
     return match ? Math.max(maximum, Number(match[1])) : maximum;
   }, 0);
   var now = new Date().toISOString();
   expense.id = expense.id || Utilities.getUuid();
-  expense.voucherNo = 'EXP-' + String(maxVoucherNumber + 1).padStart(3, '0');
+  expense.voucherNo = entryPrefix + String(maxVoucherNumber + 1).padStart(3, '0');
   expense.amount = Number(expense.amount);
+  expense.entryType = entryType;
   expense.paidTo = String(expense.paidTo).trim();
   expense.remarks = String(expense.remarks || '').trim();
   expense.createdAt = now;
@@ -1467,11 +1471,15 @@ function getCashHandoverAvailability(ss, proposed) {
       var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
       return sum + (!cancelled && rowChannel === channel && rowDate === date ? Number(row.amount || 0) : 0);
     }, 0);
+    var miscGains = channel === 'Cash' ? expenses.reduce(function(sum, row) {
+      var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
+      return sum + (!cancelled && String(row.entryType || 'EXPENSE').toUpperCase() === 'GAIN' && String(row.date || '') === date ? Number(row.amount || 0) : 0);
+    }, 0) : 0;
     var spent = expenses.reduce(function(sum, row) {
       var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
-      return sum + (!cancelled && String(row.date || '') === date ? Number(row.amount || 0) : 0);
+      return sum + (!cancelled && String(row.entryType || 'EXPENSE').toUpperCase() !== 'GAIN' && String(row.date || '') === date ? Number(row.amount || 0) : 0);
     }, 0);
-    var available = opening + received - spent;
+    var available = opening + received + miscGains - spent;
     if (date === proposed.date) {
       var alreadyHandedThatDay = handovers.reduce(function(sum, row) {
         var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
@@ -1507,10 +1515,15 @@ function getCashHandoverAgainstAvailability(ss, proposed) {
     var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
     return sum + (!cancelled && rowChannel === channel && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
   }, 0);
+  var miscGains = channel === 'Cash' ? expenses.reduce(function(sum, row) {
+    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
+    var rowDate = String(row.date || '');
+    return sum + (!cancelled && String(row.entryType || 'EXPENSE').toUpperCase() === 'GAIN' && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
+  }, 0) : 0;
   var spent = expenses.reduce(function(sum, row) {
     var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
     var rowDate = String(row.date || '');
-    return sum + (!cancelled && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
+    return sum + (!cancelled && String(row.entryType || 'EXPENSE').toUpperCase() !== 'GAIN' && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
   }, 0);
   var physicallyHandedByDate = handovers.reduce(function(sum, row) {
     var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
@@ -1525,7 +1538,7 @@ function getCashHandoverAgainstAvailability(ss, proposed) {
     var againstDate = String(row.againstDate || row.date || '');
     return sum + (!cancelled && rowChannel === channel && againstDate === date && rowDate > date ? Number(row.amount || 0) : 0);
   }, 0);
-  return Math.max(0, received - spent - physicallyHandedByDate - reservedByLaterHandovers);
+  return Math.max(0, received + miscGains - spent - physicallyHandedByDate - reservedByLaterHandovers);
 }
 
 function addCashHandoverHandler(ss, payload) {
@@ -1548,7 +1561,7 @@ function addCashHandoverHandler(ss, payload) {
   var maxVoucher = existing.reduce(function(maximum, row) { var match = String(row.voucherNo || '').match(/^HND-(\d+)$/i); return match ? Math.max(maximum, Number(match[1])) : maximum; }, existing.length);
   handover.voucherNo = 'HND-' + String(maxVoucher + 1).padStart(3, '0');
   handover.amount = Number(handover.amount);
-  handover.remarks = 'Handover amount against ' + formatCashVoucherDate(handover.againstDate) + '; handed over on ' + formatCashVoucherDate(handover.date) + '.';
+  handover.remarks = String(handover.remarks || ('Handover amount against ' + formatCashVoucherDate(handover.againstDate) + '; handed over on ' + formatCashVoucherDate(handover.date) + '.')).trim();
   handover.isCancelled = false;
   handover.createdAt = now;
   handover.updatedAt = now;

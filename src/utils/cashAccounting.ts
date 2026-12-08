@@ -16,6 +16,8 @@ export interface DailyCashBalance {
   date: string;
   opening: number;
   received: number;
+  feesReceived: number;
+  miscGains: number;
   expenses: number;
   cashInHand: number;
   handover: number;
@@ -53,10 +55,19 @@ export function buildDailyCashBalances(
     receiptTotals.set(date, (receiptTotals.get(date) || 0) + Number(transaction.amount || 0));
   });
 
+  const gainTotals = new Map<string, number>();
+  if (channel === 'Cash') {
+    expenses.forEach((entry) => {
+      const date = String(entry.date || '').slice(0, 10);
+      if ((entry.entryType || 'EXPENSE') !== 'GAIN' || isCashCancelled(entry) || date < startDate || date > endDate) return;
+      gainTotals.set(date, (gainTotals.get(date) || 0) + Number(entry.amount || 0));
+    });
+  }
+
   const expenseTotals = new Map<string, number>();
   if (channel === 'Cash') {
     expenses.forEach((expense) => {
-      if (isCashCancelled(expense) || expense.date < startDate || expense.date > endDate) return;
+      if ((expense.entryType || 'EXPENSE') === 'GAIN' || isCashCancelled(expense) || expense.date < startDate || expense.date > endDate) return;
       expenseTotals.set(expense.date, (expenseTotals.get(expense.date) || 0) + Number(expense.amount || 0));
     });
   }
@@ -73,17 +84,60 @@ export function buildDailyCashBalances(
 
   let opening = 0;
   return dateSequence(startDate, endDate).map((date) => {
-    const received = receiptTotals.get(date) || 0;
+    const feesReceived = receiptTotals.get(date) || 0;
+    const miscGains = gainTotals.get(date) || 0;
+    const received = feesReceived + miscGains;
     const expensesForDay = expenseTotals.get(date) || 0;
     const joshiHandover = joshiTotals.get(date) || 0;
     const rajeshHandover = rajeshTotals.get(date) || 0;
     const cashInHand = opening + received - expensesForDay;
     const handover = joshiHandover + rajeshHandover;
     const closing = cashInHand - handover;
-    const row = { date, opening, received, expenses: expensesForDay, cashInHand, handover, joshiHandover, rajeshHandover, closing };
+    const row = { date, opening, received, feesReceived, miscGains, expenses: expensesForDay, cashInHand, handover, joshiHandover, rajeshHandover, closing };
     opening = closing;
     return row;
   });
+}
+
+export interface CashPeriodSummary {
+  opening: number;
+  feesReceived: number;
+  miscGains: number;
+  received: number;
+  expenses: number;
+  handover: number;
+  closing: number;
+}
+
+/** Summarize a selected period, carrying forward the balance before its first day. */
+export function buildCashPeriodSummary(
+  transactions: PaymentTransaction[],
+  expenses: CashExpense[],
+  handovers: CashHandover[],
+  fromDate: string,
+  toDate: string,
+  channel: CashHandoverChannel,
+): CashPeriodSummary {
+  if (!fromDate || !toDate || fromDate > toDate || toDate < CASH_CLOSING_START_DATE) {
+    return { opening: 0, feesReceived: 0, miscGains: 0, received: 0, expenses: 0, handover: 0, closing: 0 };
+  }
+  const rows = buildDailyCashBalances(transactions, expenses, handovers, toDate, channel);
+  const opening = rows.find((row) => row.date === fromDate)?.opening ?? 0;
+  const feesReceived = transactions.reduce((sum, transaction) => {
+    const date = String(transaction.date || '').slice(0, 10);
+    const transactionChannel: CashHandoverChannel = transaction.paymentMode === 'Cash' ? 'Cash' : 'Online';
+    return sum + (!transaction.isCancelled && transactionChannel === channel && date >= fromDate && date <= toDate ? Number(transaction.amount || 0) : 0);
+  }, 0);
+  const miscGains = channel === 'Cash' ? expenses.reduce((sum, entry) =>
+    sum + ((entry.entryType || 'EXPENSE') === 'GAIN' && !isCashCancelled(entry) && entry.date >= fromDate && entry.date <= toDate ? Number(entry.amount || 0) : 0), 0) : 0;
+  const periodExpenses = channel === 'Cash' ? expenses.reduce((sum, entry) =>
+    sum + ((entry.entryType || 'EXPENSE') !== 'GAIN' && !isCashCancelled(entry) && entry.date >= fromDate && entry.date <= toDate ? Number(entry.amount || 0) : 0), 0) : 0;
+  const handover = handovers.reduce((sum, entry) => {
+    const entryChannel = entry.channel || 'Cash';
+    return sum + (!isCashCancelled(entry) && entryChannel === channel && entry.date >= fromDate && entry.date <= toDate ? Number(entry.amount || 0) : 0);
+  }, 0);
+  const received = feesReceived + miscGains;
+  return { opening, feesReceived, miscGains, received, expenses: periodExpenses, handover, closing: opening + received - periodExpenses - handover };
 }
 
 /** Cash available for a handover allocated to one collection date.

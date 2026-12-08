@@ -118,6 +118,7 @@ export interface DayCloseRecord {
 }
 
 export type CashExpenseHead = string;
+export type CashEntryType = 'EXPENSE' | 'GAIN';
 export type CashHandoverRecipient = 'Mr. Joshi' | 'Mr. Rajesh';
 export type CashHandoverChannel = 'Cash' | 'Online';
 
@@ -126,6 +127,8 @@ export interface CashExpense {
   voucherNo: string;
   date: string; // YYYY-MM-DD
   amount: number;
+  /** Existing records without this field are treated as expenses. */
+  entryType?: CashEntryType;
   paidTo: string;
   expenseHead: CashExpenseHead;
   remarks: string;
