@@ -52,3 +52,11 @@ export async function importSriGayatriFinanceRecords(scriptUrl: string, payload:
   return callAppsScriptAction(scriptUrl, 'commitGayatriFinanceImport', { schoolId: 'SRI_GAYATRI', ...payload });
 }
 
+export async function flagSriGayatriBooksForVerification(scriptUrl: string, approvedReceiptReferences: string[]) {
+  return callAppsScriptAction<{ flagged: number; changed: number; amountExcluded: number; receiptReferences: string[] }>(scriptUrl, 'flagGayatriBooksForVerification', { schoolId: 'SRI_GAYATRI', reviewConfirmed: true, approvedReceiptReferences });
+}
+
+export async function repairSriGayatriOpeningForecasts(scriptUrl: string) {
+  return callAppsScriptAction<{ forecasts: number; pendingTotal: number; rowsAdded?: number; rowsCorrected?: number; alreadyRepaired?: boolean }>(scriptUrl, 'repairGayatriOpeningForecasts', { schoolId: 'SRI_GAYATRI', reviewConfirmed: true });
+}
+

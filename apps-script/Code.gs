@@ -109,7 +109,7 @@ function doPost(e) {
 function handleAction(action, payload) {
   configureSchool(payload);
   var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
-  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport'];
+  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport', 'flagGayatriBooksForVerification', 'repairGayatriOpeningForecasts'];
   if (financeActions.indexOf(String(action || '')) >= 0) {
     if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI') return createJsonResponse({ success: false, error: 'Sri Gayatri finance actions require the Sri Gayatri workspace.', serverTime: new Date().toISOString() });
     return handleGayatriFinanceAction(ss, action, payload || {});
@@ -2095,6 +2095,76 @@ function gayatriCommitImport(ss, payload) {
   return createJsonResponse({ success: true, data: { counts: counts }, message: 'Historical rows imported into Sri Gayatri tabs only.', serverTime: now });
 }
 
+function gayatriFlagBooksForVerification(ss, payload) {
+  if (payload.reviewConfirmed !== true) return createJsonResponse({ success: false, error: 'Explicit review confirmation is required.', serverTime: new Date().toISOString() });
+  var approved = {};
+  (Array.isArray(payload.approvedReceiptReferences) ? payload.approvedReceiptReferences : []).forEach(function(ref) { approved[String(ref || '').trim().toLowerCase()] = true; });
+  if (!Object.keys(approved).length) return createJsonResponse({ success: false, error: 'Approved receipt references are required to identify unmatched records.', serverTime: new Date().toISOString() });
+  var sheet = ss.getSheetByName('SG_BooksDressHistory');
+  if (!sheet) return createJsonResponse({ success: false, error: 'Books history sheet is missing; no records were changed.', serverTime: new Date().toISOString() });
+  ensureCashSheetColumns(sheet, ['needsVerification']);
+  var rows = getSheetDataAsJson(sheet);
+  var candidates = rows.filter(function(row) {
+    var ref = String(row.receiptReference || '').trim().toLowerCase();
+    return ref && !approved[ref] && !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ''));
+  });
+  var candidateTotal = candidates.reduce(function(sum, row) { return sum + (Number(row.cashPaid) || 0) + (Number(row.onlinePaid) || 0); }, 0);
+  if (candidates.length !== 2 || candidateTotal !== 580) return createJsonResponse({ success: false, error: 'Safety check stopped: expected exactly two unmatched undated book receipts totaling ₹580; found ' + candidates.length + ' totaling ₹' + candidateTotal + '.', serverTime: new Date().toISOString() });
+  var auditSheet = ss.getSheetByName('SG_FinanceAudit');
+  if (!auditSheet) { ensureGayatriFinanceSheets(ss); auditSheet = ss.getSheetByName('SG_FinanceAudit'); }
+  var now = new Date().toISOString();
+  var changed = 0;
+  candidates.forEach(function(row) {
+    if (row.needsVerification === true || String(row.needsVerification).toLowerCase() === 'true') return;
+    var before = Object.assign({}, row);
+    row.needsVerification = true;
+    upsertRows(sheet, 1, [row]);
+    changed++;
+    upsertRows(auditSheet, 1, [{ id: 'SG-AUDIT-' + Utilities.getUuid(), entryId: row.id, action: 'UPDATE', changedAt: now, changedBy: 'Approved books verification flag', beforeJson: JSON.stringify(before), afterJson: JSON.stringify(row), changeSummary: 'Undated books receipt excluded from opening figures pending date verification; no amount or date changed.' }]);
+  });
+  return createJsonResponse({ success: true, data: { flagged: candidates.length, changed: changed, amountExcluded: candidateTotal, receiptReferences: candidates.map(function(row) { return String(row.receiptReference); }) }, message: 'Unmatched undated books receipts flagged without changing their dates or amounts.', serverTime: now });
+}
+
+function gayatriRepairOpeningForecasts(ss, payload) {
+  if (payload.reviewConfirmed !== true) return createJsonResponse({ success: false, error: 'Explicit repair confirmation is required.', serverTime: new Date().toISOString() });
+  var batches = gayatriGetSheetData(ss, 'SG_FinanceImportBatches');
+  if (!batches.length) return createJsonResponse({ success: false, error: 'No approved opening import batch exists; no forecasts were changed.', serverTime: new Date().toISOString() });
+  var sheet = ss.getSheetByName('SG_Forecasts');
+  if (!sheet) return createJsonResponse({ success: false, error: 'Forecast sheet is missing; no forecasts were changed.', serverTime: new Date().toISOString() });
+  var rows = getSheetDataAsJson(sheet);
+  if (rows.length === 25 && rows.reduce(function(sum, row) { return sum + (String(row.status) === 'PENDING' ? Number(row.amount) || 0 : 0); }, 0) === 3322381) return createJsonResponse({ success: true, data: { alreadyRepaired: true, forecasts: rows.length, pendingTotal: 3322381 }, message: 'Forecasts already match the approved schedule.', serverTime: new Date().toISOString() });
+  if (rows.length !== 19 || rows.some(function(row) { return String(row.status) !== 'PENDING' || row.paidEntryId; })) return createJsonResponse({ success: false, error: 'Safety check stopped: forecast sheet is not in the expected pre-repair state of 19 unpaid rows.', serverTime: new Date().toISOString() });
+  var months = ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05'];
+  var required = [];
+  months.forEach(function(month, index) {
+    required.push({ id: 'SG-FC-' + month + '-SALARIES', month: month, category: 'Salaries', description: 'Salaries forecast from the account statement', amount: index === 0 ? 142381 : 140000, status: 'PENDING' });
+    required.push({ id: 'SG-FC-' + month + '-RENT', month: month, category: 'Rent', description: 'Rent forecast from the account statement', amount: 70000, status: 'PENDING' });
+    required.push({ id: 'SG-FC-' + month + '-CURRENT-BILL', month: month, category: 'Electricity', description: 'Electricity forecast from the account statement', amount: 5000, status: 'PENDING' });
+    required.push({ id: 'SG-FC-' + month + '-MISCELLANEOUS', month: month, category: 'Miscellaneous', description: 'Miscellaneous forecast from the account statement', amount: 5000, status: 'PENDING' });
+  });
+  required.push({ id: 'SG-FC-SCHOOL-ACQUISITION', month: '2026-12', category: 'School acquisition', description: 'Pending acquisition payment to Shaam, previous management', amount: 2000000, status: 'PENDING' });
+  var expectedIds = {};
+  required.forEach(function(row) { expectedIds[row.id] = true; });
+  var currentIds = {};
+  rows.forEach(function(row) { currentIds[String(row.id)] = true; });
+  var expectedCurrent = rows.every(function(row) {
+    var id = String(row.id);
+    var expected = required.filter(function(item) { return item.id === id; })[0];
+    var expectedPreRepairAmount = id.indexOf('-RENT') >= 0 ? 5000 : expected && expected.amount;
+    return !!expected && id.indexOf('-CURRENT-BILL') < 0 && Number(row.amount) === expectedPreRepairAmount;
+  }) && rows.length === 19;
+  var baseTotal = rows.reduce(function(sum, row) { return sum + (Number(row.amount) || 0); }, 0);
+  if (!expectedCurrent || baseTotal !== 2902381) return createJsonResponse({ success: false, error: 'Safety check stopped: current forecast IDs, amounts, or total differ from the known import result; nothing was changed.', serverTime: new Date().toISOString() });
+  var requiredById = {};
+  required.forEach(function(row) { requiredById[row.id] = row; });
+  var corrected = rows.map(function(row) { return Object.assign({}, row, requiredById[String(row.id)]); });
+  required.forEach(function(row) { if (!currentIds[row.id]) corrected.push(row); });
+  var total = corrected.reduce(function(sum, row) { return sum + (Number(row.amount) || 0); }, 0);
+  if (corrected.length !== 25 || total !== 3322381) return createJsonResponse({ success: false, error: 'Safety check stopped: corrected schedule does not reconcile to ₹33,22,381.', serverTime: new Date().toISOString() });
+  upsertRows(sheet, 1, corrected);
+  return createJsonResponse({ success: true, data: { forecasts: corrected.length, pendingTotal: total, rowsAdded: 6, rowsCorrected: 12 }, message: 'Approved Dec–May forecasts restored and reconciled.', serverTime: new Date().toISOString() });
+}
+
 function handleGayatriFinanceAction(ss, action, payload) {
   if (action === 'getGayatriFinanceData') return gayatriGetFinanceData(ss);
   if (action === 'addGayatriFinanceEntry') return gayatriSaveEntry(ss, payload);
@@ -2103,6 +2173,8 @@ function handleGayatriFinanceAction(ss, action, payload) {
   if (action === 'saveGayatriForecast') return gayatriSaveForecast(ss, payload);
   if (action === 'payGayatriForecast') return gayatriPayForecast(ss, payload);
   if (action === 'commitGayatriFinanceImport') return gayatriCommitImport(ss, payload);
+  if (action === 'flagGayatriBooksForVerification') return gayatriFlagBooksForVerification(ss, payload);
+  if (action === 'repairGayatriOpeningForecasts') return gayatriRepairOpeningForecasts(ss, payload);
   return createJsonResponse({ success: false, error: 'Unknown Sri Gayatri Finance action.', serverTime: new Date().toISOString() });
 }
 

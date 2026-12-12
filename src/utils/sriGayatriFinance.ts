@@ -100,10 +100,22 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
   const cashHandovers = sumType('SCHOOL_HANDOVER', 'Cash');
   const onlineHandovers = entries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER' && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
 
+  const openingBooksCash = verifiedBooks.filter((row) => !row.date || row.date <= data.openingAsOf).reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
+  const openingBooksOnline = verifiedBooks.filter((row) => !row.date || row.date <= data.openingAsOf).reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
+  const openingMiscCash = entries.filter((entry) => entry.entryType === 'MISC_COLLECTION' && entry.dateIsSnapshot && isCash(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+  const openingMiscOnline = entries.filter((entry) => entry.entryType === 'MISC_COLLECTION' && entry.dateIsSnapshot && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+  const isOpeningEntry = (entry: GayatriFinanceEntry) => entry.dateIsSnapshot || !entry.date || entry.date <= data.openingAsOf;
+  const openingSchoolCashExpenses = entries.filter((entry) => isOpeningEntry(entry) && ['SCHOOL_EXPENSE', 'REFUND'].includes(entry.entryType) && isCash(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+  const openingSchoolOnlineExpenses = entries.filter((entry) => isOpeningEntry(entry) && ['SCHOOL_EXPENSE', 'REFUND'].includes(entry.entryType) && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+  const openingCashHandovers = entries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER' && isOpeningEntry(entry) && isCash(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+  const openingOnlineHandovers = entries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER' && isOpeningEntry(entry) && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+
   const cashCollected = openingCashFees + booksCash + liveCashFees + miscCash;
   const onlineCollected = openingOnlineFees + booksOnline + liveOnlineFees + miscOnline;
   const cashInSchool = cashCollected - cashExpenses - cashHandovers;
   const onlineInSchool = onlineCollected - onlineExpenses - onlineHandovers;
+  const openingCashInSchool = openingCashFees + openingBooksCash + openingMiscCash - openingSchoolCashExpenses - openingCashHandovers;
+  const openingOnlineInSchool = openingOnlineFees + openingBooksOnline + openingMiscOnline - openingSchoolOnlineExpenses - openingOnlineHandovers;
 
   const investorExpenses = entries.filter((entry) => entry.entryType === 'INVESTOR_EXPENSE');
   const investorContributions = entries.filter((entry) => entry.entryType === 'INVESTOR_CONTRIBUTION');
@@ -182,6 +194,8 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
     onlineHandovers,
     cashInSchool,
     onlineInSchool,
+    openingCashInSchool,
+    openingOnlineInSchool,
     investorFundedExpenses,
     totalActualExpenses,
     pendingForecasts,

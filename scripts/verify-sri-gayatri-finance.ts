@@ -60,6 +60,8 @@ assertEqual('Cash collected', s.cashCollected, 287_770);
 assertEqual('Online collected', s.onlineCollected, 725_828);
 assertEqual('Cash with principal', s.cashInSchool, 15_160);
 assertEqual('Online balance', s.onlineInSchool, 0);
+assertEqual('Opening cash balance', s.openingCashInSchool, 15_160);
+assertEqual('Opening online balance', s.openingOnlineInSchool, 0);
 assertEqual('School expenses', s.cashExpenses, 197_610);
 assertEqual('Investor funded expenses', s.investorFundedExpenses, 5_071_510);
 assertEqual('Actual expenditure', s.totalActualExpenses, 5_269_120);
@@ -85,6 +87,7 @@ assertEqual('New fee increases received', feeAfter.totalCollectionsReceived, 1_0
 assertEqual('New fee decreases pending', feeAfter.activeFeesPending, 482_545);
 assertEqual('New fee leaves expected gross fixed', feeAfter.expectedGrossCollections, s.expectedGrossCollections);
 assertEqual('New cash appears in school balance', feeAfter.cashInSchool, 25_160);
+assertEqual('New cash receipt leaves 08-Dec opening unchanged', feeAfter.openingCashInSchool, 15_160);
 
 const splitFee = calculateGayatriFinance({ ...initial, feeTransactions: [{ id: 'split-fee', date: '2026-12-09', amount: 10_000, paymentMode: 'Cash + UPI', cashAmount: 6_000, onlineAmount: 4_000 }] });
 assertEqual('Split fee is not counted twice as cash', splitFee.cashInSchool, 21_160);

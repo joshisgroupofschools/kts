@@ -116,4 +116,45 @@ const openingRecord = Object.fromEntries((openingSheet.rows[0] as string[]).map(
 if (openingRecord.committedFees !== 100 || openingSheet.rows.length !== 2) throw new Error('Duplicate import overwrote or duplicated the opening student.');
 if ([...spreadsheet.sheets.keys()].some((name) => !name.startsWith('SG_'))) throw new Error('Sri Gayatri operations created a non-Sri-Gayatri tab.');
 
-console.log('Sri Gayatri backend isolated create, validation, edit/cancel audit, forecast payment/idempotency/reopen, import confirmation/idempotency and SG-tab isolation passed.');
+const repairSpreadsheet = new MockSpreadsheet();
+repairSpreadsheet.insertSheet('SG_FinanceImportBatches').appendRow(['id', 'importedAt', 'sourceName', 'sourceHash', 'recordCountsJson', 'reviewConfirmed']);
+repairSpreadsheet.getSheetByName('SG_FinanceImportBatches')!.appendRow(['approved-opening', 'now', 'test', 'hash', '{}', true]);
+const repairSheet = new MockSheet(['id', 'month', 'category', 'description', 'amount', 'status', 'paidEntryId', 'paymentAttempt', 'updatedAt']);
+const months = ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05'];
+months.forEach((month, index) => {
+  repairSheet.appendRow([`SG-FC-${month}-SALARIES`, month, 'Salaries', 'salary', index === 0 ? 142381 : 140000, 'PENDING', '', '', '']);
+  repairSheet.appendRow([`SG-FC-${month}-RENT`, month, 'Rent', 'rent', 5000, 'PENDING', '', '', '']);
+  repairSheet.appendRow([`SG-FC-${month}-MISCELLANEOUS`, month, 'Miscellaneous', 'misc', 5000, 'PENDING', '', '', '']);
+});
+repairSheet.appendRow(['SG-FC-SCHOOL-ACQUISITION', '2026-12', 'School acquisition', 'acquisition', 2000000, 'PENDING', '', '', '']);
+repairSpreadsheet.sheets.set('SG_Forecasts', repairSheet);
+const forecastRepair = respond(api.gayatriRepairOpeningForecasts(repairSpreadsheet, { reviewConfirmed: true }));
+if (!forecastRepair.success || forecastRepair.data.forecasts !== 25 || forecastRepair.data.pendingTotal !== 3322381) throw new Error(`Isolated forecast repair failed: ${forecastRepair.error}`);
+const repeatedRepair = respond(api.gayatriRepairOpeningForecasts(repairSpreadsheet, { reviewConfirmed: true }));
+if (!repeatedRepair.success || !repeatedRepair.data.alreadyRepaired) throw new Error('Forecast repair was not idempotent.');
+const unsafeSpreadsheet = new MockSpreadsheet();
+unsafeSpreadsheet.insertSheet('SG_FinanceImportBatches').appendRow(['id']);
+unsafeSpreadsheet.insertSheet('SG_Forecasts').appendRow(['id', 'month', 'category', 'description', 'amount', 'status', 'paidEntryId']);
+unsafeSpreadsheet.getSheetByName('SG_Forecasts')!.appendRow(['paid-row', '2027-01', 'Rent', 'paid', 100, 'PAID', 'entry']);
+const unsafeRepair = respond(api.gayatriRepairOpeningForecasts(unsafeSpreadsheet, { reviewConfirmed: true }));
+if (unsafeRepair.success || unsafeSpreadsheet.getSheetByName('SG_Forecasts')!.rows.length !== 2) throw new Error('Forecast repair changed a sheet outside its strict safe state.');
+
+const bookFlagSpreadsheet = new MockSpreadsheet();
+const bookFlagSheet = new MockSheet(['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'remarks', 'sourceRef', 'sourceKey', 'needsVerification']);
+bookFlagSheet.appendRow(['approved-book', '2026-11-01', 'A1', 100, 0, 'approved', '', '', false]);
+bookFlagSheet.appendRow(['unmatched-book-a', '', '17', 0, 0, 'undated', '', '', false]);
+bookFlagSheet.appendRow(['unmatched-book-b', '', '94', 580, 0, 'undated', '', '', false]);
+bookFlagSpreadsheet.sheets.set('SG_BooksDressHistory', bookFlagSheet);
+const flagged = respond(api.gayatriFlagBooksForVerification(bookFlagSpreadsheet, { reviewConfirmed: true, approvedReceiptReferences: ['A1'] }));
+if (!flagged.success || flagged.data.flagged !== 2 || flagged.data.amountExcluded !== 580) throw new Error(`Isolated books verification flag failed: ${flagged.error}`);
+const repeatedFlag = respond(api.gayatriFlagBooksForVerification(bookFlagSpreadsheet, { reviewConfirmed: true, approvedReceiptReferences: ['A1'] }));
+if (!repeatedFlag.success || repeatedFlag.data.changed !== 0) throw new Error('Books verification flag was not idempotent.');
+if (bookFlagSheet.rows[2][1] !== '' || bookFlagSheet.rows[3][1] !== '' || bookFlagSheet.rows[3][3] !== 580) throw new Error('Books verification changed an undated record amount/date.');
+const unsafeBookSpreadsheet = new MockSpreadsheet();
+const unsafeBookSheet = new MockSheet(['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'needsVerification']);
+unsafeBookSheet.appendRow(['unexpected', '', '99', 100, 0, false]);
+unsafeBookSpreadsheet.sheets.set('SG_BooksDressHistory', unsafeBookSheet);
+const unsafeFlag = respond(api.gayatriFlagBooksForVerification(unsafeBookSpreadsheet, { reviewConfirmed: true, approvedReceiptReferences: [] }));
+if (unsafeFlag.success || unsafeBookSheet.rows[1][5] !== false) throw new Error('Books safety check changed an unexpected record.');
+
+console.log('Sri Gayatri backend isolated create, validation, edit/cancel audit, forecast payment/idempotency/reopen, import confirmation/idempotency, safe forecast repair, books verification flags and SG-tab isolation passed.');

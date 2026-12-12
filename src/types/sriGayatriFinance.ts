@@ -114,6 +114,8 @@ export interface GayatriFinanceSummary {
   onlineHandovers: number;
   cashInSchool: number;
   onlineInSchool: number;
+  openingCashInSchool: number;
+  openingOnlineInSchool: number;
   investorFundedExpenses: number;
   totalActualExpenses: number;
   pendingForecasts: number;
