@@ -183,7 +183,9 @@ export function getStoredStructures(): StudentFeeStructure[] {
 
     return parsed.map((s: StudentFeeStructure) => {
       const isSchoolHead = s.headName.toLowerCase().includes('school') || s.headName.toLowerCase().includes('tuition');
-      if (isSchoolHead) {
+      // Sri Gayatri has no supplied standard class fee schedule. Keep its
+      // per-student source values intact instead of applying Kakatiya rates.
+      if (isSchoolHead && getActiveSchoolId() === 'KAKATIYA') {
         const className = studentClassMap.get(s.studentId) || '';
         const stdFee = lookupStandardClassFee(className);
         if (stdFee > 0) {

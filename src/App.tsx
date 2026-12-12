@@ -634,7 +634,11 @@ function AppWorkspace() {
 
     const newStructs: StudentFeeStructure[] = [];
     const newInsts: Installment[] = [];
-    if (autoCommitClassFee && classCfg) {
+    const startMonth = activeSchoolId === 'SRI_GAYATRI' ? 5 : undefined;
+    const startYear = activeSchoolId === 'SRI_GAYATRI' ? 2026 : undefined;
+    const installmentMonths = activeSchoolId === 'SRI_GAYATRI' ? [5, 6, 7, 8, 9, 10, 11] : undefined;
+    const canAutoCommitClassFee = autoCommitClassFee && !!classCfg && activeSchoolId === 'KAKATIYA';
+    if (canAutoCommitClassFee && classCfg) {
       newStudents.forEach((st) => {
         const struct: StudentFeeStructure = {
             id: `fs_bulk_${Date.now()}_${st.id}`,
@@ -654,10 +658,10 @@ function AppWorkspace() {
             struct.headName,
             struct.committedFee,
             struct.installmentsCount,
-            activeSchoolId === 'SRI_GAYATRI' ? 5 : undefined,
+            startMonth,
             classCfg.defaultDueDayOfMonth,
-            activeSchoolId === 'SRI_GAYATRI' ? 2026 : undefined,
-            activeSchoolId === 'SRI_GAYATRI' ? [5, 6, 7, 8, 9, 10, 11] : undefined,
+            startYear,
+            installmentMonths,
           ));
       });
     }

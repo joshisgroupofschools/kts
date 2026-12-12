@@ -40,6 +40,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
   onAddSingleStudent,
   onAddBulkStudents,
 }) => {
+  const hasStandardFeeBaseline = !schoolProfile.schoolName.toLowerCase().includes('sri gayatri');
   const [activeTab, setActiveTab] = useState<'single' | 'bulk'>('single');
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -56,8 +57,8 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
   const [admissionDate, setAdmissionDate] = useState(
     getKolkataToday()
   );
-  const [autoCommitFee, setAutoCommitFee] = useState(true);
-  const [singleCommittedFee, setSingleCommittedFee] = useState<number>(35000);
+  const [autoCommitFee, setAutoCommitFee] = useState(hasStandardFeeBaseline);
+  const [singleCommittedFee, setSingleCommittedFee] = useState<number>(hasStandardFeeBaseline ? 35000 : 0);
   const [singleInstallments, setSingleInstallments] = useState<number>(7);
 
   // Bulk Add Form State
@@ -71,7 +72,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
     const cfg = classConfigs.find(
       (c) => c.className.toLowerCase() === newClass.toLowerCase()
     );
-    if (cfg) {
+    if (cfg && hasStandardFeeBaseline) {
       setSingleCommittedFee(cfg.actualFee);
       setSingleInstallments(cfg.defaultInstallments);
     }
@@ -81,6 +82,10 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
     e.preventDefault();
     if (!name.trim()) {
       alert('Student Name is required.');
+      return;
+    }
+    if (!hasStandardFeeBaseline && autoCommitFee && singleCommittedFee <= 0) {
+      alert('Enter this student’s agreed school fee before saving a fee structure.');
       return;
     }
     const finalRollNo = rollNo.trim() || `2026-${Math.floor(100 + Math.random() * 900)}`;
@@ -107,7 +112,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
       const cfg = classConfigs.find(
         (c) => c.className.toLowerCase() === selectedClass.toLowerCase()
       );
-      const actual = cfg ? cfg.actualFee : singleCommittedFee;
+      const actual = hasStandardFeeBaseline && cfg ? cfg.actualFee : singleCommittedFee;
       feeStruct = {
         id: `fs_${Date.now()}`,
         studentId: newStudent.id,
@@ -339,7 +344,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                       onChange={(e) => setAutoCommitFee(e.target.checked)}
                       className="rounded text-emerald-600 focus:ring-emerald-500"
                     />
-                    <span>Map Fee Structure Immediately</span>
+                    <span>{hasStandardFeeBaseline ? 'Map Fee Structure Immediately' : 'Enter Fee Structure Manually'}</span>
                   </label>
                   {!autoCommitFee && (
                     <span className="text-[10px] text-rose-600 font-bold bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded border border-rose-200">
@@ -347,6 +352,12 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                     </span>
                   )}
                 </div>
+
+                {!hasStandardFeeBaseline && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                    Standard class fees were not supplied. New students start uncommitted; enter their agreed amount before mapping fees.
+                  </p>
+                )}
 
                 {autoCommitFee && (
                   <div className="grid grid-cols-2 gap-3 pt-2">
@@ -447,12 +458,15 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                     type="checkbox"
                     checked={bulkAutoCommit}
                     onChange={(e) => setBulkAutoCommit(e.target.checked)}
+                    disabled={!hasStandardFeeBaseline}
                     className="rounded text-emerald-600"
                   />
-                  <span>Auto-commit standard class fee structure ({bulkClass})</span>
+                  <span>{hasStandardFeeBaseline ? `Auto-commit standard class fee structure (${bulkClass})` : 'Auto-commit class fee (standard fees not supplied)'}</span>
                 </label>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  If unchecked (recommended), all students will be imported with <strong>Strong Red 🔴 Uncommitted</strong> status so you can map individual committed fees later.
+                  {!hasStandardFeeBaseline
+                    ? 'Standard class fees were not supplied. Students will be imported as uncommitted so you can enter each agreed fee later.'
+                    : <>If unchecked (recommended), students are imported as uncommitted so you can map individual committed fees later.</>}
                 </p>
               </div>
 
