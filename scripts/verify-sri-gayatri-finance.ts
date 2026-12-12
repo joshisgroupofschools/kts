@@ -1,4 +1,5 @@
 import { calculateGayatriFinance, validateGayatriFinanceEntry } from '../src/utils/sriGayatriFinance';
+import { compareGayatriBooksImport } from '../src/utils/sriGayatriImport';
 import type { GayatriFinanceData, GayatriFinanceEntry } from '../src/types/sriGayatriFinance';
 
 const initial: GayatriFinanceData = {
@@ -34,6 +35,20 @@ function assertEqual(label: string, actual: number, expected: number) {
 }
 
 const s = calculateGayatriFinance(initial);
+const bookMatch = compareGayatriBooksImport(
+  [
+    { id: 'book-1', receiptReference: '001', cashPaid: 100, onlinePaid: 0 },
+    { id: 'book-2', receiptReference: '002', cashPaid: 0, onlinePaid: 200 },
+  ],
+  [
+    { id: 'existing-book-1', receiptReference: '001', cashPaid: 100, onlinePaid: 0 },
+    { id: 'extra-book-1', receiptReference: '003', cashPaid: 50, onlinePaid: 0 },
+    { id: 'extra-book-2', receiptReference: '004', cashPaid: 0, onlinePaid: 30 },
+  ],
+);
+assertEqual('Existing exact books receipts identified', bookMatch.exactMatches, 1);
+assertEqual('New books receipts identified', bookMatch.newReceipts, 1);
+assertEqual('Unmatched existing books amount preserved and exposed', bookMatch.unmatchedExistingAmount, 80);
 assertEqual('Active committed fees', s.activeCommittedFees, 1_340_740);
 assertEqual('School fees collected', s.feesCollected, 861_395);
 assertEqual('Cancelled student collections', s.cancelledStudentCollections, 13_200);

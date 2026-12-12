@@ -245,6 +245,7 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
     ...(booksImportReport?.duplicateExistingReceipts ? [`${booksImportReport.duplicateExistingReceipts} workbook books receipt(s) match multiple existing rows. Review the existing books ledger before importing.`] : []),
     ...(booksImportReport?.exactMatches ? [`${booksImportReport.exactMatches} books receipts already exist with the same cash/online split. Import will skip them to prevent duplicates.`] : []),
     ...(booksImportReport?.newReceipts ? [`${booksImportReport.newReceipts} workbook books receipts are not currently in the ledger and will be added if the import is approved.`] : []),
+    ...(booksImportReport?.unmatchedExistingCount ? [`${booksImportReport.unmatchedExistingCount} existing books receipts totaling ${rupees(booksImportReport.unmatchedExistingAmount)} are not listed in the 08-Dec workbook. They will be preserved; their dates need verification to decide whether they belong in the opening balance or a later period.`] : []),
     ...(accountsImport && previewSummary && accountsImport.statedExpectedCollections && accountsImport.statedExpectedCollections !== previewSummary.expectedGrossCollections
       ? [`Accounts PDF expected collections are ${rupees(accountsImport.statedExpectedCollections)}; the student and books rows calculate to ${rupees(previewSummary.expectedGrossCollections)}. The dashboard uses the underlying workbook rows.`]
       : []),

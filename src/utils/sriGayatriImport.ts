@@ -33,6 +33,8 @@ export interface GayatriBooksImportMatchReport {
   amountConflicts: Array<{ receiptReference: string; incoming: number; existing: number }>;
   newReceipts: number;
   duplicateExistingReceipts: number;
+  unmatchedExistingCount: number;
+  unmatchedExistingAmount: number;
 }
 
 export function compareGayatriBooksImport(incoming: GayatriBooksCollection[], existing: GayatriBooksCollection[]): GayatriBooksImportMatchReport {
@@ -58,7 +60,19 @@ export function compareGayatriBooksImport(incoming: GayatriBooksCollection[], ex
     if (splitMatches) exactMatches += 1;
     else amountConflicts.push({ receiptReference: String(row.receiptReference || ''), incoming: incomingTotal, existing: existingTotal });
   });
-  return { exactMatches, amountConflicts, newReceipts, duplicateExistingReceipts };
+  const incomingReceipts = new Set(incoming.map((row) => String(row.receiptReference || '').trim().toLowerCase()).filter(Boolean));
+  const unmatchedExisting = existing.filter((row) => {
+    const key = String(row.receiptReference || '').trim().toLowerCase();
+    return !!key && !incomingReceipts.has(key);
+  });
+  return {
+    exactMatches,
+    amountConflicts,
+    newReceipts,
+    duplicateExistingReceipts,
+    unmatchedExistingCount: unmatchedExisting.length,
+    unmatchedExistingAmount: unmatchedExisting.reduce((sum, row) => sum + Number(row.cashPaid || 0) + Number(row.onlinePaid || 0), 0),
+  };
 }
 
 const n = (value: unknown) => {
