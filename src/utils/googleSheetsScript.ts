@@ -118,6 +118,11 @@ function doPost(e) {
 function handleAction(action, payload) {
   configureSchool(payload);
   var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
+  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport'];
+  if (financeActions.indexOf(String(action || '')) >= 0) {
+    if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI') return createJsonResponse({ success: false, error: 'Sri Gayatri finance actions require the Sri Gayatri workspace.', serverTime: new Date().toISOString() });
+    return handleGayatriFinanceAction(ss, action, payload || {});
+  }
   ensureTabsExist(ss);
 
   switch (action) {
@@ -1835,6 +1840,266 @@ function importChunkHandler(ss, payload) {
     message: 'Chunk ' + chunkIndex + ' imported successfully (' + recordsProcessed + ' records).',
     serverTime: new Date().toISOString()
   });
+}
+
+function gayatriFinanceSchema() {
+  return {
+    SG_FeeOpening: ['id', 'studentName', 'className', 'isActive', 'committedFees', 'cashPaid', 'onlinePaid', 'totalPaid', 'remarks', 'sourceRef', 'sourceKey'],
+    SG_BooksDressHistory: ['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'remarks', 'sourceRef', 'sourceKey'],
+    SG_FinanceEntries: ['id', 'date', 'dateIsSnapshot', 'entryType', 'category', 'amount', 'channel', 'paidTo', 'receivedFrom', 'investor', 'transferTo', 'holder', 'againstDate', 'remarks', 'sourceRef', 'sourceKey', 'projectedExpenseId', 'contributionAlreadyRecorded', 'historicalSettled', 'needsVerification', 'isCancelled', 'cancelledAt', 'createdAt', 'updatedAt'],
+    SG_Forecasts: ['id', 'month', 'category', 'description', 'amount', 'status', 'paidEntryId', 'paymentAttempt', 'updatedAt'],
+    SG_FinanceSettings: ['id', 'openingAsOf', 'jagadishShare', 'rajeshShare', 'jaipalShare', 'updatedAt'],
+    SG_FinanceImportBatches: ['id', 'importedAt', 'sourceName', 'sourceHash', 'recordCountsJson', 'reviewConfirmed'],
+    SG_FinanceAudit: ['id', 'entryId', 'action', 'changedAt', 'changedBy', 'beforeJson', 'afterJson', 'changeSummary']
+  };
+}
+
+function gayatriGetSheetData(ss, name) {
+  var sheet = ss.getSheetByName(name);
+  return sheet ? getSheetDataAsJson(sheet) : [];
+}
+
+function ensureGayatriFinanceSheets(ss) {
+  var schema = gayatriFinanceSchema();
+  Object.keys(schema).forEach(function(name) {
+    var sheet = ss.getSheetByName(name);
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+      sheet.appendRow(schema[name]);
+      sheet.getRange(1, 1, 1, schema[name].length).setFontWeight('bold').setBackground('#f1f5f9');
+      sheet.setFrozenRows(1);
+    } else {
+      ensureCashSheetColumns(sheet, schema[name].slice(1));
+    }
+  });
+  return schema;
+}
+
+function gayatriFindById(rows, id) {
+  return rows.filter(function(row) { return String(row.id || '') === String(id || ''); })[0] || null;
+}
+
+function gayatriFindBySourceKey(rows, sourceKey) {
+  if (!sourceKey) return null;
+  return rows.filter(function(row) { return String(row.sourceKey || '') === String(sourceKey); })[0] || null;
+}
+
+function gayatriGetFinanceData(ss) {
+  var settings = gayatriGetSheetData(ss, 'SG_FinanceSettings');
+  var openingAsOf = settings.length && settings[0].openingAsOf ? String(settings[0].openingAsOf) : '2026-12-08';
+  var transactions = gayatriGetSheetData(ss, TAB_NAMES.TRANSACTIONS).map(function(row) {
+    return {
+      id: String(row.id || ''),
+      date: String(row.date || '').slice(0, 10),
+      amount: Number(row.amount || 0),
+      paymentMode: String(row.paymentMode || 'Unknown'),
+      cashAmount: Number(row.cashAmount || 0),
+      onlineAmount: Number(row.onlineAmount || 0),
+      studentId: String(row.studentId || ''),
+      receiptNo: String(row.receiptNo || ''),
+      isCancelled: row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true'
+    };
+  });
+  return createJsonResponse({
+    success: true,
+    data: {
+      openingAsOf: openingAsOf,
+      studentOpening: gayatriGetSheetData(ss, 'SG_FeeOpening'),
+      feeTransactions: transactions,
+      booksCollections: gayatriGetSheetData(ss, 'SG_BooksDressHistory'),
+      entries: gayatriGetSheetData(ss, 'SG_FinanceEntries'),
+      forecasts: gayatriGetSheetData(ss, 'SG_Forecasts'),
+      auditHistory: gayatriGetSheetData(ss, 'SG_FinanceAudit'),
+      importBatches: gayatriGetSheetData(ss, 'SG_FinanceImportBatches'),
+      hasOpeningData: !!ss.getSheetByName('SG_FeeOpening') && ss.getSheetByName('SG_FeeOpening').getLastRow() > 1,
+      serverTime: new Date().toISOString()
+    },
+    serverTime: new Date().toISOString()
+  });
+}
+
+function gayatriSaveEntry(ss, payload) {
+  var entry = payload.entry || {};
+  var validTypes = ['MISC_COLLECTION', 'BOOKS_COLLECTION', 'SCHOOL_EXPENSE', 'REFUND', 'INVESTOR_CONTRIBUTION', 'INVESTOR_EXPENSE', 'SCHOOL_HANDOVER', 'INVESTOR_TRANSFER'];
+  var investors = ['Jagadish', 'Rajesh', 'Jaipal'];
+  var hasDate = /^\d{4}-\d{2}-\d{2}$/.test(String(entry.date || ''));
+  var dateValue = hasDate ? new Date(String(entry.date) + 'T00:00:00Z') : null;
+  var validDate = hasDate && dateValue && !isNaN(dateValue.getTime()) && dateValue.toISOString().slice(0, 10) === String(entry.date);
+  var approvedSourceDateMissing = !String(entry.date || '') && !!String(entry.sourceRef || '').trim() && !!String(entry.sourceKey || '').trim();
+  if (!entry.id || (!validDate && !approvedSourceDateMissing) || !validTypes.includes(String(entry.entryType || '')) || !(Number(entry.amount) > 0) || !isFinite(Number(entry.amount)) || !String(entry.category || '').trim() || !String(entry.remarks || '').trim() || ['Cash', 'Online', 'Other', 'Unknown'].indexOf(String(entry.channel || '')) < 0) {
+    return createJsonResponse({ success: false, error: 'Enter a valid date, type, payment mode, category, positive amount, and remarks.', serverTime: new Date().toISOString() });
+  }
+  if (['INVESTOR_CONTRIBUTION', 'INVESTOR_EXPENSE', 'SCHOOL_HANDOVER', 'INVESTOR_TRANSFER'].indexOf(entry.entryType) >= 0 && investors.indexOf(String(entry.investor || '')) < 0) {
+    return createJsonResponse({ success: false, error: 'Select the investor for this record.', serverTime: new Date().toISOString() });
+  }
+  if (['MISC_COLLECTION', 'BOOKS_COLLECTION', 'SCHOOL_EXPENSE', 'REFUND'].indexOf(entry.entryType) >= 0 && !String(entry.paidTo || '').trim()) return createJsonResponse({ success: false, error: 'Paid to / received from is required.', serverTime: new Date().toISOString() });
+  if (entry.entryType === 'INVESTOR_EXPENSE' && investors.indexOf(String(entry.holder || '')) < 0) return createJsonResponse({ success: false, error: 'Select who paid this investor expense.', serverTime: new Date().toISOString() });
+  if (entry.entryType === 'INVESTOR_TRANSFER' && (investors.indexOf(String(entry.holder || '')) < 0 || investors.indexOf(String(entry.transferTo || '')) < 0 || String(entry.investor) === String(entry.transferTo))) return createJsonResponse({ success: false, error: 'Select a valid holder and a different transfer recipient.', serverTime: new Date().toISOString() });
+  var schema = ensureGayatriFinanceSheets(ss);
+  var sheet = ss.getSheetByName('SG_FinanceEntries');
+  var rows = getSheetDataAsJson(sheet);
+  var existing = gayatriFindById(rows, entry.id);
+  var isUpdate = payload.updateExisting === true;
+  if (isUpdate && !existing) return createJsonResponse({ success: false, error: 'Finance entry was not found; no changes were saved.', serverTime: new Date().toISOString() });
+  if (isUpdate && (existing.isCancelled === true || String(existing.isCancelled).toLowerCase() === 'true')) return createJsonResponse({ success: false, error: 'Cancelled entries cannot be edited. Add a corrected replacement record instead.', serverTime: new Date().toISOString() });
+  if (isUpdate && (existing.dateIsSnapshot === true || String(existing.dateIsSnapshot).toLowerCase() === 'true')) return createJsonResponse({ success: false, error: 'Opening snapshot rows are locked. Add a dated correcting entry instead.', serverTime: new Date().toISOString() });
+  if (!isUpdate && existing) return createJsonResponse({ success: false, error: 'This finance entry ID already exists.', serverTime: new Date().toISOString() });
+  var duplicateSource = !existing && gayatriFindBySourceKey(rows, entry.sourceKey);
+  if (duplicateSource) return createJsonResponse({ success: true, data: { entry: duplicateSource, duplicateDetected: true }, message: 'This source row is already in the finance ledger.', serverTime: new Date().toISOString() });
+  var now = new Date().toISOString();
+  entry.amount = Number(entry.amount);
+  entry.updatedAt = now;
+  if (isUpdate) {
+    entry.createdAt = existing.createdAt || now;
+    entry.sourceKey = existing.sourceKey || entry.sourceKey || '';
+    entry.sourceRef = existing.sourceRef || entry.sourceRef || '';
+    entry.historicalSettled = existing.historicalSettled === true || String(existing.historicalSettled).toLowerCase() === 'true';
+    entry.dateIsSnapshot = existing.dateIsSnapshot === true || String(existing.dateIsSnapshot).toLowerCase() === 'true';
+    upsertRows(sheet, 1, [entry]);
+    var changedBy = '';
+    try { changedBy = Session.getActiveUser().getEmail() || ''; } catch (ignore) {}
+    upsertRows(ss.getSheetByName('SG_FinanceAudit'), 1, [{
+      id: 'SG-AUDIT-' + Utilities.getUuid(),
+      entryId: entry.id,
+      action: 'UPDATE',
+      changedAt: now,
+      changedBy: changedBy,
+      beforeJson: JSON.stringify(existing),
+      afterJson: JSON.stringify(entry),
+      changeSummary: 'Finance transaction edited; previous and updated values retained.'
+    }]);
+  } else {
+    entry.createdAt = now;
+    entry.isCancelled = false;
+    upsertRows(sheet, 1, [entry]);
+  }
+  return createJsonResponse({ success: true, data: { entry: entry }, message: 'Sri Gayatri finance entry saved.', serverTime: now });
+}
+
+function gayatriCancelEntry(ss, payload) {
+  var id = String(payload.entryId || '');
+  var sheet = ss.getSheetByName('SG_FinanceEntries');
+  var row = sheet ? gayatriFindById(getSheetDataAsJson(sheet), id) : null;
+  if (!row) return createJsonResponse({ success: false, error: 'Finance entry was not found.', serverTime: new Date().toISOString() });
+  if (row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true') {
+    gayatriReopenForecastForCancelledEntry(ss, row, id);
+    return createJsonResponse({ success: true, data: { entry: row }, message: 'Entry is already cancelled.', serverTime: new Date().toISOString() });
+  }
+  var beforeCancellation = Object.assign({}, row);
+  row.isCancelled = true;
+  row.cancelledAt = new Date().toISOString();
+  row.updatedAt = row.cancelledAt;
+  upsertRows(sheet, 1, [row]);
+  var changedBy = '';
+  try { changedBy = Session.getActiveUser().getEmail() || ''; } catch (ignore) {}
+  ensureGayatriFinanceSheets(ss);
+  upsertRows(ss.getSheetByName('SG_FinanceAudit'), 1, [{
+    id: 'SG-AUDIT-' + Utilities.getUuid(),
+    entryId: row.id,
+    action: 'CANCEL',
+    changedAt: row.cancelledAt,
+    changedBy: changedBy,
+    beforeJson: JSON.stringify(beforeCancellation),
+    afterJson: JSON.stringify(row),
+    changeSummary: 'Finance transaction cancelled; history retained.'
+  }]);
+  gayatriReopenForecastForCancelledEntry(ss, row, id);
+  return createJsonResponse({ success: true, data: { entry: row }, message: 'Finance entry cancelled; history retained.', serverTime: row.cancelledAt });
+}
+
+function gayatriReopenForecastForCancelledEntry(ss, entry, entryId) {
+  if (!entry.projectedExpenseId) return;
+  var forecastSheet = ss.getSheetByName('SG_Forecasts');
+  var forecast = forecastSheet ? gayatriFindById(getSheetDataAsJson(forecastSheet), entry.projectedExpenseId) : null;
+  if (forecast && String(forecast.paidEntryId || '') === entryId && String(forecast.status) === 'PAID') {
+    forecast.status = 'PENDING';
+    forecast.paidEntryId = '';
+    forecast.updatedAt = entry.cancelledAt || new Date().toISOString();
+    upsertRows(forecastSheet, 1, [forecast]);
+  }
+}
+
+function gayatriSaveForecast(ss, payload) {
+  var forecast = payload.forecast || {};
+  if (!forecast.id || !/^\d{4}-\d{2}$/.test(String(forecast.month || '')) || !String(forecast.category || '').trim() || !String(forecast.description || '').trim() || !(Number(forecast.amount) > 0) || !['PENDING', 'CANCELLED'].includes(String(forecast.status || 'PENDING'))) {
+    return createJsonResponse({ success: false, error: 'Month, category, description, and positive amount are required.', serverTime: new Date().toISOString() });
+  }
+  ensureGayatriFinanceSheets(ss);
+  forecast.amount = Number(forecast.amount);
+  forecast.updatedAt = new Date().toISOString();
+  upsertRows(ss.getSheetByName('SG_Forecasts'), 1, [forecast]);
+  return createJsonResponse({ success: true, data: { forecast: forecast }, message: 'Forecast saved.', serverTime: forecast.updatedAt });
+}
+
+function gayatriPayForecast(ss, payload) {
+  var forecastId = String(payload.forecastId || '');
+  var forecastSheet = ss.getSheetByName('SG_Forecasts');
+  var forecast = forecastSheet ? gayatriFindById(getSheetDataAsJson(forecastSheet), forecastId) : null;
+  if (!forecast) return createJsonResponse({ success: false, error: 'Projected expense was not found.', serverTime: new Date().toISOString() });
+  if (String(forecast.status) === 'PAID' && forecast.paidEntryId) {
+    var paidEntry = gayatriFindById(getSheetDataAsJson(ss.getSheetByName('SG_FinanceEntries')), forecast.paidEntryId);
+    if (paidEntry && !paidEntry.isCancelled) return createJsonResponse({ success: true, data: { forecast: forecast, entry: paidEntry, duplicateDetected: true }, message: 'This projected expense is already marked paid.', serverTime: forecast.updatedAt || new Date().toISOString() });
+  }
+  if (String(forecast.status) !== 'PENDING') return createJsonResponse({ success: false, error: 'Only a pending projected expense can be paid.', serverTime: new Date().toISOString() });
+  var paymentAttempt = Number(forecast.paymentAttempt || 0) + 1;
+  var entry = {
+    id: 'SG-FC-PAY-' + forecast.id + '-' + paymentAttempt, date: String(payload.date || ''), entryType: 'SCHOOL_EXPENSE',
+    category: String(forecast.category), amount: Number(forecast.amount), channel: String(payload.channel || 'Cash'),
+    paidTo: String(payload.paidTo || ''), remarks: String(payload.remarks || 'Paid against forecast: ' + forecast.description),
+    projectedExpenseId: forecast.id, isCancelled: false
+  };
+  var saved = gayatriSaveEntry(ss, { entry: entry });
+  if (!saved || !entry.id || !JSON.parse(saved.getContent()).success) return saved;
+  forecast.status = 'PAID';
+  forecast.paidEntryId = entry.id;
+  forecast.paymentAttempt = paymentAttempt;
+  forecast.updatedAt = new Date().toISOString();
+  upsertRows(ss.getSheetByName('SG_Forecasts'), 1, [forecast]);
+  return createJsonResponse({ success: true, data: { forecast: forecast, entry: entry }, message: 'Forecast marked paid and moved to actual expenses.', serverTime: forecast.updatedAt });
+}
+
+function gayatriCommitImport(ss, payload) {
+  if (payload.reviewConfirmed !== true || !String(payload.importId || '')) return createJsonResponse({ success: false, error: 'Review the import preview and confirm before importing.', serverTime: new Date().toISOString() });
+  var schema = ensureGayatriFinanceSheets(ss);
+  var batches = getSheetDataAsJson(ss.getSheetByName('SG_FinanceImportBatches'));
+  if (gayatriFindById(batches, payload.importId)) return createJsonResponse({ success: true, data: { alreadyImported: true }, message: 'This import was already processed.', serverTime: new Date().toISOString() });
+  var maps = [
+    { key: 'studentOpening', sheet: 'SG_FeeOpening' },
+    { key: 'booksCollections', sheet: 'SG_BooksDressHistory' },
+    { key: 'entries', sheet: 'SG_FinanceEntries' },
+    { key: 'forecasts', sheet: 'SG_Forecasts' }
+  ];
+  var counts = {};
+  maps.forEach(function(map) {
+    var sheet = ss.getSheetByName(map.sheet);
+    var existing = getSheetDataAsJson(sheet);
+    var incoming = Array.isArray(payload[map.key]) ? payload[map.key] : [];
+    var newRows = incoming.filter(function(row) {
+      if (!row.id || gayatriFindById(existing, row.id) || gayatriFindBySourceKey(existing, row.sourceKey)) return false;
+      if (map.key === 'booksCollections' && String(row.receiptReference || '').trim()) {
+        var receipt = String(row.receiptReference).trim().toLowerCase();
+        return !existing.some(function(saved) { return String(saved.receiptReference || '').trim().toLowerCase() === receipt; });
+      }
+      return true;
+    });
+    if (newRows.length) upsertRows(sheet, 1, newRows);
+    counts[map.key] = { received: incoming.length, added: newRows.length, skippedDuplicate: incoming.length - newRows.length };
+  });
+  var now = new Date().toISOString();
+  upsertRows(ss.getSheetByName('SG_FinanceSettings'), 1, [{ id: 'opening', openingAsOf: String(payload.openingAsOf || '2026-12-08'), jagadishShare: 0.25, rajeshShare: 0.25, jaipalShare: 0.5, updatedAt: now }]);
+  upsertRows(ss.getSheetByName('SG_FinanceImportBatches'), 1, [{ id: String(payload.importId), importedAt: now, sourceName: String(payload.sourceName || ''), sourceHash: String(payload.sourceHash || ''), recordCountsJson: JSON.stringify(counts), reviewConfirmed: true }]);
+  return createJsonResponse({ success: true, data: { counts: counts }, message: 'Historical rows imported into Sri Gayatri tabs only.', serverTime: now });
+}
+
+function handleGayatriFinanceAction(ss, action, payload) {
+  if (action === 'getGayatriFinanceData') return gayatriGetFinanceData(ss);
+  if (action === 'addGayatriFinanceEntry') return gayatriSaveEntry(ss, payload);
+  if (action === 'updateGayatriFinanceEntry') return gayatriSaveEntry(ss, Object.assign({}, payload, { updateExisting: true }));
+  if (action === 'cancelGayatriFinanceEntry') return gayatriCancelEntry(ss, payload);
+  if (action === 'saveGayatriForecast') return gayatriSaveForecast(ss, payload);
+  if (action === 'payGayatriForecast') return gayatriPayForecast(ss, payload);
+  if (action === 'commitGayatriFinanceImport') return gayatriCommitImport(ss, payload);
+  return createJsonResponse({ success: false, error: 'Unknown Sri Gayatri Finance action.', serverTime: new Date().toISOString() });
 }
 
 function verifyMigrationHandler(ss) {

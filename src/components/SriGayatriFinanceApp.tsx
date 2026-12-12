@@ -1,0 +1,163 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { PasscodeGate } from './PasscodeGate';
+import { SriGayatriFinancePage } from './SriGayatriFinancePage';
+import { DEFAULT_SCHOOL_PROFILE } from '../utils/storage';
+import { DEFAULT_SCRIPT_WEBAPP_URL } from '../utils/googleSheetsScript';
+import {
+  cancelSriGayatriFinanceEntry,
+  getSriGayatriFinanceData,
+  importSriGayatriFinanceRecords,
+  paySriGayatriForecast,
+  saveSriGayatriFinanceEntry,
+  updateSriGayatriFinanceEntry,
+  saveSriGayatriForecast,
+} from '../services/sriGayatriFinanceRepository';
+import { calculateGayatriFinance } from '../utils/sriGayatriFinance';
+import type { GayatriFinanceData, GayatriFinanceEntry, GayatriForecast } from '../types/sriGayatriFinance';
+import type { GayatriImportPayload } from '../utils/sriGayatriImport';
+
+const EMPTY_DATA: GayatriFinanceData = {
+  openingAsOf: '2026-12-08',
+  studentOpening: [],
+  feeTransactions: [],
+  booksCollections: [],
+  entries: [],
+  forecasts: [],
+};
+
+function boolean(value: unknown) {
+  return value === true || String(value).toLowerCase() === 'true';
+}
+
+function normalizeFinanceData(input: any): GayatriFinanceData {
+  return {
+    openingAsOf: String(input?.openingAsOf || '2026-12-08').slice(0, 10),
+    studentOpening: (input?.studentOpening || []).map((row: any) => ({
+      ...row,
+      isActive: boolean(row.isActive),
+      committedFees: Number(row.committedFees || 0),
+      cashPaid: Number(row.cashPaid || 0),
+      onlinePaid: Number(row.onlinePaid || 0),
+      totalPaid: Number(row.totalPaid || 0),
+    })),
+    feeTransactions: (input?.feeTransactions || []).map((row: any) => ({
+      ...row,
+      date: String(row.date || '').slice(0, 10),
+      amount: Number(row.amount || 0),
+      cashAmount: Number(row.cashAmount || 0),
+      onlineAmount: Number(row.onlineAmount || 0),
+      isCancelled: boolean(row.isCancelled),
+    })),
+    booksCollections: (input?.booksCollections || []).map((row: any) => ({
+      ...row,
+      cashPaid: Number(row.cashPaid || 0),
+      onlinePaid: Number(row.onlinePaid || 0),
+    })),
+    entries: (input?.entries || []).map((row: any) => ({
+      ...row,
+      date: String(row.date || '').slice(0, 10),
+      amount: Number(row.amount || 0),
+      isCancelled: boolean(row.isCancelled),
+      dateIsSnapshot: boolean(row.dateIsSnapshot),
+      contributionAlreadyRecorded: boolean(row.contributionAlreadyRecorded),
+      historicalSettled: boolean(row.historicalSettled),
+      needsVerification: boolean(row.needsVerification),
+    })),
+    forecasts: (input?.forecasts || []).map((row: any) => ({ ...row, amount: Number(row.amount || 0) })),
+    auditHistory: input?.auditHistory || [],
+  };
+}
+
+export function SriGayatriFinanceApp() {
+  const [data, setData] = useState<GayatriFinanceData>(EMPTY_DATA);
+  const [loading, setLoading] = useState(true);
+  const [connected, setConnected] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const scriptUrl = useMemo(() => DEFAULT_SCRIPT_WEBAPP_URL, []);
+  const summary = useMemo(() => calculateGayatriFinance(data), [data]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const response = await getSriGayatriFinanceData(scriptUrl);
+    setConnected(!!response.success);
+    if (response.success && response.data) {
+      setData(normalizeFinanceData(response.data));
+    } else {
+      setError(response.error || 'Could not load Sri Gayatri finance records. Check the Sheets connection and try Refresh.');
+    }
+    setLoading(false);
+  }, [scriptUrl]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    document.title = 'Sri Gayatri School · Finance & Accounts';
+    document.documentElement.classList.remove('dark');
+  }, []);
+
+  const addEntry = async (entry: GayatriFinanceEntry) => {
+    const result = await saveSriGayatriFinanceEntry(scriptUrl, entry);
+    if (!result.success) throw new Error(result.error || 'Could not save the finance entry.');
+    await refresh();
+  };
+
+  const updateEntry = async (entry: GayatriFinanceEntry) => {
+    const result = await updateSriGayatriFinanceEntry(scriptUrl, entry);
+    if (!result.success) throw new Error(result.error || 'Could not update the finance entry.');
+    await refresh();
+  };
+
+  const cancelEntry = async (entryId: string) => {
+    const result = await cancelSriGayatriFinanceEntry(scriptUrl, entryId);
+    if (!result.success) throw new Error(result.error || 'Could not cancel the finance entry.');
+    await refresh();
+  };
+
+  const saveForecast = async (forecast: GayatriForecast) => {
+    const result = await saveSriGayatriForecast(scriptUrl, forecast);
+    if (!result.success) throw new Error(result.error || 'Could not save the projected expense.');
+    await refresh();
+  };
+
+  const payForecast = async (forecastId: string, date: string, channel: 'Cash' | 'Online', paidTo: string, remarks: string) => {
+    const result = await paySriGayatriForecast(scriptUrl, forecastId, date, channel, paidTo, remarks);
+    if (!result.success) throw new Error(result.error || 'Could not mark the projected expense as paid.');
+    await refresh();
+  };
+
+  const importOpening = async (workbook: GayatriImportPayload, entries: GayatriFinanceEntry[], forecasts: GayatriForecast[]) => {
+    const sourceHash = workbook.sourceHash;
+    const importId = `SG-IMPORT-${sourceHash.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120)}`;
+    const result = await importSriGayatriFinanceRecords(scriptUrl, {
+      importId,
+      sourceName: workbook.sourceName,
+      sourceHash,
+      openingAsOf: workbook.openingAsOf,
+      reviewConfirmed: true,
+      studentOpening: workbook.studentOpening,
+      booksCollections: workbook.booksCollections,
+      entries,
+      forecasts,
+    });
+    if (!result.success) throw new Error(result.error || 'The opening records were not imported.');
+    await refresh();
+  };
+
+  const schoolProfile = { ...DEFAULT_SCHOOL_PROFILE, schoolName: 'Sri Gayatri School', currencySymbol: '₹', academicYear: '2026-27' };
+  return <PasscodeGate schoolProfile={schoolProfile} requiredPasscode="3025" title="Sri Gayatri School Finance" subtitle="Protected finance area · Enter the Sri Gayatri PIN">
+    <SriGayatriFinancePage
+      data={data}
+      summary={summary}
+      loading={loading}
+      connected={connected}
+      error={error}
+      onRefresh={() => void refresh()}
+      onAddEntry={addEntry}
+      onUpdateEntry={updateEntry}
+      onCancelEntry={cancelEntry}
+      onSaveForecast={saveForecast}
+      onPayForecast={payForecast}
+      onImport={importOpening}
+    />
+  </PasscodeGate>;
+}

@@ -112,7 +112,7 @@ import { PasscodeGate } from './components/PasscodeGate';
 import { SchoolWorkspaceGate } from './components/SchoolWorkspaceGate';
 import { FlaggedReceiptsView, getDuplicateReceiptGroups } from './components/FlaggedReceiptsView';
 import { CashExpensesPage, CashClosingPage } from './components/CashManagementPages';
-import { SriGayatriFinancePage } from './components/SriGayatriFinancePage';
+import { SriGayatriFinanceApp } from './components/SriGayatriFinanceApp';
 import { isCashCancelled } from './utils/cashAccounting';
 import { DEFAULT_CASH_EXPENSE_HEADS } from './utils/cashAccounting';
 import { ArrowRight, CheckCircle2, Coins, FileSpreadsheet, Sparkles, Users } from 'lucide-react';
@@ -931,15 +931,7 @@ function AppWorkspace() {
 
         {/* View Switch: Cross-Check Room, Dedicated Financial Analytics Page, or Master Student Ledger */}
         {currentView === 'SRI_GAYATRI_FINANCE' && activeSchoolId === 'SRI_GAYATRI' ? (
-          <SriGayatriFinancePage
-            liveFees={{
-              committed: analytics.totalCommittedRevenue,
-              collected: analytics.totalCollectedTillDate,
-              due: analytics.totalOverallDue,
-              students: analytics.activeStudents,
-            }}
-            onBack={() => handleSetCurrentView('LEDGER')}
-          />
+          <SriGayatriFinanceApp />
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}

@@ -1,0 +1,197 @@
+import {
+  GayatriFinanceData,
+  GayatriFinanceEntry,
+  GayatriFinanceSummary,
+  GayatriInvestor,
+} from '../types/sriGayatriFinance';
+
+const INVESTOR_SHARES: Record<GayatriInvestor, number> = {
+  Jagadish: 0.25,
+  Rajesh: 0.25,
+  Jaipal: 0.5,
+};
+
+const INVESTORS: GayatriInvestor[] = ['Jagadish', 'Rajesh', 'Jaipal'];
+const FINANCE_ENTRY_TYPES: GayatriFinanceEntry['entryType'][] = [
+  'MISC_COLLECTION', 'BOOKS_COLLECTION', 'SCHOOL_EXPENSE', 'REFUND',
+  'INVESTOR_CONTRIBUTION', 'INVESTOR_EXPENSE', 'SCHOOL_HANDOVER', 'INVESTOR_TRANSFER',
+];
+
+export function validateGayatriFinanceEntry(entry: GayatriFinanceEntry): string | null {
+  const hasSourceDate = !entry.date && !!entry.sourceRef?.trim() && !!entry.sourceKey?.trim();
+  if (!entry.id?.trim()) return 'A transaction ID is required.';
+  const date = String(entry.date || '');
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+  const validDate = !!parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === date;
+  if (!hasSourceDate && !validDate) return 'Enter a valid transaction date.';
+  if (!FINANCE_ENTRY_TYPES.includes(entry.entryType)) return 'Choose a valid transaction type.';
+  if (!Number.isFinite(Number(entry.amount)) || Number(entry.amount) <= 0) return 'Amount must be greater than zero.';
+  if (!String(entry.category || '').trim()) return 'Category is required.';
+  if (!String(entry.remarks || '').trim()) return 'Remarks are required.';
+  if (!['Cash', 'Online', 'Other', 'Unknown'].includes(entry.channel)) return 'Choose a valid payment mode.';
+  if (['MISC_COLLECTION', 'BOOKS_COLLECTION', 'SCHOOL_EXPENSE', 'REFUND'].includes(entry.entryType) && !String(entry.paidTo || '').trim()) return 'Paid to / received from is required.';
+  const investorEntry = ['INVESTOR_CONTRIBUTION', 'INVESTOR_EXPENSE', 'SCHOOL_HANDOVER', 'INVESTOR_TRANSFER'].includes(entry.entryType);
+  if (investorEntry && !INVESTORS.includes(entry.investor as GayatriInvestor)) return 'Choose a valid investor.';
+  if (entry.entryType === 'INVESTOR_TRANSFER') {
+    if (!INVESTORS.includes(entry.transferTo as GayatriInvestor)) return 'Choose a transfer recipient.';
+    if (entry.investor === entry.transferTo) return 'Choose two different investors for a transfer.';
+    if (!INVESTORS.includes(entry.holder as GayatriInvestor)) return 'Choose who currently holds the transferred money.';
+  }
+  if (entry.entryType === 'INVESTOR_EXPENSE' && !INVESTORS.includes(entry.holder as GayatriInvestor)) return 'Choose who paid this expense.';
+  return null;
+}
+
+const active = (entry: GayatriFinanceEntry) => !entry.isCancelled;
+const amountOf = (entry: GayatriFinanceEntry) => Math.max(0, Number(entry.amount) || 0);
+const isCash = (mode: string) => mode.toLowerCase() === 'cash';
+const isOnline = (mode: string) => ['online', 'upi', 'bank transfer', 'bank'].includes(mode.toLowerCase());
+
+function allocateInvestorTargets(total: number): Record<GayatriInvestor, number> {
+  const jagadish = Math.round(total * INVESTOR_SHARES.Jagadish);
+  const rajesh = Math.floor(total * INVESTOR_SHARES.Rajesh);
+  return { Jagadish: jagadish, Rajesh: rajesh, Jaipal: total - jagadish - rajesh };
+}
+
+export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemaining = 6): GayatriFinanceSummary {
+  const feeOpening = data.studentOpening;
+  const activeRows = feeOpening.filter((row) => row.isActive);
+  const cancelledRows = feeOpening.filter((row) => !row.isActive);
+  const openingCommitted = activeRows.reduce((sum, row) => sum + (Number(row.committedFees) || 0), 0);
+  const openingFeesPaid = feeOpening.reduce((sum, row) => sum + (Number(row.totalPaid) || 0), 0);
+  const cancelledCollections = cancelledRows.reduce((sum, row) => sum + (Number(row.totalPaid) || 0), 0);
+  const openingActiveCollected = openingFeesPaid - cancelledCollections;
+
+  const liveFeeTransactions = data.feeTransactions.filter((row) => !row.isCancelled && String(row.date || '').slice(0, 10) > data.openingAsOf);
+  const liveFees = liveFeeTransactions.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const feeCollected = openingFeesPaid + liveFees;
+  const activeFeesCollected = openingActiveCollected + liveFees;
+  const activeFeesPending = openingCommitted - activeFeesCollected;
+
+  const entries = data.entries.filter(active);
+  const historicBooksCash = data.booksCollections.reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
+  const historicBooksOnline = data.booksCollections.reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
+  const booksCash = historicBooksCash + entries.filter((entry) => entry.entryType === 'BOOKS_COLLECTION' && entry.channel === 'Cash').reduce((sum, entry) => sum + amountOf(entry), 0);
+  const booksOnline = historicBooksOnline + entries.filter((entry) => entry.entryType === 'BOOKS_COLLECTION' && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+  const booksAndDress = booksCash + booksOnline;
+  const liveCashFees = liveFeeTransactions.reduce((sum, row) => {
+    const cashAmount = Number(row.cashAmount) || 0;
+    const onlineAmount = Number(row.onlineAmount) || 0;
+    const hasSplit = cashAmount > 0 || onlineAmount > 0;
+    return sum + (hasSplit ? cashAmount : isCash(row.paymentMode) ? Number(row.amount) || 0 : 0);
+  }, 0);
+  const liveOnlineFees = liveFeeTransactions.reduce((sum, row) => {
+    const cashAmount = Number(row.cashAmount) || 0;
+    const onlineAmount = Number(row.onlineAmount) || 0;
+    const hasSplit = cashAmount > 0 || onlineAmount > 0;
+    return sum + (hasSplit ? onlineAmount : isOnline(row.paymentMode) ? Number(row.amount) || 0 : 0);
+  }, 0);
+  const openingCashFees = feeOpening.reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
+  const openingOnlineFees = feeOpening.reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
+
+  const sumType = (type: GayatriFinanceEntry['entryType'], channel?: string) => entries
+    .filter((entry) => entry.entryType === type && (!channel || entry.channel === channel))
+    .reduce((sum, entry) => sum + amountOf(entry), 0);
+  const miscCash = entries.filter((entry) => entry.entryType === 'MISC_COLLECTION' && entry.channel === 'Cash').reduce((sum, entry) => sum + amountOf(entry), 0);
+  const miscOnline = entries.filter((entry) => entry.entryType === 'MISC_COLLECTION' && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+  const miscellaneousCollections = sumType('MISC_COLLECTION');
+  const cashExpenses = sumType('SCHOOL_EXPENSE', 'Cash') + sumType('REFUND', 'Cash');
+  const onlineExpenses = entries.filter((entry) => ['SCHOOL_EXPENSE', 'REFUND'].includes(entry.entryType) && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+  const cashHandovers = sumType('SCHOOL_HANDOVER', 'Cash');
+  const onlineHandovers = entries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER' && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
+
+  const cashCollected = openingCashFees + booksCash + liveCashFees + miscCash;
+  const onlineCollected = openingOnlineFees + booksOnline + liveOnlineFees + miscOnline;
+  const cashInSchool = cashCollected - cashExpenses - cashHandovers;
+  const onlineInSchool = onlineCollected - onlineExpenses - onlineHandovers;
+
+  const investorExpenses = entries.filter((entry) => entry.entryType === 'INVESTOR_EXPENSE');
+  const investorContributions = entries.filter((entry) => entry.entryType === 'INVESTOR_CONTRIBUTION');
+  const investorFundedExpenses = investorExpenses.reduce((sum, entry) => sum + amountOf(entry), 0);
+  const totalInvestorContributions = investorContributions.reduce((sum, entry) => sum + amountOf(entry), 0);
+  const notPreviouslyContributedExpenses = investorExpenses.filter((entry) => !entry.contributionAlreadyRecorded).reduce((sum, entry) => sum + amountOf(entry), 0);
+  const grossInvestorInvestment = totalInvestorContributions + notPreviouslyContributedExpenses;
+  const schoolCollectionsTaken = sumType('SCHOOL_HANDOVER');
+  const netInvestmentMade = grossInvestorInvestment - schoolCollectionsTaken;
+  const totalSchoolExpenses = cashExpenses + onlineExpenses + entries
+    .filter((entry) => ['SCHOOL_EXPENSE', 'REFUND'].includes(entry.entryType) && !['Cash', 'Online'].includes(entry.channel))
+    .reduce((sum, entry) => sum + amountOf(entry), 0);
+  const totalActualExpenses = totalSchoolExpenses + investorFundedExpenses;
+  const pendingForecasts = data.forecasts.filter((row) => row.status === 'PENDING').reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const projectedProjectExpenditure = totalActualExpenses + pendingForecasts;
+
+  const totalCollectionsReceived = feeCollected + booksAndDress + miscellaneousCollections;
+  const expectedGrossCollections = openingCommitted + cancelledCollections + booksAndDress + miscellaneousCollections;
+  const netInvestmentRequired = projectedProjectExpenditure - expectedGrossCollections;
+  const remainingInvestment = netInvestmentRequired - netInvestmentMade;
+  const targets = allocateInvestorTargets(netInvestmentRequired);
+
+  // Contributions and direct investor expenses are attributed to the original funder.
+  // Transfers only move custody; they never add to investment or expenditure.
+  const investorRows = INVESTORS.map((name) => {
+    const fundedExpense = investorExpenses.filter((entry) => entry.investor === name && !entry.contributionAlreadyRecorded).reduce((sum, entry) => sum + amountOf(entry), 0);
+    const contributionEntries = investorContributions.filter((entry) => entry.investor === name);
+    const contribution = contributionEntries.reduce((sum, entry) => sum + amountOf(entry), 0);
+    const collectionsTaken = entries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER' && entry.investor === name).reduce((sum, entry) => sum + amountOf(entry), 0);
+    const transfersIn = entries.filter((entry) => entry.entryType === 'INVESTOR_TRANSFER' && entry.transferTo === name && !entry.historicalSettled).reduce((sum, entry) => sum + amountOf(entry), 0);
+    const transfersOut = entries.filter((entry) => entry.entryType === 'INVESTOR_TRANSFER' && entry.holder === name && !entry.historicalSettled).reduce((sum, entry) => sum + amountOf(entry), 0);
+    const paidByHolder = investorExpenses.filter((entry) => entry.holder === name && entry.contributionAlreadyRecorded && !entry.historicalSettled).reduce((sum, entry) => sum + amountOf(entry), 0);
+    const availableContributions = contributionEntries.filter((entry) => !entry.historicalSettled && !!entry.holder).reduce((sum, entry) => sum + amountOf(entry), 0);
+    const unspentFunds = availableContributions + transfersIn - transfersOut - paidByHolder;
+    const grossInvested = fundedExpense + contribution;
+    const netInvested = grossInvested - collectionsTaken;
+    return {
+      name,
+      share: INVESTOR_SHARES[name],
+      grossInvested,
+      collectionsTaken,
+      netInvested,
+      requiredInvestment: targets[name],
+      remainingInvestment: targets[name] - netInvested,
+      monthlyAverage: monthsRemaining > 0 ? Math.round((targets[name] - netInvested) / monthsRemaining) : 0,
+      unspentFunds,
+    };
+  });
+
+  const independentlyCalculatedRemaining = pendingForecasts - activeFeesPending - cashInSchool - onlineInSchool - investorRows.reduce((sum, row) => sum + row.unspentFunds, 0);
+  const checks = [
+    { label: 'Fee cash/online split', expected: feeCollected, actual: openingCashFees + openingOnlineFees + liveCashFees + liveOnlineFees },
+    { label: 'Cash account', expected: cashCollected - cashExpenses - cashHandovers, actual: cashInSchool },
+    { label: 'Online account', expected: onlineCollected - onlineExpenses - onlineHandovers, actual: onlineInSchool },
+    { label: 'Investor account total', expected: grossInvestorInvestment - schoolCollectionsTaken, actual: investorRows.reduce((sum, row) => sum + row.netInvested, 0) },
+    { label: 'Investor funding shares', expected: netInvestmentRequired, actual: investorRows.reduce((sum, row) => sum + row.requiredInvestment, 0) },
+    { label: 'Project cost', expected: totalActualExpenses + pendingForecasts, actual: projectedProjectExpenditure },
+    { label: 'Independent remaining-funding check', expected: remainingInvestment, actual: independentlyCalculatedRemaining },
+  ].map((check) => ({ ...check, difference: check.actual - check.expected, status: Math.abs(check.actual - check.expected) < 0.5 ? 'OK' as const : 'REVIEW' as const }));
+
+  return {
+    activeCommittedFees: openingCommitted,
+    feesCollected: feeCollected,
+    cancelledStudentCollections: cancelledCollections,
+    activeFeesCollected,
+    activeFeesPending,
+    booksAndDress,
+    miscellaneousCollections,
+    totalCollectionsReceived,
+    expectedGrossCollections,
+    cashCollected,
+    onlineCollected,
+    cashExpenses,
+    onlineExpenses,
+    cashHandovers,
+    onlineHandovers,
+    cashInSchool,
+    onlineInSchool,
+    investorFundedExpenses,
+    totalActualExpenses,
+    pendingForecasts,
+    projectedProjectExpenditure,
+    netInvestmentRequired,
+    grossInvestorInvestment,
+    schoolCollectionsTaken,
+    netInvestmentMade,
+    remainingInvestment,
+    unspentInvestorFunds: investorRows.reduce((sum, row) => sum + row.unspentFunds, 0),
+    reconciliationChecks: checks,
+    investors: investorRows,
+  };
+}

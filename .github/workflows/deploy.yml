@@ -34,7 +34,7 @@ jobs:
         run: npm ci
 
       - name: Type-check and core verification
-        run: npm run lint && npm run test:core
+        run: npm run lint && npm run test:core && npm run test:finance && npm run test:finance:backend
 
       - name: Build project
         run: npm run build
