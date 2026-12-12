@@ -76,6 +76,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
   onNavigateToLedger,
 }) => {
   const currencySymbol = schoolProfile?.currencySymbol || '₹';
+  const hasStandardFeeBaseline = !String(schoolProfile?.schoolName || '').toLowerCase().includes('sri gayatri');
   const [selectedMetricKey, setSelectedMetricKey] = useState<string | null>(null);
   const [expandedMonthTier, setExpandedMonthTier] = useState<{ monthKey: string; tier: ActionTier | 'ALL' } | null>(null);
 
@@ -248,19 +249,23 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
     },
     {
       key: 'actual_school_fees',
-      title: 'Actual School Fees',
-      value: actualStandardFeeSum,
-      note: 'Standard class fee total',
+      title: hasStandardFeeBaseline ? 'Actual School Fees' : 'Standard Fee Baseline',
+      value: hasStandardFeeBaseline ? actualStandardFeeSum : 'Not supplied',
+      note: hasStandardFeeBaseline ? 'Standard class fee total' : 'Workbook only lists committed fees',
       icon: GraduationCap,
       tone: 'slate',
+      valueType: hasStandardFeeBaseline ? undefined : 'count',
+      disabled: !hasStandardFeeBaseline,
     },
     {
       key: 'concession',
       title: 'Concession',
-      value: totalConcessionGiven,
-      note: `${concessionStudentsCount} students`,
+      value: hasStandardFeeBaseline ? totalConcessionGiven : 'Not supplied',
+      note: hasStandardFeeBaseline ? `${concessionStudentsCount} students` : 'Standard fee rates were not in the workbook',
       icon: Percent,
       tone: 'purple',
+      valueType: hasStandardFeeBaseline ? undefined : 'count',
+      disabled: !hasStandardFeeBaseline,
     },
     {
       key: 'committed_school_fees',
@@ -475,8 +480,9 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
             <button
               key={card.key}
               type="button"
-              onClick={() => setSelectedMetricKey(card.key)}
-              className={`text-left rounded-2xl border p-4 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer ${metricToneClasses[card.tone] || metricToneClasses.slate}`}
+              onClick={() => { if (!card.disabled) setSelectedMetricKey(card.key); }}
+              disabled={card.disabled}
+              className={`text-left rounded-2xl border p-4 shadow-xs transition-all ${card.disabled ? 'cursor-default' : 'hover:shadow-md hover:-translate-y-0.5 cursor-pointer'} ${metricToneClasses[card.tone] || metricToneClasses.slate}`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">

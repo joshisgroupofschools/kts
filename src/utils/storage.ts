@@ -17,8 +17,13 @@ import { DEFAULT_SCRIPT_WEBAPP_URL } from './googleSheetsScript';
 import { getKolkataToday } from './dateUtils';
 
 const CURRENT_DATA_VERSION = 'v2_kakatiya_actual_sept_2026';
-const DATA_VERSION_KEY = 'sfc_app_data_version';
-const BACKEND_MODE_KEY = 'sfc_backend_mode_v3';
+export const getActiveSchoolId = (): 'KAKATIYA' | 'SRI_GAYATRI' => {
+  try { return localStorage.getItem('sfc_active_school') === 'SRI_GAYATRI' ? 'SRI_GAYATRI' : 'KAKATIYA'; }
+  catch { return 'KAKATIYA'; }
+};
+const CACHE_PREFIX = getActiveSchoolId() === 'SRI_GAYATRI' ? 'sfc_sg_' : '';
+const DATA_VERSION_KEY = `${CACHE_PREFIX}sfc_app_data_version`;
+const BACKEND_MODE_KEY = `${CACHE_PREFIX}sfc_backend_mode_v3`;
 
 export function getBackendMode(): BackendMode {
   const stored = localStorage.getItem(BACKEND_MODE_KEY);
@@ -33,22 +38,22 @@ export function saveBackendMode(mode: BackendMode) {
 }
 
 const STORAGE_KEYS = {
-  STUDENTS: 'sfc_students_v2',
-  FEE_STRUCTURES: 'sfc_fee_structures_v2',
-  INSTALLMENTS: 'sfc_installments_v2',
-  PAYMENTS: 'sfc_payments_v2',
-  CLASS_CONFIGS: 'sfc_class_configs_v2',
-  FEE_HEADS: 'sfc_fee_heads_v2',
-  SCHOOL_PROFILE: 'sfc_school_profile_v2',
-  TOLERANCE: 'sfc_tolerance_v2',
-  SHEETS_SCRIPT_URL: 'sfc_sheets_script_url_v2',
-  SPREADSHEET_URL: 'sfc_spreadsheet_url_v2',
-  SIMULATED_DATE: 'sfc_simulated_date_v2',
-  DAY_CLOSE_RECORDS: 'sfc_day_close_records_v2',
-  DAILY_TARGET: 'sfc_daily_collection_target_v2',
-  CASH_EXPENSES: 'sfc_cash_expenses_v1',
-  CASH_EXPENSE_HEADS: 'sfc_cash_expense_heads_v1',
-  CASH_HANDOVERS: 'sfc_cash_handovers_v1',
+  STUDENTS: `${CACHE_PREFIX}sfc_students_v2`,
+  FEE_STRUCTURES: `${CACHE_PREFIX}sfc_fee_structures_v2`,
+  INSTALLMENTS: `${CACHE_PREFIX}sfc_installments_v2`,
+  PAYMENTS: `${CACHE_PREFIX}sfc_payments_v2`,
+  CLASS_CONFIGS: `${CACHE_PREFIX}sfc_class_configs_v2`,
+  FEE_HEADS: `${CACHE_PREFIX}sfc_fee_heads_v2`,
+  SCHOOL_PROFILE: `${CACHE_PREFIX}sfc_school_profile_v2`,
+  TOLERANCE: `${CACHE_PREFIX}sfc_tolerance_v2`,
+  SHEETS_SCRIPT_URL: `${CACHE_PREFIX}sfc_sheets_script_url_v2`,
+  SPREADSHEET_URL: `${CACHE_PREFIX}sfc_spreadsheet_url_v2`,
+  SIMULATED_DATE: `${CACHE_PREFIX}sfc_simulated_date_v2`,
+  DAY_CLOSE_RECORDS: `${CACHE_PREFIX}sfc_day_close_records_v2`,
+  DAILY_TARGET: `${CACHE_PREFIX}sfc_daily_collection_target_v2`,
+  CASH_EXPENSES: `${CACHE_PREFIX}sfc_cash_expenses_v1`,
+  CASH_EXPENSE_HEADS: `${CACHE_PREFIX}sfc_cash_expense_heads_v1`,
+  CASH_HANDOVERS: `${CACHE_PREFIX}sfc_cash_handovers_v1`,
 };
 
 export const DEFAULT_SPREADSHEET_URL = 'https://docs.google.com/spreadsheets/d/1mdQ2KDmMlfKs1vnYeiG0R0ZmPNrnPJF4w3qaUetXyQQ/edit?gid=0#gid=0';
@@ -82,6 +87,10 @@ export const DEFAULT_SCHOOL_PROFILE: SchoolProfile = {
     section: true,
   },
 };
+
+export const getDefaultSchoolProfile = (): SchoolProfile => getActiveSchoolId() === 'SRI_GAYATRI'
+  ? { ...DEFAULT_SCHOOL_PROFILE, schoolName: 'Sri Gayatri School', address: '', phone: '', email: '', receiptPrefix: 'SGS', nextReceiptSequence: 1, mandatoryStudentFields: { rollNo: false, parentName: false, phone: false, address: false, section: false } }
+  : DEFAULT_SCHOOL_PROFILE;
 
 export const DEFAULT_TOLERANCE: ToleranceConfig = {
   mode: 'fixed_amount',
@@ -123,7 +132,7 @@ export function getInitialSeedData() {
     transactions: [],
     classConfigs: DEFAULT_CLASS_CONFIGS,
     feeHeads: DEFAULT_FEE_HEADS,
-    schoolProfile: DEFAULT_SCHOOL_PROFILE,
+    schoolProfile: getDefaultSchoolProfile(),
     tolerance: DEFAULT_TOLERANCE,
   };
 }
@@ -268,34 +277,26 @@ export function saveFeeHeads(feeHeads: FeeHeadDefinition[]) {
 
 export function getStoredSchoolProfile(): SchoolProfile {
   const raw = localStorage.getItem(STORAGE_KEYS.SCHOOL_PROFILE);
-  if (!raw) return DEFAULT_SCHOOL_PROFILE;
+  const defaults = getDefaultSchoolProfile();
+  if (!raw) return defaults;
   try {
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return DEFAULT_SCHOOL_PROFILE;
+    if (!parsed || typeof parsed !== 'object') return defaults;
     return {
-      ...DEFAULT_SCHOOL_PROFILE,
+      ...defaults,
       ...parsed,
-      currencySymbol: parsed.currencySymbol || DEFAULT_SCHOOL_PROFILE.currencySymbol || '₹',
-      enabledReceiptFields: {
-        ...DEFAULT_SCHOOL_PROFILE.enabledReceiptFields,
-        ...(parsed.enabledReceiptFields || {}),
-      },
-      mandatoryStudentFields: {
-        ...DEFAULT_SCHOOL_PROFILE.mandatoryStudentFields,
-        ...(parsed.mandatoryStudentFields || {}),
-      },
+      currencySymbol: parsed.currencySymbol || defaults.currencySymbol,
+      enabledReceiptFields: { ...defaults.enabledReceiptFields, ...(parsed.enabledReceiptFields || {}) },
+      mandatoryStudentFields: { ...defaults.mandatoryStudentFields, ...(parsed.mandatoryStudentFields || {}) },
     };
   } catch {
-    return DEFAULT_SCHOOL_PROFILE;
+    return defaults;
   }
 }
 
 export function saveSchoolProfile(profile: SchoolProfile) {
-  const safeProfile = {
-    ...DEFAULT_SCHOOL_PROFILE,
-    ...profile,
-    currencySymbol: profile?.currencySymbol || DEFAULT_SCHOOL_PROFILE.currencySymbol || '₹',
-  };
+  const defaults = getDefaultSchoolProfile();
+  const safeProfile = { ...defaults, ...profile, currencySymbol: profile?.currencySymbol || defaults.currencySymbol };
   localStorage.setItem(STORAGE_KEYS.SCHOOL_PROFILE, JSON.stringify(safeProfile));
 }
 

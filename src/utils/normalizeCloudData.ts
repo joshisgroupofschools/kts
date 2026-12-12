@@ -90,6 +90,7 @@ export const normalizeTransactions = (rows: any[], installments: Installment[] =
   id: asString(row.id), receiptNo: asString(row.receiptNo), studentId: asString(row.studentId),
   studentName: asString(row.studentName), studentRollNo: asString(row.studentRollNo), studentClass: asString(row.studentClass),
   date: normalizeDateTimeValue(row.date), amount: asNumber(row.amount), paymentMode: asString(row.paymentMode) as PaymentTransaction['paymentMode'],
+  cashAmount: asNumber(row.cashAmount), onlineAmount: asNumber(row.onlineAmount),
   referenceNo: asString(row.referenceNo), remarks: asString(row.remarks),
   allocations: (Array.isArray(row.allocations) ? row.allocations : []).map((allocation: any) => {
     const inst = byId.get(asString(allocation.installmentId));

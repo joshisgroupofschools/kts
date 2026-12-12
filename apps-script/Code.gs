@@ -30,15 +30,38 @@ var TAB_NAMES = {
   MIGRATION_REPORT: 'MigrationReport',
   CASH_EXPENSES: 'CashExpenses',
   CASH_EXPENSE_HEADS: 'CashExpenseHeads',
-  CASH_HANDOVERS: 'CashHandovers'
+  CASH_HANDOVERS: 'CashHandovers',
+  LEGACY_PAYMENT_HISTORY: 'LegacyPaymentHistory',
+  BOOKS_DRESS_HISTORY: 'BooksDressHistory'
 };
+
+var BASE_TAB_NAMES = JSON.parse(JSON.stringify(TAB_NAMES));
+var ACTIVE_SCHOOL_ID = 'KAKATIYA';
+var REVISION_PROPERTY_KEY = 'DATA_REVISION';
+
+function configureSchool(payload) {
+  var schoolId = payload && payload.schoolId ? String(payload.schoolId) : 'KAKATIYA';
+  if (schoolId !== 'KAKATIYA' && schoolId !== 'SRI_GAYATRI') {
+    throw new Error('Unknown school workspace.');
+  }
+  ACTIVE_SCHOOL_ID = schoolId;
+  REVISION_PROPERTY_KEY = schoolId === 'KAKATIYA' ? 'DATA_REVISION' : 'DATA_REVISION_SRI_GAYATRI';
+  TAB_NAMES = JSON.parse(JSON.stringify(BASE_TAB_NAMES));
+  if (schoolId === 'SRI_GAYATRI') {
+    Object.keys(TAB_NAMES).forEach(function(key) {
+      TAB_NAMES[key] = 'SG_' + TAB_NAMES[key];
+    });
+  }
+  return schoolId;
+}
 
 var TARGET_SPREADSHEET_ID = '1mdQ2KDmMlfKs1vnYeiG0R0ZmPNrnPJF4w3qaUetXyQQ';
 
 function doGet(e) {
   var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : 'getBootstrapData';
+  var schoolId = configureSchool(e ? e.parameter : {});
   if (action === 'healthCheck') {
-    return createJsonResponse({ success: true, message: 'Google Sheets Apps Script API is operational.', spreadsheetId: TARGET_SPREADSHEET_ID, revision: getRevision(), serverTime: new Date().toISOString() });
+    return createJsonResponse({ success: true, message: 'Google Sheets Apps Script API is operational.', spreadsheetId: TARGET_SPREADSHEET_ID, schoolId: schoolId, revision: getRevision(), serverTime: new Date().toISOString() });
   }
   var lock = LockService.getScriptLock();
   try {
@@ -70,6 +93,7 @@ function doPost(e) {
     }
 
     var action = payload.action || 'getBootstrapData';
+    configureSchool(payload);
     var response = handleAction(action, payload);
     if (action !== 'getBootstrapData' && action !== 'getChanges' && action !== 'healthCheck' && action !== 'verifyMigration') {
       bumpRevision();
@@ -83,6 +107,7 @@ function doPost(e) {
 }
 
 function handleAction(action, payload) {
+  configureSchool(payload);
   var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
   ensureTabsExist(ss);
 
@@ -189,7 +214,9 @@ function ensureTabsExist(ss) {
   schema[TAB_NAMES.STUDENTS] = ['id', 'rollNo', 'name', 'classId', 'className', 'section', 'parentName', 'phone', 'altPhone', 'address', 'admissionDate', 'isActive', 'notes', 'permissionExpiresAt', 'permissionReason', 'manualCategoryOverride', 'createdAt', 'updatedAt'];
   schema[TAB_NAMES.FEE_STRUCTURES] = ['id', 'studentId', 'headName', 'actualFee', 'committedFee', 'concession', 'concessionReason', 'commitmentReceiptNo', 'commitmentDate', 'installmentsCount', 'isSpotFee', 'remarks'];
   schema[TAB_NAMES.INSTALLMENTS] = ['id', 'feeStructureId', 'studentId', 'headName', 'installmentName', 'installmentNumber', 'totalInstallments', 'amount', 'dueDate', 'paidAmount', 'balanceAmount', 'status'];
-  schema[TAB_NAMES.TRANSACTIONS] = ['id', 'receiptNo', 'studentId', 'studentName', 'studentRollNo', 'studentClass', 'date', 'amount', 'paymentMode', 'referenceNo', 'remarks', 'isCancelled', 'cancellationReason', 'cancelledAt', 'collectedBy', 'permissionDate', 'slipGiven', 'permissionUpdated', 'status', 'idempotencyKey'];
+  var transactionHeaders = ['id', 'receiptNo', 'studentId', 'studentName', 'studentRollNo', 'studentClass', 'date', 'amount', 'paymentMode', 'referenceNo', 'remarks', 'isCancelled', 'cancellationReason', 'cancelledAt', 'collectedBy', 'permissionDate', 'slipGiven', 'permissionUpdated', 'status', 'idempotencyKey'];
+  if (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI') transactionHeaders.push('cashAmount', 'onlineAmount');
+  schema[TAB_NAMES.TRANSACTIONS] = transactionHeaders;
   schema[TAB_NAMES.PAYMENT_ALLOCATIONS] = ['id', 'transactionId', 'installmentId', 'studentId', 'headName', 'allocatedAmount', 'createdAt'];
   schema[TAB_NAMES.CLASS_CONFIGS] = ['id', 'className', 'actualFee', 'defaultInstallments', 'defaultDueDayOfMonth', 'startMonth'];
   schema[TAB_NAMES.FEE_HEADS] = ['id', 'headName', 'isMandatory', 'isSpotFee', 'description'];
@@ -198,6 +225,10 @@ function ensureTabsExist(ss) {
   schema[TAB_NAMES.RECEIPT_COUNTER] = ['id', 'nextReceiptSequence', 'lastReceiptNo', 'updatedAt'];
   schema[TAB_NAMES.AUDIT_LOG] = ['eventId', 'timestamp', 'action', 'entityType', 'entityId', 'studentId', 'receiptNo', 'operator', 'deviceId', 'beforeSummary', 'afterSummary', 'success', 'errorMessage'];
   schema[TAB_NAMES.MIGRATION_REPORT] = ['id', 'timestamp', 'chunkIndex', 'recordsProcessed', 'summaryJson', 'verified'];
+  if (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI') {
+    schema[TAB_NAMES.LEGACY_PAYMENT_HISTORY] = ['id', 'studentId', 'studentName', 'className', 'committedFees', 'cashPaid', 'onlinePaid', 'totalPaid', 'balance', 'receiptNumbers', 'receiptDates', 'sourceRemarks', 'importedAt'];
+    schema[TAB_NAMES.BOOKS_DRESS_HISTORY] = ['id', 'receiptReference', 'cashPaid', 'onlinePaid', 'totalPaid', 'remarks'];
+  }
 
   for (var tabName in schema) {
     var sheet = ss.getSheetByName(tabName);
@@ -230,12 +261,12 @@ function escapeFormula(val) {
 }
 
 function getRevision() {
-  return Number(PropertiesService.getScriptProperties().getProperty('DATA_REVISION') || 1);
+  return Number(PropertiesService.getScriptProperties().getProperty(REVISION_PROPERTY_KEY) || 1);
 }
 
 function bumpRevision() {
   var next = getRevision() + 1;
-  PropertiesService.getScriptProperties().setProperty('DATA_REVISION', String(next));
+  PropertiesService.getScriptProperties().setProperty(REVISION_PROPERTY_KEY, String(next));
   return next;
 }
 
@@ -538,7 +569,7 @@ function getBootstrapData(ss) {
     if (cfg.dailyTarget) dailyTarget = Number(cfg.dailyTarget);
   }
 
-  var nextReceiptSequence = 1029;
+  var nextReceiptSequence = ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 1 : 1029;
   if (counterList.length > 0 && counterList[0].nextReceiptSequence) {
     nextReceiptSequence = Number(counterList[0].nextReceiptSequence);
   }
@@ -726,7 +757,7 @@ function recordPaymentHandler(ss, payload) {
   // 3. Increment Receipt Counter
   var counterSheet = ss.getSheetByName(TAB_NAMES.RECEIPT_COUNTER);
   var counterRows = getSheetDataAsJson(counterSheet);
-  var nextSeq = 1029;
+  var nextSeq = ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 1 : 1029;
   if (counterRows.length > 0 && counterRows[0].nextReceiptSequence) {
     nextSeq = Number(counterRows[0].nextReceiptSequence);
   }
@@ -740,7 +771,7 @@ function recordPaymentHandler(ss, payload) {
   var paymentDateText = String(txn.date || '');
   var paymentYearMatch = paymentDateText.match(/^(\d{4})-/);
   var receiptYear = paymentYearMatch ? paymentYearMatch[1] : Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy');
-  var prefix = 'KSB-' + receiptYear + '-';
+  var prefix = (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 'SGS-' : 'KSB-') + receiptYear + '-';
   var receiptNo = prefix + String(nextSeq).padStart(5, '0');
 
   txn.receiptNo = receiptNo;
@@ -1616,7 +1647,7 @@ function importChunkHandler(ss, payload) {
       return createJsonResponse({ success: false, error: 'Backup is missing the ' + requiredArrays[requiredIndex] + ' list. No data was imported.', serverTime: new Date().toISOString() });
     }
   }
-  var optionalArrays = ['classConfigs', 'feeHeads', 'cashExpenses', 'cashExpenseHeads', 'cashHandovers'];
+  var optionalArrays = ['classConfigs', 'feeHeads', 'cashExpenses', 'cashExpenseHeads', 'cashHandovers', 'legacyPaymentHistory', 'booksDressHistory'];
   for (var optionalIndex = 0; optionalIndex < optionalArrays.length; optionalIndex++) {
     if (data[optionalArrays[optionalIndex]] !== undefined && !Array.isArray(data[optionalArrays[optionalIndex]])) {
       return createJsonResponse({ success: false, error: 'Backup has an invalid ' + optionalArrays[optionalIndex] + ' list. No data was imported.', serverTime: new Date().toISOString() });
@@ -1644,7 +1675,7 @@ function importChunkHandler(ss, payload) {
   var requiredIdKeys = {
     students: ['id'], structures: ['id', 'studentId'], installments: ['id', 'studentId'],
     transactions: ['id', 'studentId'], classConfigs: ['id'], feeHeads: ['id'],
-    cashExpenses: ['id'], cashHandovers: ['id']
+    cashExpenses: ['id'], cashHandovers: ['id'], legacyPaymentHistory: ['id', 'studentId'], booksDressHistory: ['id']
   };
   for (var tableKey in requiredIdKeys) {
     var rows = data[tableKey] || [];
@@ -1706,6 +1737,14 @@ function importChunkHandler(ss, payload) {
     if (flatAllocations.length > 0) {
       upsertRows(ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS), 1, flatAllocations);
     }
+  }
+  if (data.legacyPaymentHistory && data.legacyPaymentHistory.length > 0) {
+    upsertRows(ss.getSheetByName(TAB_NAMES.LEGACY_PAYMENT_HISTORY), 1, data.legacyPaymentHistory);
+    recordsProcessed += data.legacyPaymentHistory.length;
+  }
+  if (data.booksDressHistory && data.booksDressHistory.length > 0) {
+    upsertRows(ss.getSheetByName(TAB_NAMES.BOOKS_DRESS_HISTORY), 1, data.booksDressHistory);
+    recordsProcessed += data.booksDressHistory.length;
   }
   if (data.classConfigs && data.classConfigs.length > 0) {
     upsertRows(ss.getSheetByName(TAB_NAMES.CLASS_CONFIGS), 1, data.classConfigs);
@@ -1847,15 +1886,18 @@ function verifyMigrationHandler(ss) {
     }
   }
 
-  var nextReceiptSeq = 1029;
+  var nextReceiptSeq = ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 1 : 1029;
   if (counters.length > 0 && counters[0].nextReceiptSequence) {
     nextReceiptSeq = Number(counters[0].nextReceiptSequence);
   }
 
   var errors = [];
-  if (students.length < 230) errors.push('Student count (' + students.length + ') is below minimum required 230.');
-  if (installments.length < 2352) errors.push('Installment count (' + installments.length + ') is below minimum required 2352.');
-  if (transactions.length < 415) errors.push('Transaction count (' + transactions.length + ') is below minimum required 415.');
+  var minStudents = ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 58 : 230;
+  var minInstallments = ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 385 : 2352;
+  var minTransactions = ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 1 : 415;
+  if (students.length < minStudents) errors.push('Student count (' + students.length + ') is below minimum required ' + minStudents + '.');
+  if (installments.length < minInstallments) errors.push('Installment count (' + installments.length + ') is below minimum required ' + minInstallments + '.');
+  if (transactions.length < minTransactions) errors.push('Transaction count (' + transactions.length + ') is below minimum required ' + minTransactions + '.');
   if (duplicateIds.length > 0) errors.push('Found ' + duplicateIds.length + ' duplicate student IDs.');
   if (duplicateReceiptNumbers.length > 0) errors.push('Found ' + duplicateReceiptNumbers.length + ' duplicate receipt numbers.');
 
@@ -1870,7 +1912,7 @@ function verifyMigrationHandler(ss) {
     orphanInstallments: orphanInstallments,
     orphanTransactions: orphanTransactions,
     missingAllocationInstallmentIds: missingAllocationInstIds,
-    highestReceiptNumber: 'KSB-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy') + '-' + String(highestSeq).padStart(5, '0'),
+    highestReceiptNumber: (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 'SGS-' : 'KSB-') + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy') + '-' + String(highestSeq).padStart(5, '0'),
     nextReceiptSequence: Math.max(nextReceiptSeq, highestSeq + 1),
     isValid: errors.length === 0,
     errors: errors

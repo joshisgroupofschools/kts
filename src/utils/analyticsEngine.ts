@@ -126,12 +126,12 @@ export function computeSystemAnalytics(
   // Calculate All-Time Valid Collections Breakdown (Cash vs UPI) & Grand Total
   const allValidTransactions = payments.filter((p) => !p.isCancelled);
   const totalCollectedTillDate = allValidTransactions.reduce((sum, p) => sum + p.amount, 0);
-  const totalCashCollected = allValidTransactions
-    .filter((p) => p.paymentMode === 'Cash')
-    .reduce((sum, p) => sum + p.amount, 0);
-  const totalUpiCollected = allValidTransactions
-    .filter((p) => p.paymentMode === 'UPI')
-    .reduce((sum, p) => sum + p.amount, 0);
+  const cashPart = (p: PaymentTransaction) => (Number(p.cashAmount || 0) + Number(p.onlineAmount || 0)) > 0
+    ? Number(p.cashAmount || 0) : p.paymentMode === 'Cash' ? p.amount : 0;
+  const upiPart = (p: PaymentTransaction) => (Number(p.cashAmount || 0) + Number(p.onlineAmount || 0)) > 0
+    ? Number(p.onlineAmount || 0) : p.paymentMode === 'UPI' ? p.amount : 0;
+  const totalCashCollected = allValidTransactions.reduce((sum, p) => sum + cashPart(p), 0);
+  const totalUpiCollected = allValidTransactions.reduce((sum, p) => sum + upiPart(p), 0);
 
   // Calculate Today's Collections
   const todayStart = currentDateString;
@@ -140,12 +140,8 @@ export function computeSystemAnalytics(
   );
 
   const todayCollection = todayTransactions.reduce((sum, p) => sum + p.amount, 0);
-  const todayCash = todayTransactions
-    .filter((p) => p.paymentMode === 'Cash')
-    .reduce((sum, p) => sum + p.amount, 0);
-  const todayUpi = todayTransactions
-    .filter((p) => p.paymentMode === 'UPI')
-    .reduce((sum, p) => sum + p.amount, 0);
+  const todayCash = todayTransactions.reduce((sum, p) => sum + cashPart(p), 0);
+  const todayUpi = todayTransactions.reduce((sum, p) => sum + upiPart(p), 0);
   const todayOther = todayCollection - (todayCash + todayUpi);
 
   // Collection Efficiency Index %

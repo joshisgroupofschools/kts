@@ -14,6 +14,14 @@ import {
   CashHandover,
 } from '../types';
 
+function getActiveSchoolId(): 'KAKATIYA' | 'SRI_GAYATRI' {
+  try {
+    return localStorage.getItem('sfc_active_school') === 'SRI_GAYATRI' ? 'SRI_GAYATRI' : 'KAKATIYA';
+  } catch {
+    return 'KAKATIYA';
+  }
+}
+
 const REQUEST_TIMEOUT_MS = 25000;
 
 async function fetchWithTimeout(
@@ -47,6 +55,7 @@ export async function callAppsScriptAction<T = any>(
 
   const fullPayload = {
     action,
+    schoolId: getActiveSchoolId(),
     ...payload,
     timestamp: new Date().toISOString()
   };
@@ -95,9 +104,8 @@ export async function callAppsScriptAction<T = any>(
 export async function getBootstrapDataRepo(scriptUrl: string): Promise<GoogleSheetsResponse> {
   // Use GET or POST with getBootstrapData
   try {
-    const fetchUrl = scriptUrl.includes('?')
-      ? `${scriptUrl}&action=getBootstrapData`
-      : `${scriptUrl}?action=getBootstrapData`;
+    const separator = scriptUrl.includes('?') ? '&' : '?';
+    const fetchUrl = `${scriptUrl}${separator}action=getBootstrapData&schoolId=${getActiveSchoolId()}`;
     const res = await fetchWithTimeout(fetchUrl, { method: 'GET', redirect: 'follow' });
     const text = await res.text();
     const json = JSON.parse(text);
@@ -116,7 +124,7 @@ export async function getBootstrapDataRepo(scriptUrl: string): Promise<GoogleShe
 export async function getChangesRepo(scriptUrl: string, revision?: number): Promise<GoogleSheetsResponse> {
   try {
     const separator = scriptUrl.includes('?') ? '&' : '?';
-    const res = await fetchWithTimeout(`${scriptUrl}${separator}action=getChanges&since=${revision ?? ''}`, { method: 'GET', redirect: 'follow' });
+    const res = await fetchWithTimeout(`${scriptUrl}${separator}action=getChanges&since=${revision ?? ''}&schoolId=${getActiveSchoolId()}`, { method: 'GET', redirect: 'follow' });
     const json = await res.json();
     if (typeof json.success !== 'boolean') return { success: false, error: 'The Apps Script endpoint uses an outdated response format.' };
     return json;

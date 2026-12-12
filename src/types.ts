@@ -91,6 +91,8 @@ export interface PaymentTransaction {
   date: string; // YYYY-MM-DD HH:mm
   amount: number;
   paymentMode: PaymentMode;
+  cashAmount?: number;
+  onlineAmount?: number;
   referenceNo?: string;
   remarks?: string;
   allocations: PaymentAllocation[];

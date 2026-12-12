@@ -51,8 +51,8 @@ export function generateInstallments(
     finalCount = 1;
     finalStartMonth = 11; // December, after November and before December school fees.
   } else if (head === 'School Fees') {
-    finalCount = 7;
-    finalStartMonth = 6;
+    finalCount = selectedMonths?.length || 7;
+    finalStartMonth = selectedMonths?.[0] ?? startMonthIndex ?? 6;
   } else {
     // School Tuition / Default
     finalCount = finalCount || 7;
@@ -71,7 +71,7 @@ export function generateInstallments(
     const amount = baseAmount + (i < remainder ? 1 : 0);
 
     // Calculate due date (monthly progression)
-    const rawMonthIndex = head === 'Transport' && selectedMonths?.length
+    const rawMonthIndex = (head === 'Transport' || head === 'School Fees') && selectedMonths?.length
       ? selectedMonths[i]
       : finalStartMonth + i;
     const month = rawMonthIndex % 12;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import {
   PaymentTransaction,
   SchoolProfile,
@@ -7,6 +7,16 @@ import {
 } from '../types';
 import { formatCurrency, formatDate } from '../utils/numberToWords';
 import { compareOfficialInstallmentOrder, getInstallmentDisplayName } from '../utils/installmentFormatter';
+
+const paymentModeLabel = (txn: PaymentTransaction, currencySymbol: string) => {
+  if ((Number(txn.cashAmount || 0) + Number(txn.onlineAmount || 0)) > 0) {
+    const parts = [];
+    if (Number(txn.cashAmount || 0) > 0) parts.push(`Cash ${formatCurrency(Number(txn.cashAmount), currencySymbol)}`);
+    if (Number(txn.onlineAmount || 0) > 0) parts.push(`Online ${formatCurrency(Number(txn.onlineAmount), currencySymbol)}`);
+    return parts.join(' + ');
+  }
+  return txn.paymentMode;
+};
 import {
   AlertOctagon,
   ArrowRight,
@@ -73,7 +83,7 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
         existing.push({
           receiptNo: txn.receiptNo,
           date: txn.date,
-          mode: txn.paymentMode,
+          mode: paymentModeLabel(txn, schoolProfile.currencySymbol),
           amount: Number(allocation.allocatedAmount || 0),
         });
         installmentPaymentDetails.set(allocation.installmentId, existing);
@@ -97,7 +107,7 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
           <div className="ledger-print-header">
             <div>
               <div className="ledger-school-name">{schoolProfile.schoolName || 'KAKATIYA SCHOOL BODUPPAL'}</div>
-              <div>Student Ledger Statement • Generated till {asOfDate ? formatDate(asOfDate) : 'current date'}</div>
+              <div>Student Ledger Statement â€¢ Generated till {asOfDate ? formatDate(asOfDate) : 'current date'}</div>
             </div>
             <div className="ledger-print-title">A4 LEDGER</div>
           </div>
@@ -151,7 +161,7 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
                       <td>
                         {payments.length > 0
                           ? payments.map((payment) =>
-                              `Rcpt ${payment.receiptNo} • ${formatDate(payment.date.split(' ')[0])} • ${formatCurrency(payment.amount, schoolProfile.currencySymbol)}`
+                              `Rcpt ${payment.receiptNo} â€¢ ${formatDate(payment.date.split(' ')[0])} â€¢ ${formatCurrency(payment.amount, schoolProfile.currencySymbol)}`
                             ).join('; ')
                           : 'No payment yet'}
                       </td>
@@ -180,7 +190,7 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
                   <tr key={`print-txn-${txn.id}`}>
                     <td>{txn.receiptNo}</td>
                     <td>{txn.date}</td>
-                    <td>{txn.paymentMode}</td>
+                    <td>{paymentModeLabel(txn, schoolProfile.currencySymbol)}</td>
                     <td className="text-right">{formatCurrency(txn.amount, schoolProfile.currencySymbol)}</td>
                     <td>{txn.isCancelled ? 'Cancelled' : 'Active'}</td>
                     <td>
@@ -207,7 +217,7 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
                 Student Financial Ledger & Audit Trail
               </h2>
               <p className="text-xs text-slate-400">
-                {student.name} • Roll #{student.rollNo} • {student.className} ({student.section || 'A'})
+                {student.name} â€¢ Roll #{student.rollNo} â€¢ {student.className} ({student.section || 'A'})
               </p>
             </div>
           </div>
@@ -426,7 +436,7 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
                               {formatCurrency(txn.amount, schoolProfile.currencySymbol)}
                             </span>
                             <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-700 dark:text-slate-300">
-                              {txn.paymentMode}
+                              {paymentModeLabel(txn, schoolProfile.currencySymbol)}
                             </span>
                             {txn.isCancelled && (
                               <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
@@ -435,9 +445,9 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
-                            <span>📅 {txn.date}</span>
-                            {txn.referenceNo && <span>• Ref: {txn.referenceNo}</span>}
-                            {txn.remarks && <span>• Note: {txn.remarks}</span>}
+                            <span>ðŸ“… {txn.date}</span>
+                            {txn.referenceNo && <span>â€¢ Ref: {txn.referenceNo}</span>}
+                            {txn.remarks && <span>â€¢ Note: {txn.remarks}</span>}
                           </div>
                           {(() => {
                             const allocationTotal = (txn.allocations || []).reduce(
@@ -447,7 +457,7 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
                             const unmappedAmount = Math.max(0, Number(txn.amount || 0) - allocationTotal);
                             return unmappedAmount > 0.01 ? (
                               <div className="mt-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                                Unmapped historical payment – fee not assigned: {formatCurrency(unmappedAmount, schoolProfile.currencySymbol)}
+                                Unmapped historical payment â€“ fee not assigned: {formatCurrency(unmappedAmount, schoolProfile.currencySymbol)}
                               </div>
                             ) : null;
                           })()}
@@ -551,7 +561,7 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
                   <tr key={txn.id}>
                     <td>{txn.receiptNo}</td>
                     <td>{txn.date}</td>
-                    <td>{txn.paymentMode}</td>
+                    <td>{paymentModeLabel(txn, schoolProfile.currencySymbol)}</td>
                     <td className="text-right">{formatCurrency(txn.amount, schoolProfile.currencySymbol)}</td>
                     <td>{txn.isCancelled ? 'Cancelled' : 'Active'}</td>
                     <td>

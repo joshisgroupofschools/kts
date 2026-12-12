@@ -167,6 +167,12 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
               <span className="text-gray-600 font-semibold">Payment Mode: </span>
               <strong className="font-mono font-black text-black">
                 {(() => {
+                  if ((Number(transaction.cashAmount || 0) + Number(transaction.onlineAmount || 0)) > 0) {
+                    const parts = [];
+                    if (Number(transaction.cashAmount || 0) > 0) parts.push(`Cash ${formatCurrency(Number(transaction.cashAmount), currencySymbol)}`);
+                    if (Number(transaction.onlineAmount || 0) > 0) parts.push(`UPI ${formatCurrency(Number(transaction.onlineAmount), currencySymbol)}`);
+                    return parts.join(' + ');
+                  }
                   if (transaction.paymentMode === 'UPI') {
                     const rawRef = transaction.referenceNo || '';
                     const isInvalidRef = rawRef.startsWith('Commitment') || rawRef.startsWith('Rct') || rawRef.length < 5;

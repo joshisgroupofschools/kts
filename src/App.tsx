@@ -36,7 +36,6 @@ import {
 import { sortClassList, STANDARD_CLASS_ORDER } from './utils/classOrder';
 import { formatCurrency, formatDate } from './utils/numberToWords';
 import {
-  DEFAULT_SCHOOL_PROFILE,
   DEFAULT_TOLERANCE,
   exportDataAsJson,
   getDailyCollectionTarget,
@@ -51,6 +50,8 @@ import {
   getStoredStructures,
   getStoredToleranceConfig,
   getStoredTransactions,
+  getActiveSchoolId,
+  getDefaultSchoolProfile,
   restoreDataFromJson,
   saveClassConfigs,
   saveCashExpenses,
@@ -108,6 +109,7 @@ import { HelpModal } from './components/HelpModal';
 import { BulkUploadModal } from './components/BulkUploadModal';
 import { TodaysReceiptsModal } from './components/TodaysReceiptsModal';
 import { PasscodeGate } from './components/PasscodeGate';
+import { SchoolWorkspaceGate } from './components/SchoolWorkspaceGate';
 import { FlaggedReceiptsView, getDuplicateReceiptGroups } from './components/FlaggedReceiptsView';
 import { CashExpensesPage, CashClosingPage } from './components/CashManagementPages';
 import { isCashCancelled } from './utils/cashAccounting';
@@ -121,7 +123,9 @@ const getTransportMonthsFromRemarks = (remarks?: string) => {
     : undefined;
 };
 
-export default function App() {
+function AppWorkspace() {
+  const activeSchoolId = getActiveSchoolId();
+  const appLocalKey = (key: string) => activeSchoolId === 'SRI_GAYATRI' ? `sfc_sg_${key}` : key;
   // -------------------------------------------------------------
   // 1. Core State
   // -------------------------------------------------------------
@@ -142,7 +146,7 @@ export default function App() {
 
   // Current app page state.
   const [currentView, setCurrentView] = useState<AppView>(() => {
-    const saved = localStorage.getItem('sfc_current_view');
+    const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
     if (saved === 'ANALYTICS') return 'ANALYTICS';
     if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
     if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING') return saved;
@@ -150,12 +154,12 @@ export default function App() {
   });
   const [appliedSuccessToast, setAppliedSuccessToast] = useState(false);
   const [dismissedCrossCheckBanner, setDismissedCrossCheckBanner] = useState(() => {
-    return localStorage.getItem('sfc_cross_check_dismissed') === 'true';
+    return localStorage.getItem(appLocalKey('sfc_cross_check_dismissed')) === 'true';
   });
 
   const handleSetCurrentView = (view: AppView) => {
     setCurrentView(view);
-    localStorage.setItem('sfc_current_view', view);
+    localStorage.setItem(appLocalKey('sfc_current_view'), view);
   };
 
   // Dark mode is temporarily disabled while readability is repaired.
@@ -163,7 +167,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
-    localStorage.setItem('sfc_theme', 'light');
+    localStorage.setItem(appLocalKey('sfc_theme'), 'light');
   }, []);
 
   // Date Simulation (Default: Today in Asia/Kolkata)
@@ -325,18 +329,13 @@ export default function App() {
 
   // Safe schoolProfile guaranteeing all fields
   const safeSchoolProfile: SchoolProfile = useMemo(() => {
+    const profileDefaults = getDefaultSchoolProfile();
     return {
-      ...DEFAULT_SCHOOL_PROFILE,
+      ...profileDefaults,
       ...(schoolProfile || {}),
-      currencySymbol: schoolProfile?.currencySymbol || DEFAULT_SCHOOL_PROFILE.currencySymbol || '₹',
-      enabledReceiptFields: {
-        ...DEFAULT_SCHOOL_PROFILE.enabledReceiptFields,
-        ...(schoolProfile?.enabledReceiptFields || {}),
-      },
-      mandatoryStudentFields: {
-        ...DEFAULT_SCHOOL_PROFILE.mandatoryStudentFields,
-        ...(schoolProfile?.mandatoryStudentFields || {}),
-      },
+      currencySymbol: schoolProfile?.currencySymbol || profileDefaults.currencySymbol,
+      enabledReceiptFields: { ...profileDefaults.enabledReceiptFields, ...(schoolProfile?.enabledReceiptFields || {}) },
+      mandatoryStudentFields: { ...profileDefaults.mandatoryStudentFields, ...(schoolProfile?.mandatoryStudentFields || {}) },
     };
   }, [schoolProfile]);
 
@@ -564,10 +563,12 @@ export default function App() {
         struct.headName,
         struct.committedFee,
         struct.installmentsCount,
-        undefined,
+        activeSchoolId === 'SRI_GAYATRI' && /school|tuition|academic/i.test(struct.headName) ? 5 : undefined,
         10,
         undefined,
-        getTransportMonthsFromRemarks(struct.remarks)
+        activeSchoolId === 'SRI_GAYATRI' && /school|tuition|academic/i.test(struct.headName)
+          ? [5, 6, 7, 8, 9, 10, 11]
+          : getTransportMonthsFromRemarks(struct.remarks)
       );
       const existingHeadInstallments = existingStudentInstallments
         .filter((ei) => ei.headName === struct.headName)
@@ -614,6 +615,8 @@ export default function App() {
     const instList = feeStructure ? generateInstallments(
       feeStructure.id, newStudent.id, feeStructure.headName,
       feeStructure.committedFee, feeStructure.installmentsCount,
+      activeSchoolId === 'SRI_GAYATRI' ? 5 : undefined, 10, activeSchoolId === 'SRI_GAYATRI' ? 2026 : undefined,
+      activeSchoolId === 'SRI_GAYATRI' ? [5, 6, 7, 8, 9, 10, 11] : undefined,
     ) : [];
     const result = await addStudentRepo(scriptUrl, newStudent, structList, instList);
     if (!result.success) throw new Error(result.error || 'Unable to add student to the central database.');
@@ -651,8 +654,10 @@ export default function App() {
             struct.headName,
             struct.committedFee,
             struct.installmentsCount,
-            undefined,
+            activeSchoolId === 'SRI_GAYATRI' ? 5 : undefined,
             classCfg.defaultDueDayOfMonth,
+            activeSchoolId === 'SRI_GAYATRI' ? 2026 : undefined,
+            activeSchoolId === 'SRI_GAYATRI' ? [5, 6, 7, 8, 9, 10, 11] : undefined,
           ));
       });
     }
@@ -732,7 +737,7 @@ export default function App() {
 
   const handleDismissCrossCheckBanner = () => {
     setDismissedCrossCheckBanner(true);
-    localStorage.setItem('sfc_cross_check_dismissed', 'true');
+    localStorage.setItem(appLocalKey('sfc_cross_check_dismissed'), 'true');
   };
 
   const todaysStats = useMemo(() => {
@@ -826,10 +831,20 @@ export default function App() {
   return (
     <PasscodeGate
       schoolProfile={safeSchoolProfile}
-      requiredPasscode="2025"
-      title="KTS Boduppal Fees ERP Software"
+      requiredPasscode={activeSchoolId === 'SRI_GAYATRI' ? '3025' : '2025'}
+      title={activeSchoolId === 'SRI_GAYATRI' ? 'Sri Gayatri School Fees ERP' : 'KTS Boduppal Fees ERP Software'}
       subtitle="Protected Area • Enter 4-digit PIN to access software"
     >
+      <div className="flex justify-end border-b border-slate-200 bg-white px-4 py-1.5">
+        <button type="button" onClick={() => {
+          localStorage.removeItem('sfc_active_school');
+          sessionStorage.removeItem('sfc_passcode_auth_2025');
+          sessionStorage.removeItem('sfc_passcode_auth_3025');
+          sessionStorage.removeItem('sfc_passcode_auth_2027');
+          sessionStorage.removeItem('sfc_passcode_auth_3027');
+          window.location.reload();
+        }} className="text-xs font-semibold text-slate-500 hover:text-emerald-700">Switch school</button>
+      </div>
       <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
         {!isOnline && (
           <div className="bg-rose-600 text-white px-4 py-2 text-center text-xs font-black tracking-wider uppercase shadow-md flex items-center justify-center gap-2 z-50">
@@ -941,7 +956,7 @@ export default function App() {
         ) : currentView === 'ANALYTICS' ? (
           <PasscodeGate
             schoolProfile={safeSchoolProfile}
-            requiredPasscode="2027"
+            requiredPasscode={activeSchoolId === 'SRI_GAYATRI' ? '3027' : '2027'}
             title="Financial Analytics & Fee Health"
             subtitle="Executive Fee Health & Analytics • Enter 4-digit PIN to access"
             onBackToLedger={() => handleSetCurrentView('LEDGER')}
@@ -1221,4 +1236,25 @@ export default function App() {
       </div>
     </PasscodeGate>
   );
+}
+
+export default function App() {
+  const [unlocked, setUnlocked] = useState(() => {
+    try {
+      const active = localStorage.getItem('sfc_active_school');
+      const key = active === 'SRI_GAYATRI' ? 'sfc_passcode_auth_3025' : 'sfc_passcode_auth_2025';
+      return !!active && sessionStorage.getItem(key) === 'true';
+    } catch { return false; }
+  });
+  if (!unlocked) {
+    return <SchoolWorkspaceGate onUnlock={(school) => {
+      const mainPin = school === 'SRI_GAYATRI' ? '3025' : '2025';
+      localStorage.setItem('sfc_active_school', school);
+      ['2025', '2027', '3025', '3027'].forEach((code) => sessionStorage.removeItem(`sfc_passcode_auth_${code}`));
+      sessionStorage.setItem(`sfc_passcode_auth_${mainPin}`, 'true');
+      setUnlocked(true);
+      window.location.reload();
+    }} />;
+  }
+  return <AppWorkspace />;
 }
