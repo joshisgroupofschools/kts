@@ -1,0 +1,22 @@
+{
+  "sourceFile": "GAYATRI FEES (10) NEW (2).xlsx + GAYATRI EXPENSES 08-12.pdf + GAYATRI ACCOUNT 08-12.pdf",
+  "sourceAsOf": "2026-12-08",
+  "accounts": {
+    "booksDress": {
+      "cash": 35965,
+      "online": 116238,
+      "total": 152203,
+      "entryCount": 89
+    },
+    "cashCollected": 287770,
+    "cashOutflow": 272610,
+    "cashInHand": 15160,
+    "reportedSchoolExpenses": 197610,
+    "joshiHandover": 25000,
+    "rajeshHandover": 50000,
+    "totalCollected": 1013598,
+    "onlineCollected": 725828,
+    "jaipalTransfer": 58379,
+    "onlineInHand": 667449
+  }
+}

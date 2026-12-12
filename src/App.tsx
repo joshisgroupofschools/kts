@@ -112,6 +112,7 @@ import { PasscodeGate } from './components/PasscodeGate';
 import { SchoolWorkspaceGate } from './components/SchoolWorkspaceGate';
 import { FlaggedReceiptsView, getDuplicateReceiptGroups } from './components/FlaggedReceiptsView';
 import { CashExpensesPage, CashClosingPage } from './components/CashManagementPages';
+import { SriGayatriFinancePage } from './components/SriGayatriFinancePage';
 import { isCashCancelled } from './utils/cashAccounting';
 import { DEFAULT_CASH_EXPENSE_HEADS } from './utils/cashAccounting';
 import { ArrowRight, CheckCircle2, Coins, FileSpreadsheet, Sparkles, Users } from 'lucide-react';
@@ -149,7 +150,7 @@ function AppWorkspace() {
     const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
     if (saved === 'ANALYTICS') return 'ANALYTICS';
     if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
-    if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING') return saved;
+    if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING' || saved === 'SRI_GAYATRI_FINANCE') return saved;
     return 'LEDGER';
   });
   const [appliedSuccessToast, setAppliedSuccessToast] = useState(false);
@@ -929,7 +930,17 @@ function AppWorkspace() {
 
 
         {/* View Switch: Cross-Check Room, Dedicated Financial Analytics Page, or Master Student Ledger */}
-        {currentView === 'CASH_EXPENSES' ? (
+        {currentView === 'SRI_GAYATRI_FINANCE' && activeSchoolId === 'SRI_GAYATRI' ? (
+          <SriGayatriFinancePage
+            liveFees={{
+              committed: analytics.totalCommittedRevenue,
+              collected: analytics.totalCollectedTillDate,
+              due: analytics.totalOverallDue,
+              students: analytics.activeStudents,
+            }}
+            onBack={() => handleSetCurrentView('LEDGER')}
+          />
+        ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}
             expenseHeads={cashExpenseHeads}

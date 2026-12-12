@@ -344,4 +344,4 @@ export interface MigrationVerificationReport {
   errors: string[];
 }
 
-export type AppView = 'LEDGER' | 'ANALYTICS' | 'FLAGGED_RECEIPTS' | 'CASH_EXPENSES' | 'CASH_CLOSING';
+export type AppView = 'LEDGER' | 'ANALYTICS' | 'FLAGGED_RECEIPTS' | 'CASH_EXPENSES' | 'CASH_CLOSING' | 'SRI_GAYATRI_FINANCE';
