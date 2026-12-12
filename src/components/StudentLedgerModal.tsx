@@ -52,6 +52,7 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
   onPrintReceipt,
   onCancelReceipt,
 }) => {
+  const hasStandardFeeBaseline = !schoolProfile.schoolName.toLowerCase().includes('sri gayatri');
   const [cancellingTxnId, setCancellingTxnId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const exportLedgerExcel = async () => {
@@ -120,8 +121,8 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
           </div>
 
           <div className="ledger-summary-grid">
-            <div><span>Actual Fees</span><strong>{formatCurrency(summary.actualFees, schoolProfile.currencySymbol)}</strong></div>
-            <div><span>Concession</span><strong>{formatCurrency(summary.concession, schoolProfile.currencySymbol)}</strong></div>
+            <div><span>{hasStandardFeeBaseline ? 'Actual Fees' : 'Committed School Fees'}</span><strong>{formatCurrency(hasStandardFeeBaseline ? summary.actualFees : summary.committedFees, schoolProfile.currencySymbol)}</strong></div>
+            <div><span>Concession</span><strong>{hasStandardFeeBaseline ? formatCurrency(summary.concession, schoolProfile.currencySymbol) : 'Not supplied'}</strong></div>
             <div><span>Other Fees</span><strong>{formatCurrency(summary.otherFees, schoolProfile.currencySymbol)}</strong></div>
             <div><span>Total Payable</span><strong>{formatCurrency(summary.totalPayable, schoolProfile.currencySymbol)}</strong></div>
             <div><span>Total Paid</span><strong>{formatCurrency(summary.totalPaid, schoolProfile.currencySymbol)}</strong></div>
@@ -260,15 +261,15 @@ export const StudentLedgerModal: React.FC<StudentLedgerModalProps> = ({
           {/* Top Key Financial Summary Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
             <div>
-              <span className="text-[10px] text-slate-500 block uppercase font-medium">Actual Fees</span>
+              <span className="text-[10px] text-slate-500 block uppercase font-medium">{hasStandardFeeBaseline ? 'Actual Fees' : 'Committed School Fees'}</span>
               <span className="text-sm font-bold text-slate-800 dark:text-slate-200 font-mono">
-                {formatCurrency(summary.actualFees, schoolProfile.currencySymbol)}
+                {formatCurrency(hasStandardFeeBaseline ? summary.actualFees : summary.committedFees, schoolProfile.currencySymbol)}
               </span>
             </div>
             <div>
               <span className="text-[10px] text-emerald-600 block uppercase font-medium">Concession</span>
               <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 font-mono">
-                {formatCurrency(summary.concession, schoolProfile.currencySymbol)}
+                {hasStandardFeeBaseline ? formatCurrency(summary.concession, schoolProfile.currencySymbol) : 'Not supplied'}
               </span>
             </div>
             <div>

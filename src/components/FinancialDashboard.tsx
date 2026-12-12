@@ -608,12 +608,12 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
               {/* 2) Actual School Fees (Standard Class Fee Baseline) */}
               <div className="bg-slate-50 dark:bg-slate-800/60 rounded-lg p-2 border border-slate-100 dark:border-slate-700/60">
                 <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-0.5">
-                  <span>2. Actual School Fees</span>
-                  <span className="text-[10px] font-medium text-slate-500">Standard Rate</span>
+                  <span>{hasStandardFeeBaseline ? '2. Actual School Fees' : '2. Standard Fee Baseline'}</span>
+                  <span className="text-[10px] font-medium text-slate-500">{hasStandardFeeBaseline ? 'Standard Rate' : 'Not supplied'}</span>
                 </div>
                 <div className="text-base font-black text-slate-900 dark:text-white font-mono">
                   {isCardRevealed('set1') ? (
-                    formatCurrency(actualStandardFeeSum, currencySymbol)
+                    hasStandardFeeBaseline ? formatCurrency(actualStandardFeeSum, currencySymbol) : 'Not supplied'
                   ) : (
                     <span className="text-slate-400 font-normal text-sm">••••••</span>
                   )}
@@ -640,12 +640,12 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                 <div className="flex items-center justify-between text-[11px] font-semibold text-purple-800 dark:text-purple-300 mb-0.5">
                   <span>4. Concession</span>
                   <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300">
-                    {isCardRevealed('set1') ? `${concessionStudentsCount} stds` : '••'}
+                    {isCardRevealed('set1') ? (hasStandardFeeBaseline ? `${concessionStudentsCount} stds` : 'Not supplied') : '••'}
                   </span>
                 </div>
                 <div className="text-base font-black text-purple-700 dark:text-purple-400 font-mono">
                   {isCardRevealed('set1') ? (
-                    formatCurrency(totalConcessionGiven, currencySymbol)
+                    hasStandardFeeBaseline ? formatCurrency(totalConcessionGiven, currencySymbol) : 'Not supplied'
                   ) : (
                     <span className="text-purple-400/60 font-normal text-sm">••••••</span>
                   )}

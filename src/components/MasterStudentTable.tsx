@@ -214,7 +214,7 @@ export function getCategory1Status(item: StudentFinancialSummary): 'BOTH' | 'BOO
 }
 
 // Helper to compute individual student headwise breakdown
-export function getStudentFeeBreakdown(item: StudentFinancialSummary) {
+export function getStudentFeeBreakdown(item: StudentFinancialSummary, hasStandardFeeBaseline = true) {
   const structures = item.structures || [];
   const schoolFeeStruct = structures.find(
     (s) =>
@@ -236,8 +236,8 @@ export function getStudentFeeBreakdown(item: StudentFinancialSummary) {
       s.headName.toLowerCase().includes('van')
   );
 
-  const stdClassFee = lookupStandardClassFee(item.student.className);
-  const actualSchoolFee =
+  const stdClassFee = hasStandardFeeBaseline ? lookupStandardClassFee(item.student.className) : 0;
+  const actualSchoolFee = !hasStandardFeeBaseline ? 0 :
     schoolFeeStruct && schoolFeeStruct.actualFee > 0
       ? schoolFeeStruct.actualFee
       : stdClassFee > 0
@@ -252,7 +252,7 @@ export function getStudentFeeBreakdown(item: StudentFinancialSummary) {
     ? item.committedFees
     : 0;
 
-  const discount =
+  const discount = !hasStandardFeeBaseline ? 0 :
     schoolFeeStruct && schoolFeeStruct.concession > 0
       ? schoolFeeStruct.concession
       : Math.max(0, actualSchoolFee - committedSchoolFee);
@@ -388,6 +388,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   onToggleStudentActive,
   onUpdateActionStatus,
 }) => {
+  const hasStandardFeeBaseline = !String(schoolProfile?.schoolName || '').toLowerCase().includes('sri gayatri');
   const currencySymbol = schoolProfile?.currencySymbol || '₹';
   const todayDateStr = asOfDate || getKolkataToday();
   const [searchQuery, setSearchQuery] = useState('');
@@ -458,14 +459,14 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
     const XLSX = await import('xlsx');
     const selected = (Object.keys(COLUMN_LABELS) as (keyof ColumnVisibilityState)[]).filter((key) => columns[key]);
     const rows = filteredSummaries.map((item, index) => {
-      const fee = getStudentFeeBreakdown(item);
+      const fee = getStudentFeeBreakdown(item, hasStandardFeeBaseline);
       const values: Record<string, string | number> = {};
       selected.forEach((key) => {
         if (key === 'sno') values[COLUMN_LABELS[key]] = index + 1;
         else if (key === 'student') values[COLUMN_LABELS[key]] = item.student.name;
         else if (key === 'className') values[COLUMN_LABELS[key]] = item.student.className;
-        else if (key === 'actualSchoolFee') values[COLUMN_LABELS[key]] = fee.actualSchoolFee;
-        else if (key === 'discount') values[COLUMN_LABELS[key]] = fee.discount;
+        else if (key === 'actualSchoolFee') values[COLUMN_LABELS[key]] = hasStandardFeeBaseline ? fee.actualSchoolFee : 'Not supplied';
+        else if (key === 'discount') values[COLUMN_LABELS[key]] = hasStandardFeeBaseline ? fee.discount : 'Not supplied';
         else if (key === 'committedSchoolFee') values[COLUMN_LABELS[key]] = fee.committedSchoolFee;
         else if (key === 'oldFee') values[COLUMN_LABELS[key]] = fee.oldFee;
         else if (key === 'transportFee') values[COLUMN_LABELS[key]] = fee.transportFee;
@@ -702,8 +703,8 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   // Sort summaries on any column
   const sortedSummaries = useMemo(() => {
     return [...filteredSummaries].sort((a, b) => {
-      const aBk = getStudentFeeBreakdown(a);
-      const bBk = getStudentFeeBreakdown(b);
+      const aBk = getStudentFeeBreakdown(a, hasStandardFeeBaseline);
+      const bBk = getStudentFeeBreakdown(b, hasStandardFeeBaseline);
       let diff = 0;
 
       switch (sortBy) {
@@ -786,7 +787,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
 
       return sortOrder === 'asc' ? diff : -diff;
     });
-  }, [filteredSummaries, sortBy, sortOrder]);
+  }, [filteredSummaries, sortBy, sortOrder, hasStandardFeeBaseline]);
 
   // Pagination calculation
   const totalPages = pageSize === 0 ? 1 : Math.ceil(sortedSummaries.length / pageSize) || 1;
@@ -800,7 +801,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   const tableTotals = useMemo(() => {
     return filteredSummaries.reduce(
       (acc, curr) => {
-        const bk = getStudentFeeBreakdown(curr);
+        const bk = getStudentFeeBreakdown(curr, hasStandardFeeBaseline);
         acc.actualSchoolFee += bk.actualSchoolFee || 0;
         acc.discount += bk.discount || 0;
         acc.committedSchoolFee += bk.committedSchoolFee || 0;
@@ -826,7 +827,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
         dueTillDate: 0,
       }
     );
-  }, [filteredSummaries]);
+  }, [filteredSummaries, hasStandardFeeBaseline]);
 
   const handleSort = (field: SortField) => {
     if (sortBy === field) {
@@ -1374,7 +1375,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                 const serialNumber =
                   pageSize === 0 ? index + 1 : (currentPage - 1) * pageSize + index + 1;
 
-                const bk = getStudentFeeBreakdown(item);
+                const bk = getStudentFeeBreakdown(item, hasStandardFeeBaseline);
 
                 // Row click handler to automatically trigger fee collection
                 const handleRowClick = () => {
@@ -1492,7 +1493,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                       <td
                         className={`${cellPadding} px-2.5 text-right font-mono font-medium text-slate-500 dark:text-slate-400`}
                       >
-                        {formatCurrency(bk.actualSchoolFee, currencySymbol)}
+                        {hasStandardFeeBaseline ? formatCurrency(bk.actualSchoolFee, currencySymbol) : 'Not supplied'}
                       </td>
                     )}
 
@@ -1501,7 +1502,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                       <td
                         className={`${cellPadding} px-2.5 text-right font-mono font-medium text-emerald-700 dark:text-emerald-400`}
                       >
-                        {bk.discount > 0 ? formatCurrency(bk.discount, currencySymbol) : '—'}
+                        {hasStandardFeeBaseline ? (bk.discount > 0 ? formatCurrency(bk.discount, currencySymbol) : '—') : 'Not supplied'}
                       </td>
                     )}
 
@@ -1759,14 +1760,14 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                 {/* 4. Actual School Fees Total */}
                 {columns.actualSchoolFee && (
                   <td className="py-1.5 px-2 text-right font-mono text-xs text-slate-600 dark:text-slate-400">
-                    {formatCurrency(tableTotals.actualSchoolFee, currencySymbol)}
+                    {hasStandardFeeBaseline ? formatCurrency(tableTotals.actualSchoolFee, currencySymbol) : 'Not supplied'}
                   </td>
                 )}
 
                 {/* 5. Discount Total */}
                 {columns.discount && (
                   <td className="py-1.5 px-2 text-right font-mono text-xs text-emerald-700 dark:text-emerald-400">
-                    {formatCurrency(tableTotals.discount, currencySymbol)}
+                    {hasStandardFeeBaseline ? formatCurrency(tableTotals.discount, currencySymbol) : 'Not supplied'}
                   </td>
                 )}
 

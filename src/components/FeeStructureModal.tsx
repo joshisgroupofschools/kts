@@ -85,6 +85,7 @@ export const FeeStructureModal: React.FC<FeeStructureModalProps> = ({
   onClose,
   onSaveStructures,
 }) => {
+  const hasStandardFeeBaseline = !schoolProfile.schoolName.toLowerCase().includes('sri gayatri');
   const [activeTab, setActiveTab] = useState<'PROFILE' | 'FEES'>('PROFILE');
 
   // Student Profile State
@@ -117,10 +118,10 @@ export const FeeStructureModal: React.FC<FeeStructureModalProps> = ({
 
   // Form State - School Tuition Fee
   const [actualFee, setActualFee] = useState<number>(
-    existingSchoolFee ? existingSchoolFee.actualFee : matchedClassConfig?.actualFee || 35000
+    existingSchoolFee ? (hasStandardFeeBaseline ? existingSchoolFee.actualFee : 0) : hasStandardFeeBaseline ? matchedClassConfig?.actualFee || 35000 : 0
   );
   const [committedFee, setCommittedFee] = useState<number>(
-    existingSchoolFee ? existingSchoolFee.committedFee : matchedClassConfig?.actualFee || 35000
+    existingSchoolFee ? existingSchoolFee.committedFee : hasStandardFeeBaseline ? matchedClassConfig?.actualFee || 35000 : 0
   );
   const [schoolInstallments, setSchoolInstallments] = useState<number>(
     existingSchoolFee ? existingSchoolFee.installmentsCount : matchedClassConfig?.defaultInstallments || 7
@@ -468,14 +469,16 @@ export const FeeStructureModal: React.FC<FeeStructureModalProps> = ({
                     School Tuition Fee Structure
                   </span>
                   <span className="text-[11px] text-slate-500">
-                    Default: {matchedClassConfig ? formatCurrency(matchedClassConfig.actualFee) : '—'}
+                    {hasStandardFeeBaseline
+                      ? `Default: ${matchedClassConfig ? formatCurrency(matchedClassConfig.actualFee) : '—'}`
+                      : 'Standard fee baseline not supplied'}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">
-                      <span>Actual Fee ({schoolProfile.currencySymbol}):</span>
+                      <span>{hasStandardFeeBaseline ? 'Actual Fee' : 'Standard Fee (if known)'} ({schoolProfile.currencySymbol}):</span>
                       <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">Standard</span>
                     </label>
                     <input
@@ -520,10 +523,10 @@ export const FeeStructureModal: React.FC<FeeStructureModalProps> = ({
                 <div className="flex items-center justify-between text-xs bg-emerald-50/80 dark:bg-emerald-950/40 p-2.5 rounded-lg border border-emerald-200/70 dark:border-emerald-800/60">
                   <span className="font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                    Concession / Discount:
+                    {hasStandardFeeBaseline || actualFee > 0 ? 'Concession / Discount:' : 'Concession / Discount: Not supplied'}
                   </span>
                   <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                    {formatCurrency(concession, schoolProfile.currencySymbol)}
+                    {hasStandardFeeBaseline || actualFee > 0 ? formatCurrency(concession, schoolProfile.currencySymbol) : 'Not supplied'}
                     {actualFee > 0 && ` (${Math.round((concession / actualFee) * 100)}%)`}
                   </span>
                 </div>
