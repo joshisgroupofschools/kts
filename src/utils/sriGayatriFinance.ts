@@ -68,8 +68,9 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
   const activeFeesPending = openingCommitted - activeFeesCollected;
 
   const entries = data.entries.filter(active);
-  const historicBooksCash = data.booksCollections.reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
-  const historicBooksOnline = data.booksCollections.reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
+  const verifiedBooks = data.booksCollections.filter((row) => !row.needsVerification);
+  const historicBooksCash = verifiedBooks.reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
+  const historicBooksOnline = verifiedBooks.reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
   const booksCash = historicBooksCash + entries.filter((entry) => entry.entryType === 'BOOKS_COLLECTION' && entry.channel === 'Cash').reduce((sum, entry) => sum + amountOf(entry), 0);
   const booksOnline = historicBooksOnline + entries.filter((entry) => entry.entryType === 'BOOKS_COLLECTION' && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
   const booksAndDress = booksCash + booksOnline;

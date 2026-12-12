@@ -52,6 +52,7 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
       ...row,
       cashPaid: Number(row.cashPaid || 0),
       onlinePaid: Number(row.onlinePaid || 0),
+      needsVerification: boolean(row.needsVerification),
     })),
     entries: (input?.entries || []).map((row: any) => ({
       ...row,

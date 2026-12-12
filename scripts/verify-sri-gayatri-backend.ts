@@ -11,7 +11,7 @@ class MockSheet {
     return {
       getValues: () => Array.from({ length: numRows }, (_, r) => Array.from({ length: numColumns }, (_, c) => this.rows[row - 1 + r]?.[column - 1 + c] ?? '')),
       setValues: (values: unknown[][]) => values.forEach((valuesRow, r) => { while (this.rows.length <= row - 1 + r) this.rows.push([]); valuesRow.forEach((value, c) => { this.rows[row - 1 + r][column - 1 + c] = value; }); }),
-      setValue: (value: unknown) => { while (this.rows.length < row) this.rows.push([]); this.rows[row - 1][column - 1] = value; return this; },
+      setValue: (value: unknown) => { while (this.rows.length < row) this.rows.push([]); this.rows[row - 1][column - 1] = value; return { setFontWeight: () => ({ setBackground: () => ({}) }) }; },
       setFontWeight: () => ({ setBackground: () => ({}) }),
       setBackground: () => ({ setFontWeight: () => ({}) }),
     };
@@ -94,6 +94,7 @@ const openingFixture = { id: 'isolated-opening-student', sourceKey: 'test:studen
 const existingBooks = spreadsheet.insertSheet('SG_BooksDressHistory');
 existingBooks.appendRow(['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'remarks', 'sourceRef', 'sourceKey']);
 existingBooks.appendRow(['live-book-1', '', 'BOOK-100', 250, 750, 'Pre-existing exact receipt', '', '']);
+existingBooks.appendRow(['live-book-2', '', 'BOOK-OLD', 0, 80, 'Undated unmatched receipt', '', '']);
 const approvedImport = respond(api.gayatriCommitImport(spreadsheet, {
   importId: 'isolated-batch', sourceName: 'test only', sourceHash: 'fixture-hash', openingAsOf: '2026-12-08', reviewConfirmed: true,
   studentOpening: [openingFixture], booksCollections: [
@@ -102,7 +103,9 @@ const approvedImport = respond(api.gayatriCommitImport(spreadsheet, {
   ], entries: [], forecasts: [],
 }));
 if (!approvedImport.success || approvedImport.data.counts.studentOpening.added !== 1) throw new Error('Isolated confirmed import did not add its fixture.');
-if (approvedImport.data.counts.booksCollections.added !== 1 || approvedImport.data.counts.booksCollections.skippedDuplicate !== 1 || existingBooks.rows.length !== 3) throw new Error('Historical book import duplicated a receipt number already present in the books ledger.');
+if (approvedImport.data.counts.booksCollections.added !== 1 || approvedImport.data.counts.booksCollections.skippedDuplicate !== 1 || existingBooks.rows.length !== 4) throw new Error('Historical book import duplicated a receipt number already present in the books ledger.');
+const verificationIndex = (existingBooks.rows[0] as string[]).indexOf('needsVerification');
+if (verificationIndex < 0 || existingBooks.rows[2][verificationIndex] !== true) throw new Error('Unmatched undated live books receipts were not flagged for date verification.');
 const duplicateImport = respond(api.gayatriCommitImport(spreadsheet, {
   importId: 'isolated-batch', sourceName: 'test only', sourceHash: 'fixture-hash', openingAsOf: '2026-12-08', reviewConfirmed: true,
   studentOpening: [{ ...openingFixture, committedFees: 999 }], booksCollections: [], entries: [], forecasts: [],

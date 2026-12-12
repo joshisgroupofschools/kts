@@ -75,6 +75,9 @@ assertEqual('Rajesh required share', s.investors.find((row) => row.name === 'Raj
 assertEqual('Jaipal required share', s.investors.find((row) => row.name === 'Jaipal')!.requiredInvestment, 3_542_679);
 assertEqual('Independent remaining funding check', s.reconciliationChecks.find((row) => row.label === 'Independent remaining-funding check')!.actual, 2_814_676);
 if (s.reconciliationChecks.some((row) => row.status !== 'OK')) throw new Error('Opening reconciliation contains an unexpected warning.');
+const pendingBooksDate = calculateGayatriFinance({ ...initial, booksCollections: [...initial.booksCollections, { id: 'undated-extra-books', cashPaid: 0, onlinePaid: 580, needsVerification: true }] });
+assertEqual('Undated books receipts flagged for review do not contaminate approved opening totals', pendingBooksDate.booksAndDress, s.booksAndDress);
+assertEqual('Undated books review row does not create a false online balance', pendingBooksDate.onlineInSchool, 0);
 
 // A new fee receipt changes received and pending balances, while expected gross stays fixed.
 const feeAfter = calculateGayatriFinance({ ...initial, feeTransactions: [{ id: 'fee-1', date: '2026-12-09', amount: 10_000, paymentMode: 'Cash' }] });

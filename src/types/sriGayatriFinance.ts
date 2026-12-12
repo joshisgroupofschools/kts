@@ -44,6 +44,7 @@ export interface GayatriBooksCollection {
   remarks?: string;
   sourceRef?: string;
   sourceKey?: string;
+  needsVerification?: boolean;
 }
 
 export interface GayatriFinanceEntry {

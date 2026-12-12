@@ -1845,7 +1845,7 @@ function importChunkHandler(ss, payload) {
 function gayatriFinanceSchema() {
   return {
     SG_FeeOpening: ['id', 'studentName', 'className', 'isActive', 'committedFees', 'cashPaid', 'onlinePaid', 'totalPaid', 'remarks', 'sourceRef', 'sourceKey'],
-    SG_BooksDressHistory: ['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'remarks', 'sourceRef', 'sourceKey'],
+    SG_BooksDressHistory: ['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'remarks', 'sourceRef', 'sourceKey', 'needsVerification'],
     SG_FinanceEntries: ['id', 'date', 'dateIsSnapshot', 'entryType', 'category', 'amount', 'channel', 'paidTo', 'receivedFrom', 'investor', 'transferTo', 'holder', 'againstDate', 'remarks', 'sourceRef', 'sourceKey', 'projectedExpenseId', 'contributionAlreadyRecorded', 'historicalSettled', 'needsVerification', 'isCancelled', 'cancelledAt', 'createdAt', 'updatedAt'],
     SG_Forecasts: ['id', 'month', 'category', 'description', 'amount', 'status', 'paidEntryId', 'paymentAttempt', 'updatedAt'],
     SG_FinanceSettings: ['id', 'openingAsOf', 'jagadishShare', 'rajeshShare', 'jaipalShare', 'updatedAt'],
@@ -2070,6 +2070,19 @@ function gayatriCommitImport(ss, payload) {
     { key: 'forecasts', sheet: 'SG_Forecasts' }
   ];
   var counts = {};
+  var openingBookRefs = {};
+  (Array.isArray(payload.booksCollections) ? payload.booksCollections : []).forEach(function(row) {
+    var receipt = String(row.receiptReference || '').trim().toLowerCase();
+    if (receipt) openingBookRefs[receipt] = true;
+  });
+  var booksSheet = ss.getSheetByName('SG_BooksDressHistory');
+  var existingBooks = getSheetDataAsJson(booksSheet);
+  var booksNeedingDateReview = existingBooks.filter(function(row) {
+    var receipt = String(row.receiptReference || '').trim().toLowerCase();
+    var hasDate = /^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ''));
+    return receipt && !openingBookRefs[receipt] && !hasDate && !(row.needsVerification === true || String(row.needsVerification).toLowerCase() === 'true');
+  }).map(function(row) { row.needsVerification = true; return row; });
+  if (booksNeedingDateReview.length) upsertRows(booksSheet, 1, booksNeedingDateReview);
   maps.forEach(function(map) {
     var sheet = ss.getSheetByName(map.sheet);
     var existing = getSheetDataAsJson(sheet);
