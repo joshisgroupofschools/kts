@@ -568,7 +568,7 @@ function AppWorkspace() {
         10,
         undefined,
         activeSchoolId === 'SRI_GAYATRI' && /school|tuition|academic/i.test(struct.headName)
-          ? [5, 6, 7, 8, 9, 10, 11]
+          ? [5, 6, 7, 8, 9, 10, 11, 12, 13]
           : getTransportMonthsFromRemarks(struct.remarks)
       );
       const existingHeadInstallments = existingStudentInstallments
@@ -617,7 +617,7 @@ function AppWorkspace() {
       feeStructure.id, newStudent.id, feeStructure.headName,
       feeStructure.committedFee, feeStructure.installmentsCount,
       activeSchoolId === 'SRI_GAYATRI' ? 5 : undefined, 10, activeSchoolId === 'SRI_GAYATRI' ? 2026 : undefined,
-      activeSchoolId === 'SRI_GAYATRI' ? [5, 6, 7, 8, 9, 10, 11] : undefined,
+      activeSchoolId === 'SRI_GAYATRI' ? [5, 6, 7, 8, 9, 10, 11, 12, 13] : undefined,
     ) : [];
     const result = await addStudentRepo(scriptUrl, newStudent, structList, instList);
     if (!result.success) throw new Error(result.error || 'Unable to add student to the central database.');
@@ -637,7 +637,7 @@ function AppWorkspace() {
     const newInsts: Installment[] = [];
     const startMonth = activeSchoolId === 'SRI_GAYATRI' ? 5 : undefined;
     const startYear = activeSchoolId === 'SRI_GAYATRI' ? 2026 : undefined;
-    const installmentMonths = activeSchoolId === 'SRI_GAYATRI' ? [5, 6, 7, 8, 9, 10, 11] : undefined;
+    const installmentMonths = activeSchoolId === 'SRI_GAYATRI' ? [5, 6, 7, 8, 9, 10, 11, 12, 13] : undefined;
     const canAutoCommitClassFee = autoCommitClassFee && !!classCfg && activeSchoolId === 'KAKATIYA';
     if (canAutoCommitClassFee && classCfg) {
       newStudents.forEach((st) => {
