@@ -116,6 +116,15 @@ const openingRecord = Object.fromEntries((openingSheet.rows[0] as string[]).map(
 if (openingRecord.committedFees !== 100 || openingSheet.rows.length !== 2) throw new Error('Duplicate import overwrote or duplicated the opening student.');
 if ([...spreadsheet.sheets.keys()].some((name) => !name.startsWith('SG_'))) throw new Error('Sri Gayatri operations created a non-Sri-Gayatri tab.');
 
+const legacyReadSpreadsheet = new MockSpreadsheet();
+const legacyTransactionSheet = new MockSheet(['id', 'date', 'amount', 'paymentMode', 'cashAmount', 'onlineAmount', 'studentId', 'studentName', 'studentRollNo', 'receiptNo', 'referenceNo', 'collectedBy', 'isCancelled']);
+legacyTransactionSheet.appendRow(['sgopening_005', '2026-12-10 12:00', 23000, 'Other', 14700, 8300, 'student-5', 'VIRINCHIT MANIKANTA NAVULURI', 5, 'SGS-2026-00005', 'LEGACY MERGED', 'Workbook opening balance', false]);
+legacyReadSpreadsheet.sheets.set('SG_Transactions', legacyTransactionSheet);
+api.configureSchool({ schoolId: 'SRI_GAYATRI' });
+const legacyRead = respond(api.gayatriGetFinanceData(legacyReadSpreadsheet));
+const returnedLegacy = legacyRead.data.feeTransactions[0];
+if (returnedLegacy.referenceNo !== 'LEGACY MERGED' || returnedLegacy.collectedBy !== 'Workbook opening balance' || returnedLegacy.studentRollNo !== '5') throw new Error('Finance data API omitted fields needed to distinguish merged legacy receipts from new receipts.');
+
 const repairSpreadsheet = new MockSpreadsheet();
 repairSpreadsheet.insertSheet('SG_FinanceImportBatches').appendRow(['id', 'importedAt', 'sourceName', 'sourceHash', 'recordCountsJson', 'reviewConfirmed']);
 repairSpreadsheet.getSheetByName('SG_FinanceImportBatches')!.appendRow(['approved-opening', 'now', 'test', 'hash', '{}', true]);

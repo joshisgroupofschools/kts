@@ -61,7 +61,26 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
   const cancelledCollections = cancelledRows.reduce((sum, row) => sum + (Number(row.totalPaid) || 0), 0);
   const openingActiveCollected = openingFeesPaid - cancelledCollections;
 
-  const liveFeeTransactions = data.feeTransactions.filter((row) => !row.isCancelled && String(row.date || '').slice(0, 10) > data.openingAsOf);
+  const openingByRoll = new Map(feeOpening.map((row) => [String(row.id).replace(/^SG-OPEN-STUDENT-/, ''), row]));
+  const openingByName = new Map<string, typeof feeOpening[number]>();
+  feeOpening.forEach((row) => {
+    const name = row.studentName.trim().toLocaleLowerCase();
+    if (!openingByName.has(name)) openingByName.set(name, row);
+    else openingByName.set(name, undefined as unknown as typeof row);
+  });
+  const liveFeeTransactions = data.feeTransactions
+    .filter((row) => !row.isCancelled && String(row.date || '').slice(0, 10) > data.openingAsOf)
+    .map((row) => {
+      const legacyMerged = String(row.referenceNo || '').trim().toUpperCase() === 'LEGACY MERGED'
+        && String(row.collectedBy || '').trim().toLowerCase() === 'workbook opening balance';
+      if (!legacyMerged) return row;
+      const opening = (row.studentRollNo && openingByRoll.get(String(row.studentRollNo).trim()))
+        || (row.studentName && openingByName.get(row.studentName.trim().toLocaleLowerCase()));
+      if (!opening) return row;
+      const cashAmount = Math.max(0, (Number(row.cashAmount) || 0) - (Number(opening.cashPaid) || 0));
+      const onlineAmount = Math.max(0, (Number(row.onlineAmount) || 0) - (Number(opening.onlinePaid) || 0));
+      return { ...row, amount: cashAmount + onlineAmount, cashAmount, onlineAmount };
+    });
   const liveFees = liveFeeTransactions.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
   const feeCollected = openingFeesPaid + liveFees;
   const activeFeesCollected = openingActiveCollected + liveFees;

@@ -323,9 +323,8 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
           <Card title="Net investment already made" value={rupees(summary.netInvestmentMade)} sub={`Gross less collections taken: ${rupees(summary.grossInvestorInvestment)} − ${rupees(summary.schoolCollectionsTaken)}`} icon={HandCoins} tone="blue" />
           <Card title="Remaining investment" value={rupees(summary.remainingInvestment)} sub="Calculated from transactions and forecasts" icon={BriefcaseBusiness} tone="violet" />
         </div>
-        <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-          <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><SectionHeading title="School collection summary" detail="Fees, cancellations, books and other collections are kept separate." />
-            <div className="space-y-2 text-sm">
+        <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><SectionHeading title="School collection summary" detail="Fees, cancellations, books and other collections are kept separate." />
+            <div className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
               <SummaryLine label="Active committed fees" value={summary.activeCommittedFees} />
               <SummaryLine label="Fees collected (including cancelled students)" value={summary.feesCollected} />
               <SummaryLine label="Cancelled students' collections" value={summary.cancelledStudentCollections} />
@@ -335,12 +334,25 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
               <SummaryLine label="Miscellaneous collections" value={summary.miscellaneousCollections} />
               <SummaryLine label="Expected gross collections" value={summary.expectedGrossCollections} bold />
             </div>
-          </section>
-          <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><SectionHeading title="Investor summary" detail="25:25:50 split · collection handovers reduce net investment." />
-            <TableShell><thead><tr>{['Investor','Share','Gross invested','Collections taken','Net invested','Yet to invest'].map(th)}</tr></thead><tbody>{summary.investors.map((row) => <tr key={row.name}>{td(row.name,'font-bold')}{td(`${row.share * 100}%`)}{td(rupees(row.grossInvested))}{td(rupees(row.collectionsTaken))}{td(rupees(row.netInvested),'font-bold text-emerald-700')}{td(rupees(row.remainingInvestment),'font-bold')}</tr>)}</tbody></TableShell>
-            <p className="mt-3 rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-600">Named handovers: Mr. Joshi → Jagadish · Mr. Rajesh → Rajesh · Mr. Jaipal → Jaipal. Unspent investor funds are tracked separately from spending.</p>
-          </section>
-        </div>
+        </section>
+        <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><SectionHeading title="Investor summary" detail="25:25:50 split · collection handovers reduce net investment. All investor totals are shown in the last row." />
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full table-fixed border-collapse text-[10px] leading-tight sm:text-[11px]">
+              <colgroup><col style={{ width: '14%' }} /><col style={{ width: '7%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} /><col style={{ width: '13%' }} /><col style={{ width: '13%' }} /><col style={{ width: '13%' }} /><col style={{ width: '12%' }} /></colgroup>
+              <thead><tr>{['Investor','Share','Must invest','Gross invested','Collections taken','Net invested','Yet to invest','Monthly average'].map((label) => <th key={label} scope="col" className="border-b border-slate-200 bg-slate-50 px-1.5 py-2.5 text-right font-bold text-slate-600 first:text-left sm:px-2">{label}</th>)}</tr></thead>
+              <tbody>{summary.investors.map((row) => <tr key={row.name}>
+                <td className="whitespace-nowrap border-b border-slate-100 px-1.5 py-2.5 font-bold text-slate-800 sm:px-2">{row.name}</td>
+                <td className="whitespace-nowrap border-b border-slate-100 px-1.5 py-2.5 text-right text-slate-700 sm:px-2">{row.share * 100}%</td>
+                {[row.requiredInvestment,row.grossInvested,row.collectionsTaken,row.netInvested,row.remainingInvestment,row.monthlyAverage].map((amount, index) => <td key={`${row.name}-${index}`} className={`whitespace-nowrap border-b border-slate-100 px-1.5 py-2.5 text-right text-slate-700 sm:px-2 ${index === 3 || index === 4 ? 'font-bold text-emerald-700' : ''}`}>{rupees(amount)}</td>)}
+              </tr>)}</tbody>
+              <tfoot><tr className="bg-emerald-50 font-extrabold text-slate-900">
+                <td className="whitespace-nowrap px-1.5 py-2.5 sm:px-2">Total</td><td className="whitespace-nowrap px-1.5 py-2.5 text-right sm:px-2">100%</td>
+                {[summary.netInvestmentRequired,summary.grossInvestorInvestment,summary.schoolCollectionsTaken,summary.netInvestmentMade,summary.remainingInvestment,summary.investors.reduce((sum, row) => sum + row.monthlyAverage, 0)].map((amount, index) => <td key={`total-${index}`} className="whitespace-nowrap px-1.5 py-2.5 text-right sm:px-2">{rupees(amount)}</td>)}
+              </tr></tfoot>
+            </table>
+          </div>
+          <p className="mt-3 rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-600">Named handovers: Mr. Joshi → Jagadish · Mr. Rajesh → Rajesh · Mr. Jaipal → Jaipal.</p>
+        </section>
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><SectionHeading title="Quick account movement" />
           <div className="grid gap-3 md:grid-cols-2"><div className="rounded-xl bg-blue-50 p-3"><div className="mb-2 font-bold text-blue-900">Cash</div><SummaryLine label="Received" value={summary.cashCollected} /><SummaryLine label="School expenses" value={-summary.cashExpenses} /><SummaryLine label="Handed to investors" value={-summary.cashHandovers} /><SummaryLine label="Cash in school" value={summary.cashInSchool} bold /></div><div className="rounded-xl bg-violet-50 p-3"><div className="mb-2 font-bold text-violet-900">Online</div><SummaryLine label="Received" value={summary.onlineCollected} /><SummaryLine label="School expenses" value={-summary.onlineExpenses} /><SummaryLine label="Handed to investors" value={-summary.onlineHandovers} /><SummaryLine label="Online in school" value={summary.onlineInSchool} bold /></div></div>
         </section>

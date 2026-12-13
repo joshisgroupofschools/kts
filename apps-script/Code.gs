@@ -1887,7 +1887,11 @@ function gayatriGetFinanceData(ss) {
       cashAmount: Number(row.cashAmount || 0),
       onlineAmount: Number(row.onlineAmount || 0),
       studentId: String(row.studentId || ''),
+      studentName: String(row.studentName || ''),
+      studentRollNo: String(row.studentRollNo || ''),
       receiptNo: String(row.receiptNo || ''),
+      referenceNo: String(row.referenceNo || ''),
+      collectedBy: String(row.collectedBy || ''),
       isCancelled: row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true'
     };
   });

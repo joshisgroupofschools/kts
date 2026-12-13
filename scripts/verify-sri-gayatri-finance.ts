@@ -93,6 +93,30 @@ const splitFee = calculateGayatriFinance({ ...initial, feeTransactions: [{ id: '
 assertEqual('Split fee is not counted twice as cash', splitFee.cashInSchool, 21_160);
 assertEqual('Split fee online portion is tracked', splitFee.onlineInSchool, 4_000);
 
+const legacyBaseRows = [
+  { studentName: 'VIRINCHIT MANIKANTA NAVULURI', roll: '5', total: 19_000, cash: 10_700, online: 8_300, current: 23_000, currentCash: 14_700, currentOnline: 8_300 },
+  { studentName: 'SRIHARSHA', roll: '6', total: 8_000, cash: 6_100, online: 1_900, current: 12_000, currentCash: 10_100, currentOnline: 1_900 },
+  { studentName: 'AYANK D.CHOWDANAR', roll: '7', total: 19_000, cash: 0, online: 19_000, current: 24_000, currentCash: 0, currentOnline: 24_000 },
+  { studentName: 'G.RISHITHA', roll: '15', total: 19_000, cash: 16_000, online: 3_000, current: 24_000, currentCash: 16_000, currentOnline: 8_000 },
+  { studentName: 'G.KOUSHIK', roll: '16', total: 16_000, cash: 14_000, online: 2_000, current: 21_000, currentCash: 14_000, currentOnline: 7_000 },
+  { studentName: 'SRIMANI', roll: '19', total: 9_000, cash: 4_000, online: 5_000, current: 13_000, currentCash: 8_000, currentOnline: 5_000 },
+  { studentName: 'M.JESHWIN', roll: '39', total: 13_000, cash: 8_000, online: 5_000, current: 19_000, currentCash: 8_000, currentOnline: 11_000 },
+  { studentName: 'MOHAMMAD ADBUL AARHAN', roll: '46', total: 18_000, cash: 0, online: 18_000, current: 22_000, currentCash: 0, currentOnline: 22_000 },
+  { studentName: 'MOHAMMAD ADBUL AARYAN', roll: '47', total: 18_000, cash: 0, online: 18_000, current: 22_000, currentCash: 0, currentOnline: 22_000 },
+];
+const legacyFixture: GayatriFinanceData = {
+  openingAsOf: '2026-12-08',
+  studentOpening: legacyBaseRows.map((row) => ({ id: `SG-OPEN-STUDENT-${row.roll}`, studentName: row.studentName, className: '', isActive: true, committedFees: row.total, totalPaid: row.total, cashPaid: row.cash, onlinePaid: row.online })),
+  feeTransactions: legacyBaseRows.map((row) => ({ id: `legacy-${row.roll}`, date: row.roll === '5' || row.roll === '7' || row.roll === '46' || row.roll === '47' ? '2026-12-10' : '2026-12-09', amount: row.current, paymentMode: 'Other', cashAmount: row.currentCash, onlineAmount: row.currentOnline, studentRollNo: row.roll, studentName: row.studentName, referenceNo: 'LEGACY MERGED', collectedBy: 'Workbook opening balance' })),
+  booksCollections: [], entries: [], forecasts: [],
+};
+const legacyAfter = calculateGayatriFinance(legacyFixture);
+const legacyBefore = calculateGayatriFinance({ ...legacyFixture, feeTransactions: [] });
+assertEqual('Legacy merged totals contribute only amounts above each student opening balance', legacyAfter.feesCollected, 180_000);
+assertEqual('Legacy merged row cash delta is counted once', legacyAfter.cashCollected - legacyBefore.cashCollected, 12_000);
+assertEqual('Legacy merged row online delta is counted once', legacyAfter.onlineCollected - legacyBefore.onlineCollected, 29_000);
+assertEqual('Legacy merged row total subsequent delta is ₹41,000', legacyAfter.totalCollectionsReceived - legacyBefore.totalCollectionsReceived, 41_000);
+
 // Paying an already forecast cost moves it from pending to actual without changing total project cost.
 const movedEntries = [...initial.entries, { id: 'paid-rent', date: '2026-12-10', entryType: 'SCHOOL_EXPENSE', category: 'Rent', amount: 10_000, channel: 'Cash', remarks: 'Paid forecast', projectedExpenseId: 'dec' } as GayatriFinanceEntry];
 const forecastAfter = calculateGayatriFinance({ ...initial, entries: movedEntries, forecasts: initial.forecasts.map((row) => row.id === 'dec' ? { ...row, amount: row.amount - 10_000 } : row) });

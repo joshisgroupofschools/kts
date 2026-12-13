@@ -46,6 +46,9 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
       amount: Number(row.amount || 0),
       cashAmount: Number(row.cashAmount || 0),
       onlineAmount: Number(row.onlineAmount || 0),
+      studentRollNo: String(row.studentRollNo || ''),
+      referenceNo: String(row.referenceNo || ''),
+      collectedBy: String(row.collectedBy || ''),
       isCancelled: boolean(row.isCancelled),
     })),
     booksCollections: (input?.booksCollections || []).map((row: any) => ({

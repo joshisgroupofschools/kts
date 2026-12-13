@@ -89,7 +89,7 @@ export interface GayatriForecast {
 export interface GayatriFinanceData {
   openingAsOf: string;
   studentOpening: GayatriStudentOpening[];
-  feeTransactions: Array<{ id: string; date: string; amount: number; paymentMode: string; cashAmount?: number; onlineAmount?: number; studentId?: string; isCancelled?: boolean }>;
+  feeTransactions: Array<{ id: string; date: string; amount: number; paymentMode: string; cashAmount?: number; onlineAmount?: number; studentId?: string; studentName?: string; studentRollNo?: string; receiptNo?: string; referenceNo?: string; collectedBy?: string; isCancelled?: boolean }>;
   booksCollections: GayatriBooksCollection[];
   entries: GayatriFinanceEntry[];
   forecasts: GayatriForecast[];
