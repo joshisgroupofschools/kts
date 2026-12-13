@@ -117,6 +117,14 @@ export interface GayatriFinanceSummary {
   openingCashInSchool: number;
   openingOnlineInSchool: number;
   investorFundedExpenses: number;
+  investorExpenseAttribution: Record<GayatriInvestor, number>;
+  investorExpensePools: Array<{
+    holder: GayatriInvestor;
+    amount: number;
+    entryCount: number;
+    allocations: Record<GayatriInvestor, number>;
+  }>;
+  unattributedInvestorExpenses: number;
   totalActualExpenses: number;
   pendingForecasts: number;
   projectedProjectExpenditure: number;

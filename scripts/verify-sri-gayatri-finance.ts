@@ -18,6 +18,8 @@ const initial: GayatriFinanceData = {
     { id: 'jag-expenses', date: '', historicalSettled: true, contributionAlreadyRecorded: true, entryType: 'INVESTOR_EXPENSE', category: 'Historical itemized investor expenses', amount: 827_389, channel: 'Unknown', investor: 'Jagadish', holder: 'Jagadish', remarks: 'Opening reconciliation fixture.' },
     { id: 'raj-expenses', date: '', historicalSettled: true, contributionAlreadyRecorded: true, entryType: 'INVESTOR_EXPENSE', category: 'Historical itemized investor expenses', amount: 2_227_076, channel: 'Unknown', holder: 'Rajesh', remarks: 'Opening reconciliation fixture.' },
     { id: 'jai-expenses', date: '', historicalSettled: true, contributionAlreadyRecorded: true, entryType: 'INVESTOR_EXPENSE', category: 'Historical itemized investor expenses', amount: 2_017_045, channel: 'Unknown', investor: 'Jaipal', holder: 'Jaipal', remarks: 'Opening reconciliation fixture.' },
+    { id: 'jag-transfer-to-raj', date: '', historicalSettled: true, entryType: 'INVESTOR_TRANSFER', category: 'Historical investor transfer', amount: 415_000, channel: 'Unknown', investor: 'Jagadish', holder: 'Jagadish', transferTo: 'Rajesh', remarks: 'Opening pool attribution fixture.' },
+    { id: 'jai-transfer-to-raj', date: '', historicalSettled: true, entryType: 'INVESTOR_TRANSFER', category: 'Historical investor transfer', amount: 200_000, channel: 'Unknown', investor: 'Jaipal', holder: 'Jaipal', transferTo: 'Rajesh', remarks: 'Opening pool attribution fixture.' },
     { id: 'joshi', date: '2026-12-08', dateIsSnapshot: true, entryType: 'SCHOOL_HANDOVER', category: 'Opening cash handover', amount: 25_000, channel: 'Cash', investor: 'Jagadish', holder: 'Jagadish', remarks: 'Opening fixture.' },
     { id: 'rajesh-cash', date: '2026-12-08', dateIsSnapshot: true, entryType: 'SCHOOL_HANDOVER', category: 'Opening cash handover', amount: 50_000, channel: 'Cash', investor: 'Rajesh', holder: 'Rajesh', remarks: 'Opening fixture.' },
     { id: 'rajesh-online', date: '2026-12-08', dateIsSnapshot: true, entryType: 'SCHOOL_HANDOVER', category: 'Opening online handover', amount: 667_449, channel: 'Online', investor: 'Rajesh', holder: 'Rajesh', remarks: 'Opening fixture.' },
@@ -64,6 +66,25 @@ assertEqual('Opening cash balance', s.openingCashInSchool, 15_160);
 assertEqual('Opening online balance', s.openingOnlineInSchool, 0);
 assertEqual('School expenses', s.cashExpenses, 197_610);
 assertEqual('Investor funded expenses', s.investorFundedExpenses, 5_071_510);
+assertEqual('Jagadish funded expenses including Rajesh-held pool allocation', s.investorExpenseAttribution.Jagadish, 1_242_389);
+assertEqual('Rajesh funded expenses including his own share of paid pool', s.investorExpenseAttribution.Rajesh, 1_612_076);
+assertEqual('Jaipal funded expenses including Rajesh-held pool allocation', s.investorExpenseAttribution.Jaipal, 2_217_045);
+assertEqual('Shared Rajesh-paid historical expense pool', s.investorExpensePools.find((pool) => pool.holder === 'Rajesh')!.amount, 2_227_076);
+assertEqual('Rajesh pool allocation from Jagadish transfer', s.investorExpensePools.find((pool) => pool.holder === 'Rajesh')!.allocations.Jagadish, 415_000);
+assertEqual('Rajesh pool allocation from Rajesh own funds', s.investorExpensePools.find((pool) => pool.holder === 'Rajesh')!.allocations.Rajesh, 1_612_076);
+assertEqual('Rajesh pool allocation from Jaipal transfer', s.investorExpensePools.find((pool) => pool.holder === 'Rajesh')!.allocations.Jaipal, 200_000);
+assertEqual('Sum of source attributed project expenses', Object.values(s.investorExpenseAttribution).reduce((sum, amount) => sum + amount, 0), s.investorFundedExpenses);
+assertEqual('All opening investors have no unassigned expense source', s.unattributedInvestorExpenses, 0);
+assertEqual('Gross investor accounts tally to contribution ledger', s.investors.reduce((sum, row) => sum + row.grossInvested, 0), s.grossInvestorInvestment);
+assertEqual('School expense/refund detail tally', initial.entries.filter((entry) => ['SCHOOL_EXPENSE', 'REFUND'].includes(entry.entryType)).reduce((sum, entry) => sum + entry.amount, 0), s.cashExpenses + s.onlineExpenses);
+assertEqual('Individual school handovers tally', initial.entries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER').reduce((sum, entry) => sum + entry.amount, 0), s.schoolCollectionsTaken);
+assertEqual('Pending forecast rows tally', initial.forecasts.filter((row) => row.status === 'PENDING').reduce((sum, row) => sum + row.amount, 0), s.pendingForecasts);
+if (s.reconciliationChecks.some((check) => check.status !== 'OK')) throw new Error('Cross-section opening financial reconciliation has a mismatch.');
+const unassignedExpense = calculateGayatriFinance({ ...initial, entries: [...initial.entries, { id: 'unassigned-investor-expense', date: '2026-12-09', entryType: 'INVESTOR_EXPENSE', category: 'Unknown funder test', amount: 1234, channel: 'Unknown', holder: 'Rajesh', remarks: 'Unassigned source test.' }] });
+assertEqual('Unassigned source is visible instead of silently attributed', unassignedExpense.unattributedInvestorExpenses, 1234);
+if (unassignedExpense.reconciliationChecks.find((check) => check.label === 'Unattributed investor expenses')?.status !== 'REVIEW') throw new Error('Unassigned investor funding source did not fail reconciliation.');
+const noTransferEffect = calculateGayatriFinance({ ...initial, entries: initial.entries.filter((entry) => !['jag-transfer-to-raj', 'jai-transfer-to-raj'].includes(entry.id)) });
+assertEqual('Transfers do not count as expenses', noTransferEffect.investorFundedExpenses, s.investorFundedExpenses);
 assertEqual('Actual expenditure', s.totalActualExpenses, 5_269_120);
 assertEqual('Pending forecast', s.pendingForecasts, 3_322_381);
 assertEqual('Projected project expenditure', s.projectedProjectExpenditure, 8_591_501);

@@ -79,6 +79,10 @@ assert.equal(getInstallmentDisplayName('Annual Day Fees', 1, 1, '2026-12-09'), '
 const annualDayInstallment = generateInstallments('annual-fee', 'student', 'Annual Day Fees', 1500, 1, undefined, 10, 2026)[0];
 assert.equal(annualDayInstallment.amount, 1500);
 assert.equal(annualDayInstallment.dueDate, '2026-12-09');
+const gayatriJuneToFebruary = generateInstallments('sg-school-fee', 'sg-student', 'School Fees', 9000, 9, 5, 10, 2026, [5, 6, 7, 8, 9, 10, 11, 12, 13]);
+assert.deepEqual(gayatriJuneToFebruary.map((row) => row.dueDate), ['2026-06-10', '2026-07-10', '2026-08-10', '2026-09-10', '2026-10-10', '2026-11-10', '2026-12-10', '2027-01-10', '2027-02-10']);
+const kakatiyaDefaultTuition = generateInstallments('kts-tuition-fee', 'kts-student', 'School Tuition', 7000, 7, undefined, 10, 2026);
+assert.deepEqual(kakatiyaDefaultTuition.map((row) => row.dueDate), ['2026-07-10', '2026-08-10', '2026-09-10', '2026-10-10', '2026-11-10', '2026-12-10', '2027-01-10']);
 const novemberAnnualDecemberOrder = [
   { id: 'nov-school', headName: 'School Fees', installmentNumber: 5, totalInstallments: 7, dueDate: '2026-11-10', amount: 1000, balanceAmount: 1000 },
   { id: 'nov-transport', headName: 'Transport', installmentNumber: 6, totalInstallments: 10, dueDate: '2026-11-10', amount: 600, balanceAmount: 600 },

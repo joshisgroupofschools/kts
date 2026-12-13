@@ -139,6 +139,47 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
   const investorExpenses = entries.filter((entry) => entry.entryType === 'INVESTOR_EXPENSE');
   const investorContributions = entries.filter((entry) => entry.entryType === 'INVESTOR_CONTRIBUTION');
   const investorFundedExpenses = investorExpenses.reduce((sum, entry) => sum + amountOf(entry), 0);
+  const investorExpenseAttribution: Record<GayatriInvestor, number> = { Jagadish: 0, Rajesh: 0, Jaipal: 0 };
+  const investorExpensePools: GayatriFinanceSummary['investorExpensePools'] = [];
+  let unattributedInvestorExpenses = 0;
+  const historicalUnassignedByHolder = new Map<GayatriInvestor, GayatriFinanceEntry[]>();
+  investorExpenses.forEach((entry) => {
+    if (INVESTORS.includes(entry.investor as GayatriInvestor)) {
+      investorExpenseAttribution[entry.investor as GayatriInvestor] += amountOf(entry);
+      return;
+    }
+    if (entry.historicalSettled && entry.contributionAlreadyRecorded && INVESTORS.includes(entry.holder as GayatriInvestor)) {
+      const holder = entry.holder as GayatriInvestor;
+      historicalUnassignedByHolder.set(holder, [...(historicalUnassignedByHolder.get(holder) || []), entry]);
+      return;
+    }
+    unattributedInvestorExpenses += amountOf(entry);
+  });
+  historicalUnassignedByHolder.forEach((poolEntries, holder) => {
+    const poolAmount = poolEntries.reduce((sum, entry) => sum + amountOf(entry), 0);
+    const allocations: Record<GayatriInvestor, number> = { Jagadish: 0, Rajesh: 0, Jaipal: 0 };
+    let remainingPool = poolAmount;
+    // Historical PDF rows identify who paid the expense, while transfer rows identify
+    // who originally supplied that holder's shared funding pool. Keep the itemized rows
+    // intact; attribute the pool at holder level because the PDF does not link funders
+    // to individual receipts.
+    const sourceTransfers = entries
+      .filter((entry) => entry.entryType === 'INVESTOR_TRANSFER' && entry.historicalSettled && entry.transferTo === holder && entry.investor && entry.investor !== holder)
+      .reduce((totals, entry) => {
+        const source = entry.investor as GayatriInvestor;
+        totals[source] += amountOf(entry);
+        return totals;
+      }, { Jagadish: 0, Rajesh: 0, Jaipal: 0 } as Record<GayatriInvestor, number>);
+    INVESTORS.forEach((source) => {
+      const allocated = Math.min(remainingPool, sourceTransfers[source]);
+      allocations[source] += allocated;
+      investorExpenseAttribution[source] += allocated;
+      remainingPool -= allocated;
+    });
+    allocations[holder] += remainingPool;
+    investorExpenseAttribution[holder] += remainingPool;
+    investorExpensePools.push({ holder, amount: poolAmount, entryCount: poolEntries.length, allocations });
+  });
   const totalInvestorContributions = investorContributions.reduce((sum, entry) => sum + amountOf(entry), 0);
   const notPreviouslyContributedExpenses = investorExpenses.filter((entry) => !entry.contributionAlreadyRecorded).reduce((sum, entry) => sum + amountOf(entry), 0);
   const grossInvestorInvestment = totalInvestorContributions + notPreviouslyContributedExpenses;
@@ -190,6 +231,14 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
     { label: 'Cash account', expected: cashCollected - cashExpenses - cashHandovers, actual: cashInSchool },
     { label: 'Online account', expected: onlineCollected - onlineExpenses - onlineHandovers, actual: onlineInSchool },
     { label: 'Investor account total', expected: grossInvestorInvestment - schoolCollectionsTaken, actual: investorRows.reduce((sum, row) => sum + row.netInvested, 0) },
+    { label: 'Investor expense detail allocation', expected: investorFundedExpenses, actual: Object.values(investorExpenseAttribution).reduce((sum, amount) => sum + amount, 0) + unattributedInvestorExpenses },
+    { label: 'Unattributed investor expenses', expected: 0, actual: unattributedInvestorExpenses },
+    { label: 'Investor account gross total', expected: grossInvestorInvestment, actual: investorRows.reduce((sum, row) => sum + row.grossInvested, 0) },
+    { label: 'School expense ledger total', expected: totalSchoolExpenses, actual: entries.filter((entry) => ['SCHOOL_EXPENSE', 'REFUND'].includes(entry.entryType)).reduce((sum, entry) => sum + amountOf(entry), 0) },
+    { label: 'School handover detail total', expected: schoolCollectionsTaken, actual: entries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER').reduce((sum, entry) => sum + amountOf(entry), 0) },
+    { label: 'Cash transaction balance', expected: cashCollected - cashExpenses - cashHandovers, actual: cashInSchool },
+    { label: 'Online transaction balance', expected: onlineCollected - onlineExpenses - onlineHandovers, actual: onlineInSchool },
+    { label: 'Pending forecast records', expected: pendingForecasts, actual: data.forecasts.filter((row) => row.status === 'PENDING').reduce((sum, row) => sum + (Number(row.amount) || 0), 0) },
     { label: 'Investor funding shares', expected: netInvestmentRequired, actual: investorRows.reduce((sum, row) => sum + row.requiredInvestment, 0) },
     { label: 'Project cost', expected: totalActualExpenses + pendingForecasts, actual: projectedProjectExpenditure },
     { label: 'Independent remaining-funding check', expected: remainingInvestment, actual: independentlyCalculatedRemaining },
@@ -216,6 +265,9 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
     openingCashInSchool,
     openingOnlineInSchool,
     investorFundedExpenses,
+    investorExpenseAttribution,
+    investorExpensePools,
+    unattributedInvestorExpenses,
     totalActualExpenses,
     pendingForecasts,
     projectedProjectExpenditure,
