@@ -37,6 +37,7 @@ function assertEqual(label: string, actual: number, expected: number) {
 }
 
 const s = calculateGayatriFinance(initial);
+const calculateInFuture = (data: GayatriFinanceData) => calculateGayatriFinance(data, 6, '2026-12-13');
 const bookMatch = compareGayatriBooksImport(
   [
     { id: 'book-1', receiptReference: '001', cashPaid: 100, onlinePaid: 0 },
@@ -80,14 +81,21 @@ assertEqual('School expense/refund detail tally', initial.entries.filter((entry)
 assertEqual('Individual school handovers tally', initial.entries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER').reduce((sum, entry) => sum + entry.amount, 0), s.schoolCollectionsTaken);
 assertEqual('Pending forecast rows tally', initial.forecasts.filter((row) => row.status === 'PENDING').reduce((sum, row) => sum + row.amount, 0), s.pendingForecasts);
 if (s.reconciliationChecks.some((check) => check.status !== 'OK')) throw new Error('Cross-section opening financial reconciliation has a mismatch.');
-const unassignedExpense = calculateGayatriFinance({ ...initial, entries: [...initial.entries, { id: 'unassigned-investor-expense', date: '2026-12-09', entryType: 'INVESTOR_EXPENSE', category: 'Unknown funder test', amount: 1234, channel: 'Unknown', holder: 'Rajesh', remarks: 'Unassigned source test.' }] });
+const unassignedExpense = calculateInFuture({ ...initial, entries: [...initial.entries, { id: 'unassigned-investor-expense', date: '2026-12-09', entryType: 'INVESTOR_EXPENSE', category: 'Unknown funder test', amount: 1234, channel: 'Unknown', holder: 'Rajesh', remarks: 'Unassigned source test.' }] });
 assertEqual('Unassigned source is visible instead of silently attributed', unassignedExpense.unattributedInvestorExpenses, 1234);
 if (unassignedExpense.reconciliationChecks.find((check) => check.label === 'Unattributed investor expenses')?.status !== 'REVIEW') throw new Error('Unassigned investor funding source did not fail reconciliation.');
-const noTransferEffect = calculateGayatriFinance({ ...initial, entries: initial.entries.filter((entry) => !['jag-transfer-to-raj', 'jai-transfer-to-raj'].includes(entry.id)) });
+const noTransferEffect = calculateInFuture({ ...initial, entries: initial.entries.filter((entry) => !['jag-transfer-to-raj', 'jai-transfer-to-raj'].includes(entry.id)) });
 assertEqual('Transfers do not count as expenses', noTransferEffect.investorFundedExpenses, s.investorFundedExpenses);
 assertEqual('Actual expenditure', s.totalActualExpenses, 5_269_120);
 assertEqual('Pending forecast', s.pendingForecasts, 3_322_381);
 assertEqual('Projected project expenditure', s.projectedProjectExpenditure, 8_591_501);
+const postCutoffForecastPayment: GayatriFinanceEntry = { id: 'post-cutoff-forecast-payment', date: '2026-12-13', entryType: 'SCHOOL_EXPENSE', category: 'Salaries', amount: 222_381, channel: 'Cash', paidTo: 'Test payroll', remarks: 'Post-cutoff scenario', projectedExpenseId: 'dec' };
+const forecastPaidAfterCutoff = calculateGayatriFinance({ ...initial, entries: [...initial.entries, postCutoffForecastPayment], forecasts: initial.forecasts.map((row) => row.id === 'dec' ? { ...row, status: 'PAID' as const, paidEntryId: postCutoffForecastPayment.id } : row) });
+assertEqual('Post-cutoff forecast payment leaves 08-Dec pending forecast unchanged', forecastPaidAfterCutoff.pendingForecasts, s.pendingForecasts);
+assertEqual('Post-cutoff forecast payment leaves 08-Dec project position unchanged', forecastPaidAfterCutoff.projectedProjectExpenditure, s.projectedProjectExpenditure);
+const openingForecastPayment = { ...postCutoffForecastPayment, id: 'opening-forecast-payment', date: '2026-12-08' };
+const forecastPaidByCutoff = calculateGayatriFinance({ ...initial, entries: [...initial.entries, openingForecastPayment], forecasts: initial.forecasts.map((row) => row.id === 'dec' ? { ...row, status: 'PAID' as const, paidEntryId: openingForecastPayment.id } : row) });
+assertEqual('Forecast paid by cutoff moves from pending to actual once', forecastPaidByCutoff.projectedProjectExpenditure, s.projectedProjectExpenditure);
 assertEqual('Net investment required', s.netInvestmentRequired, 7_085_358);
 assertEqual('School collections taken', s.schoolCollectionsTaken, 800_828);
 assertEqual('Net investment made', s.netInvestmentMade, 4_270_682);
@@ -98,19 +106,19 @@ assertEqual('Rajesh required share', s.investors.find((row) => row.name === 'Raj
 assertEqual('Jaipal required share', s.investors.find((row) => row.name === 'Jaipal')!.requiredInvestment, 3_542_679);
 assertEqual('Independent remaining funding check', s.reconciliationChecks.find((row) => row.label === 'Independent remaining-funding check')!.actual, 2_814_676);
 if (s.reconciliationChecks.some((row) => row.status !== 'OK')) throw new Error('Opening reconciliation contains an unexpected warning.');
-const pendingBooksDate = calculateGayatriFinance({ ...initial, booksCollections: [...initial.booksCollections, { id: 'undated-extra-books', cashPaid: 0, onlinePaid: 580, needsVerification: true }] });
+const pendingBooksDate = calculateInFuture({ ...initial, booksCollections: [...initial.booksCollections, { id: 'undated-extra-books', cashPaid: 0, onlinePaid: 580, needsVerification: true }] });
 assertEqual('Undated books receipts flagged for review do not contaminate approved opening totals', pendingBooksDate.booksAndDress, s.booksAndDress);
 assertEqual('Undated books review row does not create a false online balance', pendingBooksDate.onlineInSchool, 0);
 
 // A new fee receipt changes received and pending balances, while expected gross stays fixed.
-const feeAfter = calculateGayatriFinance({ ...initial, feeTransactions: [{ id: 'fee-1', date: '2026-12-09', amount: 10_000, paymentMode: 'Cash' }] });
+const feeAfter = calculateInFuture({ ...initial, feeTransactions: [{ id: 'fee-1', date: '2026-12-09', amount: 10_000, paymentMode: 'Cash' }] });
 assertEqual('New fee increases received', feeAfter.totalCollectionsReceived, 1_023_598);
 assertEqual('New fee decreases pending', feeAfter.activeFeesPending, 482_545);
 assertEqual('New fee leaves expected gross fixed', feeAfter.expectedGrossCollections, s.expectedGrossCollections);
 assertEqual('New cash appears in school balance', feeAfter.cashInSchool, 25_160);
 assertEqual('New cash receipt leaves 08-Dec opening unchanged', feeAfter.openingCashInSchool, 15_160);
 
-const splitFee = calculateGayatriFinance({ ...initial, feeTransactions: [{ id: 'split-fee', date: '2026-12-09', amount: 10_000, paymentMode: 'Cash + UPI', cashAmount: 6_000, onlineAmount: 4_000 }] });
+const splitFee = calculateInFuture({ ...initial, feeTransactions: [{ id: 'split-fee', date: '2026-12-09', amount: 10_000, paymentMode: 'Cash + UPI', cashAmount: 6_000, onlineAmount: 4_000 }] });
 assertEqual('Split fee is not counted twice as cash', splitFee.cashInSchool, 21_160);
 assertEqual('Split fee online portion is tracked', splitFee.onlineInSchool, 4_000);
 
@@ -131,8 +139,12 @@ const legacyFixture: GayatriFinanceData = {
   feeTransactions: legacyBaseRows.map((row) => ({ id: `legacy-${row.roll}`, date: row.roll === '5' || row.roll === '7' || row.roll === '46' || row.roll === '47' ? '2026-12-10' : '2026-12-09', amount: row.current, paymentMode: 'Other', cashAmount: row.currentCash, onlineAmount: row.currentOnline, studentRollNo: row.roll, studentName: row.studentName, referenceNo: 'LEGACY MERGED', collectedBy: 'Workbook opening balance' })),
   booksCollections: [], entries: [], forecasts: [],
 };
-const legacyAfter = calculateGayatriFinance(legacyFixture);
-const legacyBefore = calculateGayatriFinance({ ...legacyFixture, feeTransactions: [] });
+const legacyAfter = calculateInFuture(legacyFixture);
+const legacyBefore = calculateInFuture({ ...legacyFixture, feeTransactions: [] });
+const legacyAtOpening = calculateGayatriFinance(legacyFixture);
+assertEqual('08-Dec opening statement excludes all later merged fee rows', legacyAtOpening.feesCollected, legacyBefore.feesCollected);
+assertEqual('08-Dec opening cash remains unchanged by later receipts', legacyAtOpening.cashInSchool, legacyBefore.cashInSchool);
+assertEqual('08-Dec opening online remains unchanged by later receipts', legacyAtOpening.onlineInSchool, legacyBefore.onlineInSchool);
 assertEqual('Legacy merged totals contribute only amounts above each student opening balance', legacyAfter.feesCollected, 180_000);
 assertEqual('Legacy merged row cash delta is counted once', legacyAfter.cashCollected - legacyBefore.cashCollected, 12_000);
 assertEqual('Legacy merged row online delta is counted once', legacyAfter.onlineCollected - legacyBefore.onlineCollected, 29_000);
@@ -140,12 +152,12 @@ assertEqual('Legacy merged row total subsequent delta is ₹41,000', legacyAfter
 
 // Paying an already forecast cost moves it from pending to actual without changing total project cost.
 const movedEntries = [...initial.entries, { id: 'paid-rent', date: '2026-12-10', entryType: 'SCHOOL_EXPENSE', category: 'Rent', amount: 10_000, channel: 'Cash', remarks: 'Paid forecast', projectedExpenseId: 'dec' } as GayatriFinanceEntry];
-const forecastAfter = calculateGayatriFinance({ ...initial, entries: movedEntries, forecasts: initial.forecasts.map((row) => row.id === 'dec' ? { ...row, amount: row.amount - 10_000 } : row) });
+const forecastAfter = calculateInFuture({ ...initial, entries: movedEntries, forecasts: initial.forecasts.map((row) => row.id === 'dec' ? { ...row, amount: row.amount - 10_000 } : row) });
 assertEqual('Paid forecast does not duplicate project cost', forecastAfter.projectedProjectExpenditure, s.projectedProjectExpenditure);
 
 // Transfers move custody only. They do not create extra investment or project expenditure.
 const transfer: GayatriFinanceEntry = { id: 'transfer', date: '2026-12-11', entryType: 'INVESTOR_TRANSFER', category: 'Investor transfer', amount: 10_000, channel: 'Online', investor: 'Jagadish', holder: 'Jagadish', transferTo: 'Rajesh', remarks: 'Transfer for school payment' };
-const transferAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, transfer] });
+const transferAfter = calculateInFuture({ ...initial, entries: [...initial.entries, transfer] });
 assertEqual('Investor transfer does not increase gross investment', transferAfter.grossInvestorInvestment, s.grossInvestorInvestment);
 assertEqual('Investor transfer does not increase project cost', transferAfter.projectedProjectExpenditure, s.projectedProjectExpenditure);
 assertEqual('Investor transfer does not change investor funding need', transferAfter.remainingInvestment, s.remainingInvestment);
@@ -157,77 +169,77 @@ const entry = (overrides: Partial<GayatriFinanceEntry> & Pick<GayatriFinanceEntr
 
 // New admission changes the committed and pending fee totals without touching opening rows.
 const newStudent = { id: 'new-student', studentName: 'Test only', className: 'Nursery', isActive: true, committedFees: 27_000, cashPaid: 0, onlinePaid: 0, totalPaid: 0 };
-const admissionAfter = calculateGayatriFinance({ ...initial, studentOpening: [...initial.studentOpening, newStudent] });
+const admissionAfter = calculateInFuture({ ...initial, studentOpening: [...initial.studentOpening, newStudent] });
 assertEqual('New admission increases committed fees', admissionAfter.activeCommittedFees, s.activeCommittedFees + 27_000);
 assertEqual('New admission increases pending fees', admissionAfter.activeFeesPending, s.activeFeesPending + 27_000);
 
 // Cancelling an admission removes its committed amount from recoverable dues while preserving received history.
 const cancelledAdmission = { id: 'cancelled-admission', studentName: 'Cancelled test only', className: 'Nursery', isActive: false, committedFees: 0, cashPaid: 0, onlinePaid: 0, totalPaid: 2_000 };
-const cancellationAfter = calculateGayatriFinance({ ...initial, studentOpening: [...initial.studentOpening, cancelledAdmission] });
+const cancellationAfter = calculateInFuture({ ...initial, studentOpening: [...initial.studentOpening, cancelledAdmission] });
 assertEqual('Cancelled admission collections retained', cancellationAfter.feesCollected, s.feesCollected + 2_000);
 assertEqual('Cancelled admission excluded from recoverable dues', cancellationAfter.activeFeesPending, s.activeFeesPending);
 
 const refund = entry({ id: 'refund-test', entryType: 'REFUND', amount: 5_390 });
-const refundAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, refund] });
+const refundAfter = calculateInFuture({ ...initial, entries: [...initial.entries, refund] });
 assertEqual('Refund counted once as cash expense', refundAfter.cashExpenses, s.cashExpenses + 5_390);
 assertEqual('Refund counted once in project expenses', refundAfter.totalActualExpenses, s.totalActualExpenses + 5_390);
 
 const books = entry({ id: 'books-test', entryType: 'BOOKS_COLLECTION', amount: 3_000, channel: 'Online' });
-const booksAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, books] });
+const booksAfter = calculateInFuture({ ...initial, entries: [...initial.entries, books] });
 assertEqual('New books collection updates books total', booksAfter.booksAndDress, s.booksAndDress + 3_000);
 assertEqual('New books collection updates online balance', booksAfter.onlineInSchool, s.onlineInSchool + 3_000);
 
 const misc = entry({ id: 'misc-test', entryType: 'MISC_COLLECTION', amount: 1_500, channel: 'Cash' });
-const miscAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, misc] });
+const miscAfter = calculateInFuture({ ...initial, entries: [...initial.entries, misc] });
 assertEqual('Miscellaneous gain updates gross collections', miscAfter.totalCollectionsReceived, s.totalCollectionsReceived + 1_500);
 assertEqual('Miscellaneous gain updates cash in school', miscAfter.cashInSchool, s.cashInSchool + 1_500);
 
 const schoolExpense = entry({ id: 'school-expense-test', entryType: 'SCHOOL_EXPENSE', amount: 2_000 });
-const schoolExpenseAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, schoolExpense] });
+const schoolExpenseAfter = calculateInFuture({ ...initial, entries: [...initial.entries, schoolExpense] });
 assertEqual('Unplanned school expense updates actual expenditure', schoolExpenseAfter.totalActualExpenses, s.totalActualExpenses + 2_000);
 assertEqual('Unplanned school expense updates remaining investment', schoolExpenseAfter.remainingInvestment, s.remainingInvestment + 2_000);
 assertEqual('Unplanned cash expense updates school cash', schoolExpenseAfter.cashInSchool, s.cashInSchool - 2_000);
 
 const handover = entry({ id: 'handover-test', entryType: 'SCHOOL_HANDOVER', amount: 3_000, investor: 'Rajesh', holder: 'Rajesh' });
-const handoverAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, handover] });
+const handoverAfter = calculateInFuture({ ...initial, entries: [...initial.entries, handover] });
 assertEqual('New handover increases collections taken once', handoverAfter.schoolCollectionsTaken, s.schoolCollectionsTaken + 3_000);
 assertEqual('New handover decreases school cash', handoverAfter.cashInSchool, s.cashInSchool - 3_000);
 
 const investorExpense = entry({ id: 'investor-expense-test', entryType: 'INVESTOR_EXPENSE', amount: 1_000, channel: 'Unknown', investor: 'Rajesh', holder: 'Rajesh' });
-const investorExpenseAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, investorExpense] });
+const investorExpenseAfter = calculateInFuture({ ...initial, entries: [...initial.entries, investorExpense] });
 assertEqual('Investor-paid expense increases project expenditure once', investorExpenseAfter.totalActualExpenses, s.totalActualExpenses + 1_000);
 assertEqual('Investor-paid expense counts as new contribution once', investorExpenseAfter.grossInvestorInvestment, s.grossInvestorInvestment + 1_000);
 assertEqual('Investor-paid expense does not double count remaining need', investorExpenseAfter.remainingInvestment, s.remainingInvestment);
 const priorContribution = entry({ id: 'prior-contribution-test', entryType: 'INVESTOR_CONTRIBUTION', amount: 10_000, investor: 'Rajesh', holder: 'Rajesh' });
 const paidFromPriorContribution = { ...investorExpense, id: 'prior-funded-expense-test', contributionAlreadyRecorded: true };
-const priorFundedExpenseAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, priorContribution, paidFromPriorContribution] });
+const priorFundedExpenseAfter = calculateInFuture({ ...initial, entries: [...initial.entries, priorContribution, paidFromPriorContribution] });
 assertEqual('Expense paid from prior contribution is not counted as fresh investment', priorFundedExpenseAfter.grossInvestorInvestment, s.grossInvestorInvestment + 10_000);
 assertEqual('Expense paid from prior contribution still increases actual expenditure', priorFundedExpenseAfter.totalActualExpenses, s.totalActualExpenses + 1_000);
 assertEqual('Prior contribution custody falls by the expense', priorFundedExpenseAfter.unspentInvestorFunds, 9_000);
 
 const onlineHandover = entry({ id: 'online-handover-test', entryType: 'SCHOOL_HANDOVER', amount: 2_000, channel: 'Online', investor: 'Rajesh', holder: 'Rajesh' });
-const onlineHandoverAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, onlineHandover] });
+const onlineHandoverAfter = calculateInFuture({ ...initial, entries: [...initial.entries, onlineHandover] });
 assertEqual('Online handover decreases online school balance', onlineHandoverAfter.onlineInSchool, s.onlineInSchool - 2_000);
 assertEqual('Online handover increases school collections taken once', onlineHandoverAfter.schoolCollectionsTaken, s.schoolCollectionsTaken + 2_000);
 
 // A correction recalculates from the changed entry; cancellation removes its effect.
 const correctionBase = { ...initial, entries: [...initial.entries, schoolExpense] };
 const correctedExpense = { ...schoolExpense, amount: 2_500, remarks: 'Corrected in isolated test' };
-const correctedAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, correctedExpense] });
+const correctedAfter = calculateInFuture({ ...initial, entries: [...initial.entries, correctedExpense] });
 assertEqual('Corrected transaction updates expenditure by corrected amount', correctedAfter.totalActualExpenses, s.totalActualExpenses + 2_500);
-const cancelledExpenseAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, { ...schoolExpense, isCancelled: true }] });
+const cancelledExpenseAfter = calculateInFuture({ ...initial, entries: [...initial.entries, { ...schoolExpense, isCancelled: true }] });
 assertEqual('Cancelled transaction excluded from totals', cancelledExpenseAfter.totalActualExpenses, s.totalActualExpenses);
-assertEqual('Control fixture remains unchanged', calculateGayatriFinance(correctionBase).totalActualExpenses, s.totalActualExpenses + 2_000);
+assertEqual('Control fixture remains unchanged', calculateInFuture(correctionBase).totalActualExpenses, s.totalActualExpenses + 2_000);
 
 const freshContribution = entry({ id: 'contribution-test', entryType: 'INVESTOR_CONTRIBUTION', amount: 10_000, investor: 'Rajesh', holder: 'Rajesh' });
 const movement = entry({ id: 'transfer-test', entryType: 'INVESTOR_TRANSFER', amount: 4_000, investor: 'Rajesh', holder: 'Rajesh', transferTo: 'Jaipal' });
-const custodyAfter = calculateGayatriFinance({ ...initial, entries: [...initial.entries, freshContribution, movement] });
-assertEqual('Internal transfer leaves total unspent funds unchanged', custodyAfter.unspentInvestorFunds, calculateGayatriFinance({ ...initial, entries: [...initial.entries, freshContribution] }).unspentInvestorFunds);
+const custodyAfter = calculateInFuture({ ...initial, entries: [...initial.entries, freshContribution, movement] });
+assertEqual('Internal transfer leaves total unspent funds unchanged', custodyAfter.unspentInvestorFunds, calculateInFuture({ ...initial, entries: [...initial.entries, freshContribution] }).unspentInvestorFunds);
 assertEqual('Internal transfer leaves gross investment unchanged', custodyAfter.grossInvestorInvestment, s.grossInvestorInvestment + 10_000);
 
 const paidForecast = initial.forecasts.find((row) => row.id === 'dec')!;
 const paidForecastExpense = entry({ id: 'forecast-payment-test', entryType: 'SCHOOL_EXPENSE', amount: paidForecast.amount, projectedExpenseId: paidForecast.id });
-const paidForecastAfter = calculateGayatriFinance({
+const paidForecastAfter = calculateInFuture({
   ...initial,
   entries: [...initial.entries, paidForecastExpense],
   forecasts: initial.forecasts.map((row) => row.id === paidForecast.id ? { ...row, status: 'PAID' as const } : row),

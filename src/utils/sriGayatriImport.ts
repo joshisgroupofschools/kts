@@ -4,11 +4,13 @@ import type {
   GayatriFinanceEntry,
   GayatriForecast,
   GayatriStudentOpening,
+  GayatriStudentReceiptReference,
 } from '../types/sriGayatriFinance';
 
 export interface GayatriImportPayload {
   openingAsOf: string;
   studentOpening: GayatriStudentOpening[];
+  studentReceiptReferences: GayatriStudentReceiptReference[];
   booksCollections: GayatriBooksCollection[];
   entries: GayatriFinanceEntry[];
   forecasts: GayatriForecast[];
@@ -155,6 +157,20 @@ export async function parseGayatriOpeningWorkbook(file: File): Promise<GayatriIm
       };
     });
 
+  const studentReceiptReferences: GayatriStudentReceiptReference[] = studentRows
+    .filter((row) => clean(row['Student Name'] ?? row['STUDENT NAME']))
+    .map((row, index) => {
+      const serial = clean(row['S.No'] ?? row['S.NO']) || String(index + 1);
+      return {
+        id: `SG-OPEN-RECEIPTS-${serial}`,
+        studentId: `SG-OPEN-STUDENT-${serial}`,
+        sourceKey: `SG-OPEN-2026-12-08:STUDENT:${serial}`,
+        receiptNumbers: clean(row['Receipt No.'] ?? row['RECIEPT NO'] ?? row['RECEIPT NO']),
+        paymentDates: clean(row.Date ?? row.DATE),
+        sourceRef: `Student Fee Balances row ${serial}`,
+      };
+    });
+
   const booksCollections: GayatriBooksCollection[] = booksRows
     .filter((row) => clean(row['Receipt No.'] ?? row['R.NO']) && n(row['Cash'] ?? row.CASH) + n(row['Online / UPI'] ?? row.UPI) > 0)
     .map((row) => {
@@ -243,6 +259,7 @@ export async function parseGayatriOpeningWorkbook(file: File): Promise<GayatriIm
   return {
     openingAsOf: '2026-12-08',
     studentOpening,
+    studentReceiptReferences,
     booksCollections,
     entries,
     forecasts: [],

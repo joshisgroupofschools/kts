@@ -11,6 +11,7 @@ import {
   saveSriGayatriFinanceEntry,
   updateSriGayatriFinanceEntry,
   saveSriGayatriForecast,
+  storeSriGayatriStudentReceiptReferences,
 } from '../services/sriGayatriFinanceRepository';
 import { calculateGayatriFinance } from '../utils/sriGayatriFinance';
 import type { GayatriFinanceData, GayatriFinanceEntry, GayatriForecast } from '../types/sriGayatriFinance';
@@ -39,6 +40,12 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
       cashPaid: Number(row.cashPaid || 0),
       onlinePaid: Number(row.onlinePaid || 0),
       totalPaid: Number(row.totalPaid || 0),
+    })),
+    studentReceiptReferences: (input?.studentReceiptReferences || []).map((row: any) => ({
+      ...row,
+      studentId: String(row.studentId || ''),
+      receiptNumbers: String(row.receiptNumbers || ''),
+      paymentDates: String(row.paymentDates || ''),
     })),
     feeTransactions: (input?.feeTransactions || []).map((row: any) => ({
       ...row,
@@ -78,7 +85,7 @@ export function SriGayatriFinanceApp() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scriptUrl = useMemo(() => DEFAULT_SCRIPT_WEBAPP_URL, []);
-  const summary = useMemo(() => calculateGayatriFinance(data), [data]);
+  const summary = useMemo(() => calculateGayatriFinance(data, 6, data.openingAsOf), [data]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -144,6 +151,10 @@ export function SriGayatriFinanceApp() {
       forecasts,
     });
     if (!result.success) throw new Error(result.error || 'The opening records were not imported.');
+    if (workbook.studentReceiptReferences.length) {
+      const refs = await storeSriGayatriStudentReceiptReferences(scriptUrl, workbook.studentReceiptReferences);
+      if (!refs.success) throw new Error(refs.error || 'Opening rows are saved, but receipt reference details could not be saved. Retry the reference step.');
+    }
     await refresh();
   };
 

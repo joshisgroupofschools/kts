@@ -109,7 +109,7 @@ function doPost(e) {
 function handleAction(action, payload) {
   configureSchool(payload);
   var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
-  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport', 'flagGayatriBooksForVerification', 'repairGayatriOpeningForecasts'];
+  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport', 'flagGayatriBooksForVerification', 'repairGayatriOpeningForecasts', 'storeGayatriStudentReceiptReferences'];
   if (financeActions.indexOf(String(action || '')) >= 0) {
     if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI') return createJsonResponse({ success: false, error: 'Sri Gayatri finance actions require the Sri Gayatri workspace.', serverTime: new Date().toISOString() });
     return handleGayatriFinanceAction(ss, action, payload || {});
@@ -1836,6 +1836,7 @@ function importChunkHandler(ss, payload) {
 function gayatriFinanceSchema() {
   return {
     SG_FeeOpening: ['id', 'studentName', 'className', 'isActive', 'committedFees', 'cashPaid', 'onlinePaid', 'totalPaid', 'remarks', 'sourceRef', 'sourceKey'],
+    SG_FeeReceiptRefs: ['id', 'studentId', 'sourceKey', 'receiptNumbers', 'paymentDates', 'sourceRef', 'createdAt', 'updatedAt'],
     SG_BooksDressHistory: ['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'remarks', 'sourceRef', 'sourceKey', 'needsVerification'],
     SG_FinanceEntries: ['id', 'date', 'dateIsSnapshot', 'entryType', 'category', 'amount', 'channel', 'paidTo', 'receivedFrom', 'investor', 'transferTo', 'holder', 'againstDate', 'remarks', 'sourceRef', 'sourceKey', 'projectedExpenseId', 'contributionAlreadyRecorded', 'historicalSettled', 'needsVerification', 'isCancelled', 'cancelledAt', 'createdAt', 'updatedAt'],
     SG_Forecasts: ['id', 'month', 'category', 'description', 'amount', 'status', 'paidEntryId', 'paymentAttempt', 'updatedAt'],
@@ -1900,6 +1901,7 @@ function gayatriGetFinanceData(ss) {
     data: {
       openingAsOf: openingAsOf,
       studentOpening: gayatriGetSheetData(ss, 'SG_FeeOpening'),
+      studentReceiptReferences: gayatriGetSheetData(ss, 'SG_FeeReceiptRefs'),
       feeTransactions: transactions,
       booksCollections: gayatriGetSheetData(ss, 'SG_BooksDressHistory'),
       entries: gayatriGetSheetData(ss, 'SG_FinanceEntries'),
@@ -1937,7 +1939,6 @@ function gayatriSaveEntry(ss, payload) {
   var isUpdate = payload.updateExisting === true;
   if (isUpdate && !existing) return createJsonResponse({ success: false, error: 'Finance entry was not found; no changes were saved.', serverTime: new Date().toISOString() });
   if (isUpdate && (existing.isCancelled === true || String(existing.isCancelled).toLowerCase() === 'true')) return createJsonResponse({ success: false, error: 'Cancelled entries cannot be edited. Add a corrected replacement record instead.', serverTime: new Date().toISOString() });
-  if (isUpdate && (existing.dateIsSnapshot === true || String(existing.dateIsSnapshot).toLowerCase() === 'true')) return createJsonResponse({ success: false, error: 'Opening snapshot rows are locked. Add a dated correcting entry instead.', serverTime: new Date().toISOString() });
   if (!isUpdate && existing) return createJsonResponse({ success: false, error: 'This finance entry ID already exists.', serverTime: new Date().toISOString() });
   var duplicateSource = !existing && gayatriFindBySourceKey(rows, entry.sourceKey);
   if (duplicateSource) return createJsonResponse({ success: true, data: { entry: duplicateSource, duplicateDetected: true }, message: 'This source row is already in the finance ledger.', serverTime: new Date().toISOString() });
@@ -2099,6 +2100,67 @@ function gayatriCommitImport(ss, payload) {
   return createJsonResponse({ success: true, data: { counts: counts }, message: 'Historical rows imported into Sri Gayatri tabs only.', serverTime: now });
 }
 
+function gayatriStoreStudentReceiptReferences(ss, payload) {
+  if (payload.reviewConfirmed !== true) return createJsonResponse({ success: false, error: 'Review confirmation is required before saving source receipt references.', serverTime: new Date().toISOString() });
+  var incoming = Array.isArray(payload.references) ? payload.references : [];
+  if (!incoming.length || incoming.length > 1000) return createJsonResponse({ success: false, error: 'Provide the source receipt references to save.', serverTime: new Date().toISOString() });
+  var openingSheet = ss.getSheetByName('SG_FeeOpening');
+  if (!openingSheet || openingSheet.getLastRow() < 2) return createJsonResponse({ success: false, error: 'The approved student opening list is missing; no references were saved.', serverTime: new Date().toISOString() });
+  var openingRows = getSheetDataAsJson(openingSheet);
+  var studentsById = {};
+  openingRows.forEach(function(row) { studentsById[String(row.id || '')] = row; });
+  var seenIds = {};
+  var seenKeys = {};
+  var normalized = [];
+  for (var i = 0; i < incoming.length; i++) {
+    var row = incoming[i] || {};
+    var id = String(row.id || '').trim();
+    var studentId = String(row.studentId || '').trim();
+    var sourceKey = String(row.sourceKey || '').trim();
+    var student = studentsById[studentId];
+    if (!id || !sourceKey || !student || String(student.sourceKey || '') !== sourceKey || seenIds[id] || seenKeys[sourceKey]) {
+      return createJsonResponse({ success: false, error: 'Receipt reference validation failed; no reference rows were saved.', serverTime: new Date().toISOString() });
+    }
+    seenIds[id] = true;
+    seenKeys[sourceKey] = true;
+    normalized.push({
+      id: id,
+      studentId: studentId,
+      sourceKey: sourceKey,
+      receiptNumbers: String(row.receiptNumbers || ''),
+      paymentDates: String(row.paymentDates || ''),
+      sourceRef: String(row.sourceRef || ''),
+      createdAt: '',
+      updatedAt: ''
+    });
+  }
+  var schema = ensureGayatriFinanceSheets(ss);
+  var sheet = ss.getSheetByName('SG_FeeReceiptRefs');
+  var existing = getSheetDataAsJson(sheet);
+  var existingByKey = {};
+  existing.forEach(function(row) { existingByKey[String(row.sourceKey || '')] = row; });
+  var now = new Date().toISOString();
+  var toSave = [];
+  var added = 0;
+  var updated = 0;
+  var skipped = 0;
+  normalized.forEach(function(row) {
+    var prior = existingByKey[row.sourceKey];
+    if (prior && String(prior.studentId || '') !== row.studentId) throw new Error('Existing receipt reference points to a different student.');
+    if (prior && String(prior.receiptNumbers || '') === row.receiptNumbers && String(prior.paymentDates || '') === row.paymentDates && String(prior.sourceRef || '') === row.sourceRef) {
+      skipped++;
+      return;
+    }
+    row.id = prior ? String(prior.id || row.id) : row.id;
+    row.createdAt = prior ? String(prior.createdAt || now) : now;
+    row.updatedAt = now;
+    toSave.push(row);
+    if (prior) updated++; else added++;
+  });
+  if (toSave.length) upsertRows(sheet, 1, toSave);
+  return createJsonResponse({ success: true, data: { received: incoming.length, added: added, updated: updated, skipped: skipped, saved: toSave.length }, message: 'Student receipt references saved separately; fee amounts and payment transactions were not changed.', serverTime: now });
+}
+
 function gayatriFlagBooksForVerification(ss, payload) {
   if (payload.reviewConfirmed !== true) return createJsonResponse({ success: false, error: 'Explicit review confirmation is required.', serverTime: new Date().toISOString() });
   var approved = {};
@@ -2179,6 +2241,7 @@ function handleGayatriFinanceAction(ss, action, payload) {
   if (action === 'commitGayatriFinanceImport') return gayatriCommitImport(ss, payload);
   if (action === 'flagGayatriBooksForVerification') return gayatriFlagBooksForVerification(ss, payload);
   if (action === 'repairGayatriOpeningForecasts') return gayatriRepairOpeningForecasts(ss, payload);
+  if (action === 'storeGayatriStudentReceiptReferences') return gayatriStoreStudentReceiptReferences(ss, payload);
   return createJsonResponse({ success: false, error: 'Unknown Sri Gayatri Finance action.', serverTime: new Date().toISOString() });
 }
 

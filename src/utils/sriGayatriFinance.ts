@@ -52,7 +52,11 @@ function allocateInvestorTargets(total: number): Record<GayatriInvestor, number>
   return { Jagadish: jagadish, Rajesh: rajesh, Jaipal: total - jagadish - rajesh };
 }
 
-export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemaining = 6): GayatriFinanceSummary {
+export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemaining = 6, accountingCutoff = data.openingAsOf): GayatriFinanceSummary {
+  const cutoff = String(accountingCutoff || data.openingAsOf).slice(0, 10);
+  const entryIsWithinCutoff = (entry: GayatriFinanceEntry) => entry.date
+    ? String(entry.date).slice(0, 10) <= cutoff
+    : !!(entry.dateIsSnapshot || entry.historicalSettled);
   const feeOpening = data.studentOpening;
   const activeRows = feeOpening.filter((row) => row.isActive);
   const cancelledRows = feeOpening.filter((row) => !row.isActive);
@@ -69,7 +73,7 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
     else openingByName.set(name, undefined as unknown as typeof row);
   });
   const liveFeeTransactions = data.feeTransactions
-    .filter((row) => !row.isCancelled && String(row.date || '').slice(0, 10) > data.openingAsOf)
+    .filter((row) => !row.isCancelled && String(row.date || '').slice(0, 10) > data.openingAsOf && String(row.date || '').slice(0, 10) <= cutoff)
     .map((row) => {
       const legacyMerged = String(row.referenceNo || '').trim().toUpperCase() === 'LEGACY MERGED'
         && String(row.collectedBy || '').trim().toLowerCase() === 'workbook opening balance';
@@ -86,8 +90,8 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
   const activeFeesCollected = openingActiveCollected + liveFees;
   const activeFeesPending = openingCommitted - activeFeesCollected;
 
-  const entries = data.entries.filter(active);
-  const verifiedBooks = data.booksCollections.filter((row) => !row.needsVerification);
+  const entries = data.entries.filter((entry) => active(entry) && entryIsWithinCutoff(entry));
+  const verifiedBooks = data.booksCollections.filter((row) => !row.needsVerification && (!row.date || String(row.date).slice(0, 10) <= cutoff));
   const historicBooksCash = verifiedBooks.reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
   const historicBooksOnline = verifiedBooks.reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
   const booksCash = historicBooksCash + entries.filter((entry) => entry.entryType === 'BOOKS_COLLECTION' && entry.channel === 'Cash').reduce((sum, entry) => sum + amountOf(entry), 0);
@@ -189,7 +193,8 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
     .filter((entry) => ['SCHOOL_EXPENSE', 'REFUND'].includes(entry.entryType) && !['Cash', 'Online'].includes(entry.channel))
     .reduce((sum, entry) => sum + amountOf(entry), 0);
   const totalActualExpenses = totalSchoolExpenses + investorFundedExpenses;
-  const pendingForecasts = data.forecasts.filter((row) => row.status === 'PENDING').reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const paidForecastsByCutoff = new Set(entries.filter((entry) => entry.projectedExpenseId).map((entry) => entry.projectedExpenseId as string));
+  const pendingForecasts = data.forecasts.filter((row) => row.status === 'PENDING' || (row.status === 'PAID' && !paidForecastsByCutoff.has(row.id))).reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
   const projectedProjectExpenditure = totalActualExpenses + pendingForecasts;
 
   const totalCollectionsReceived = feeCollected + booksAndDress + miscellaneousCollections;

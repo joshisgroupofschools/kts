@@ -69,9 +69,9 @@ const snapshotEntry = { ...first, id: 'isolated-snapshot', dateIsSnapshot: true,
 const addedSnapshot = respond(api.gayatriSaveEntry(spreadsheet, { entry: snapshotEntry }));
 if (!addedSnapshot.success) throw new Error('Could not create isolated opening snapshot fixture.');
 const snapshotEdit = respond(api.gayatriSaveEntry(spreadsheet, { updateExisting: true, entry: { ...snapshotEntry, amount: 2000 } }));
-if (snapshotEdit.success) throw new Error('Backend allowed changing an opening snapshot row.');
+if (!snapshotEdit.success || snapshotEdit.data.entry.amount !== 2000) throw new Error('Backend did not allow an audited edit of an opening snapshot row.');
 const auditRead = respond(api.gayatriGetFinanceData(spreadsheet));
-if (!Array.isArray(auditRead.data.auditHistory) || auditRead.data.auditHistory.length !== 2) throw new Error(`Audit history is not returned to the frontend: ${JSON.stringify(auditRead.data.auditHistory)}`);
+if (!Array.isArray(auditRead.data.auditHistory) || auditRead.data.auditHistory.length !== 3) throw new Error(`Audit history is not returned to the frontend: ${JSON.stringify(auditRead.data.auditHistory)}`);
 
 const savedForecast = respond(api.gayatriSaveForecast(spreadsheet, { forecast: { id: 'isolated-forecast', month: '2027-01', category: 'Rent', description: 'Isolated rent forecast', amount: 2500, status: 'PENDING' } }));
 if (!savedForecast.success) throw new Error(`Could not create isolated forecast: ${savedForecast.error}`);
@@ -114,6 +114,16 @@ if (!duplicateImport.success || !duplicateImport.data.alreadyImported) throw new
 const openingSheet = spreadsheet.getSheetByName('SG_FeeOpening');
 const openingRecord = Object.fromEntries((openingSheet.rows[0] as string[]).map((header, i) => [header, openingSheet.rows[1][i]]));
 if (openingRecord.committedFees !== 100 || openingSheet.rows.length !== 2) throw new Error('Duplicate import overwrote or duplicated the opening student.');
+const metadata = { id: 'isolated-receipt-ref-1', studentId: openingFixture.id, sourceKey: openingFixture.sourceKey, receiptNumbers: '11, 12', paymentDates: '2026-06-01, 2026-07-01', sourceRef: 'Isolated workbook row 1' };
+const savedMetadata = respond(api.gayatriStoreStudentReceiptReferences(spreadsheet, { reviewConfirmed: true, references: [metadata] }));
+if (!savedMetadata.success || savedMetadata.data.added !== 1) throw new Error(`Isolated receipt metadata save failed: ${savedMetadata.error}`);
+const repeatedMetadata = respond(api.gayatriStoreStudentReceiptReferences(spreadsheet, { reviewConfirmed: true, references: [metadata] }));
+if (!repeatedMetadata.success || repeatedMetadata.data.skipped !== 1 || repeatedMetadata.data.saved !== 0) throw new Error('Receipt metadata import is not idempotent.');
+const beforeBadMetadata = openingSheet.rows.map((row) => [...row]);
+const rejectedMetadata = respond(api.gayatriStoreStudentReceiptReferences(spreadsheet, { reviewConfirmed: true, references: [{ ...metadata, studentId: 'not-a-student' }] }));
+if (rejectedMetadata.success || openingSheet.rows.length !== beforeBadMetadata.length || JSON.stringify(openingSheet.rows) !== JSON.stringify(beforeBadMetadata)) throw new Error('Invalid receipt metadata changed the student fee records.');
+const readMetadata = respond(api.gayatriGetFinanceData(spreadsheet));
+if (!Array.isArray(readMetadata.data.studentReceiptReferences) || readMetadata.data.studentReceiptReferences.length !== 1 || readMetadata.data.studentReceiptReferences[0].receiptNumbers !== metadata.receiptNumbers) throw new Error('Receipt reference metadata is not returned by the finance data API.');
 if ([...spreadsheet.sheets.keys()].some((name) => !name.startsWith('SG_'))) throw new Error('Sri Gayatri operations created a non-Sri-Gayatri tab.');
 
 const legacyReadSpreadsheet = new MockSpreadsheet();

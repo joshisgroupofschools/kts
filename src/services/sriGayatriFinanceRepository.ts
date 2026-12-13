@@ -5,6 +5,7 @@ import type {
   GayatriForecast,
   GayatriStudentOpening,
   GayatriBooksCollection,
+  GayatriStudentReceiptReference,
 } from '../types/sriGayatriFinance';
 
 export async function getSriGayatriFinanceData(scriptUrl: string) {
@@ -50,6 +51,14 @@ export async function importSriGayatriFinanceRecords(scriptUrl: string, payload:
   forecasts: GayatriForecast[];
 }) {
   return callAppsScriptAction(scriptUrl, 'commitGayatriFinanceImport', { schoolId: 'SRI_GAYATRI', ...payload });
+}
+
+export async function storeSriGayatriStudentReceiptReferences(scriptUrl: string, references: GayatriStudentReceiptReference[]) {
+  return callAppsScriptAction<{ received: number; added: number; updated: number; skipped: number; saved: number }>(
+    scriptUrl,
+    'storeGayatriStudentReceiptReferences',
+    { schoolId: 'SRI_GAYATRI', reviewConfirmed: true, references },
+  );
 }
 
 export async function flagSriGayatriBooksForVerification(scriptUrl: string, approvedReceiptReferences: string[]) {
