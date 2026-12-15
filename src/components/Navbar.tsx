@@ -128,7 +128,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="min-w-0 truncate">
                 <div className="flex items-center gap-1.5 sm:gap-2">
                   <h1 className="hidden sm:block text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap tracking-tight">
-                    KTS BODUPPAL FEES ERP SOFTWARE
+                    {schoolProfile.schoolName.toLowerCase().includes('gayatri') ? 'SRI GAYATRI SCHOOL FINANCE SOFTWARE' : 'KTS BODUPPAL FEES ERP SOFTWARE'}
                   </h1>
                   <span className="shrink-0 px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-700/50 rounded-full whitespace-nowrap">
                     AY {schoolProfile.academicYear || '2026-27'}
@@ -249,7 +249,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                    KTS BODUPPAL FEES ERP SOFTWARE
+                    {schoolProfile.schoolName.toLowerCase().includes('gayatri') ? 'SRI GAYATRI SCHOOL FINANCE SOFTWARE' : 'KTS BODUPPAL FEES ERP SOFTWARE'}
                   </h2>
                   <p className="text-[11px] text-slate-300">
                     Menu & System Controls
@@ -774,8 +774,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Drawer Footer */}
             <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-300">
-              <span>KTS BODUPPAL FEES ERP SOFTWARE</span>
-              <span>229 Students Active</span>
+              <span>{schoolProfile.schoolName.toLowerCase().includes('gayatri') ? 'SRI GAYATRI SCHOOL' : 'KTS BODUPPAL FEES ERP SOFTWARE'}</span>
+              {schoolProfile.schoolName.toLowerCase().includes('gayatri') ? <span>Finance &amp; Accounts</span> : <span>229 Students Active</span>}
             </div>
           </div>
         </div>

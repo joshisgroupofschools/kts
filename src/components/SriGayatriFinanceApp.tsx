@@ -32,6 +32,16 @@ function boolean(value: unknown) {
   return value === true || String(value).toLowerCase() === 'true';
 }
 
+function normalizeReceiptDates(value: unknown) {
+  return String(value || '').split(/([,;])/).map((part) => {
+    const token = part.trim();
+    if (!/^\d{5}(?:\.0)?$/.test(token)) return part;
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.round(Number(token) * 86400000));
+    if (Number.isNaN(date.getTime())) return part;
+    return `${String(date.getUTCDate()).padStart(2, '0')}/${String(date.getUTCMonth() + 1).padStart(2, '0')}/${date.getUTCFullYear()}`;
+  }).join('');
+}
+
 function normalizeFinanceData(input: any): GayatriFinanceData {
   return {
     openingAsOf: String(input?.openingAsOf || '2026-12-08').slice(0, 10),
@@ -54,7 +64,7 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
       ...row,
       studentId: String(row.studentId || ''),
       receiptNumbers: String(row.receiptNumbers || ''),
-      paymentDates: String(row.paymentDates || ''),
+      paymentDates: normalizeReceiptDates(row.paymentDates),
     })),
     feeTransactions: (input?.feeTransactions || []).map((row: any) => ({
       ...row,
