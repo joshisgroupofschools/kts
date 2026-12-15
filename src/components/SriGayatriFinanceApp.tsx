@@ -35,10 +35,18 @@ function boolean(value: unknown) {
 function normalizeReceiptDates(value: unknown) {
   return String(value || '').split(/([,;])/).map((part) => {
     const token = part.trim();
-    if (!/^\d{5}(?:\.0)?$/.test(token)) return part;
-    const date = new Date(Date.UTC(1899, 11, 30) + Math.round(Number(token) * 86400000));
-    if (Number.isNaN(date.getTime())) return part;
-    return `${String(date.getUTCDate()).padStart(2, '0')}/${String(date.getUTCMonth() + 1).padStart(2, '0')}/${date.getUTCFullYear()}`;
+    if (/^\d{5}(?:\.0)?$/.test(token)) {
+      const date = new Date(Date.UTC(1899, 11, 30) + Math.round(Number(token) * 86400000));
+      if (!Number.isNaN(date.getTime())) return `${String(date.getUTCDate()).padStart(2, '0')}/${String(date.getUTCMonth() + 1).padStart(2, '0')}/${date.getUTCFullYear()}`;
+    }
+    const dayMonth = token.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?$/);
+    if (dayMonth) {
+      const day = Number(dayMonth[1]); const month = Number(dayMonth[2]);
+      const suppliedYear = dayMonth[3] ? Number(dayMonth[3]) : 2026;
+      const year = suppliedYear < 100 ? 2000 + suppliedYear : suppliedYear;
+      if (day >= 1 && day <= 31 && month >= 1 && month <= 12) return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+    }
+    return part;
   }).join('');
 }
 
@@ -99,7 +107,7 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
   };
 }
 
-export function SriGayatriFinanceApp() {
+export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', loginPin = '3025' }: { accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'; loginPin?: string }) {
   const [data, setData] = useState<GayatriFinanceData>(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
@@ -183,7 +191,7 @@ export function SriGayatriFinanceApp() {
   };
 
   const schoolProfile = { ...DEFAULT_SCHOOL_PROFILE, schoolName: 'Sri Gayatri School', currencySymbol: '₹', academicYear: '2026-27' };
-  return <PasscodeGate schoolProfile={schoolProfile} requiredPasscode="3025" title="Sri Gayatri School Finance" subtitle="Protected finance area · Enter the Sri Gayatri PIN">
+  return <PasscodeGate schoolProfile={schoolProfile} requiredPasscode={loginPin} title="Sri Gayatri School Finance" subtitle="Protected finance area · Enter the Sri Gayatri PIN">
     <SriGayatriFinancePage
       data={data}
       summary={summary}
@@ -199,6 +207,7 @@ export function SriGayatriFinanceApp() {
       onSaveForecast={saveForecast}
       onPayForecast={payForecast}
       onImport={importOpening}
+      accessRole={accessRole}
     />
   </PasscodeGate>;
 }

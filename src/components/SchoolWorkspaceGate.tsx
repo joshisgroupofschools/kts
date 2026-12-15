@@ -3,19 +3,19 @@ import { ArrowRight, KeyRound, School, ShieldCheck } from 'lucide-react';
 
 type SchoolId = 'KAKATIYA' | 'SRI_GAYATRI';
 
-export const SchoolWorkspaceGate: React.FC<{ onUnlock: (school: SchoolId) => void }> = ({ onUnlock }) => {
+export const SchoolWorkspaceGate: React.FC<{ onUnlock: (school: SchoolId, pin: string) => void }> = ({ onUnlock }) => {
   const [school, setSchool] = useState<SchoolId>('KAKATIYA');
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
 
   const submit = () => {
-    const expected = school === 'KAKATIYA' ? '2025' : '3025';
-    if (pin !== expected) {
+    const valid = school === 'KAKATIYA' ? pin === '2025' : ['3025', '1111', '3027'].includes(pin);
+    if (!valid) {
       setError('That passcode does not match the selected school.');
       setPin('');
       return;
     }
-    onUnlock(school);
+    onUnlock(school, pin);
   };
 
   return (
@@ -25,7 +25,7 @@ export const SchoolWorkspaceGate: React.FC<{ onUnlock: (school: SchoolId) => voi
           <School className="h-7 w-7" />
         </div>
         <h1 className="text-center text-xl font-black">School Fees Software</h1>
-        <p className="mt-1 text-center text-sm text-slate-500">Choose a school and enter its passcode.</p>
+        <p className="mt-1 text-center text-sm text-slate-500">Choose a school and enter your login PIN.</p>
         <div className="mt-6 grid grid-cols-2 gap-2">
           {(['KAKATIYA', 'SRI_GAYATRI'] as SchoolId[]).map((id) => (
             <button key={id} type="button" onClick={() => { setSchool(id); setPin(''); setError(''); }}

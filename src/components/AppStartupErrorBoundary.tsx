@@ -20,7 +20,8 @@ export class AppStartupErrorBoundary extends Component<Props, State> {
       localStorage.removeItem('sfc_active_school');
       localStorage.setItem('sfc_current_view', 'LEDGER');
       localStorage.setItem('sfc_sg_sfc_current_view', 'LEDGER');
-      ['2025', '2027', '3025', '3027'].forEach((pin) => sessionStorage.removeItem(`sfc_passcode_auth_${pin}`));
+      ['2025', '2027', '3025', '3027', '1111'].forEach((pin) => sessionStorage.removeItem(`sfc_passcode_auth_${pin}`));
+      sessionStorage.removeItem('sfc_sg_login_pin');
     } catch {
       // Keep the visible recovery action available even if browser storage is blocked.
     }

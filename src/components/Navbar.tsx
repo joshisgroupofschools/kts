@@ -10,6 +10,7 @@ import {
   Flag,
   HelpCircle,
   LayoutDashboard,
+  LogOut,
   Wallet,
   Menu,
   Moon,
@@ -74,6 +75,8 @@ interface NavbarProps {
   onOpenTodaysReceipts?: () => void;
   todaysStats?: { count: number; total: number; pendingSlips: number };
   flaggedReceiptCount?: number;
+  onLogout?: () => void;
+  sriGayatriRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL';
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -106,11 +109,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenTodaysReceipts,
   todaysStats,
   flaggedReceiptCount = 0,
+  onLogout,
+  sriGayatriRole,
 }) => {
   const [showDrawer, setShowDrawer] = useState(false);
   const [showToleranceDetails, setShowToleranceDetails] = useState(false);
   const isDateSimulated = currentDate !== getKolkataToday();
   const currencySymbol = schoolProfile?.currencySymbol || '₹';
+  const isGayatriWorkspace = schoolProfile.schoolName.toLowerCase().includes('gayatri');
+  const showAnalyticsPage = !isGayatriWorkspace || sriGayatriRole !== 'PRINCIPAL';
+  const showManagementPages = !isGayatriWorkspace || sriGayatriRole === 'MANAGEMENT_EDIT' || sriGayatriRole === 'MANAGEMENT_VIEW';
+  const canUseAdminActions = !isGayatriWorkspace || sriGayatriRole === 'MANAGEMENT_EDIT';
 
   return (
     <>
@@ -130,7 +139,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <h1 className="hidden sm:block text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap tracking-tight">
                     {schoolProfile.schoolName.toLowerCase().includes('gayatri') ? 'SRI GAYATRI SCHOOL FINANCE SOFTWARE' : 'KTS BODUPPAL FEES ERP SOFTWARE'}
                   </h1>
-                  <span className="shrink-0 px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-700/50 rounded-full whitespace-nowrap">
+                  <span className="hidden sm:inline-flex shrink-0 px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-700/50 rounded-full whitespace-nowrap">
                     AY {schoolProfile.academicYear || '2026-27'}
                   </span>
                 </div>
@@ -196,7 +205,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="date"
                   value={currentDate}
                   onChange={(e) => onChangeDate(e.target.value)}
-                  className="bg-transparent text-slate-800 dark:text-slate-200 text-xs font-medium focus:outline-none cursor-pointer"
+                  className="w-[132px] sm:w-auto bg-transparent text-slate-800 dark:text-slate-200 text-xs font-medium focus:outline-none cursor-pointer"
                   title="Simulate / View dues as of specific calendar date"
                 />
                 {isDateSimulated && (
@@ -212,6 +221,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
 
               {/* Hamburger Menu Button */}
+              {onLogout && (
+                <button type="button" onClick={onLogout} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-rose-700 sm:px-2.5" title="Log out">
+                  <LogOut className="h-4 w-4" /><span>Logout</span>
+                </button>
+              )}
               <button
                 id="btn-navbar-hamburger"
                 type="button"
@@ -269,7 +283,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Drawer Content */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
               {/* Primary Actions: Add Student & Theme Toggle */}
-              <div className="grid grid-cols-2 gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              {canUseAdminActions && <div className="grid grid-cols-2 gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                 <button
                   id="btn-add-student-drawer"
                   type="button"
@@ -282,7 +296,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <Plus className="w-4 h-4" />
                   <span>Add Student</span>
                 </button>
-              </div>
+              </div>}
               {/* As-Of Date Section */}
               <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
@@ -312,6 +326,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
 
               {/* Status Tolerance Setting */}
+              {canUseAdminActions && <>
               <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2.5">
                 <div
                   className="flex items-center justify-between cursor-pointer select-none"
@@ -404,6 +419,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 )}
               </div>
+              </>}
 
               {/* Main Navigation Pages Section */}
               <div className="space-y-1.5 pb-2 border-b border-slate-200 dark:border-slate-800">
@@ -446,6 +462,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
 
                 {/* 2. Financial Analytics & Fee Health */}
+                {showAnalyticsPage && <>
                 <button
                   type="button"
                   onClick={() => {
@@ -478,6 +495,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                   <ChevronRight className="w-4 h-4 text-slate-400" />
                 </button>
+                </>}
 
                 {schoolProfile.schoolName.toLowerCase().includes('gayatri') && (
                   <button
@@ -506,7 +524,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {([
                   { view: 'CASH_EXPENSES' as const, title: 'Cash Expenses', subtitle: 'Expense vouchers and filtered register', icon: Receipt },
                   { view: 'CASH_CLOSING' as const, title: 'Accounts Closing', subtitle: 'Daily cash balance and handovers', icon: Wallet },
-                ]).map(({ view, title, subtitle, icon: Icon }) => (
+                ]).filter(({ view }) => view !== 'CASH_CLOSING' || !isGayatriWorkspace).map(({ view, title, subtitle, icon: Icon }) => (
                   <button
                     key={view}
                     type="button"
@@ -532,7 +550,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ))}
 
                 {/* 3. Today's Receipts & Day Reconciliation */}
-                {onOpenTodaysReceipts && (
+                {showManagementPages && onOpenTodaysReceipts && (
                   <button
                     type="button"
                     onClick={() => {
@@ -566,7 +584,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
 
               {/* Main Features & Modules List */}
-              <div className="space-y-1.5">
+              {!isGayatriWorkspace && <div className="space-y-1.5">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
                   Features & Actions
                 </span>
@@ -733,10 +751,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                   <ChevronRight className="w-4 h-4 text-teal-400" />
                 </button>
-              </div>
+              </div>}
 
               {/* Data & Backup Section */}
-              <div className="space-y-1.5 pt-2">
+              {!isGayatriWorkspace && <div className="space-y-1.5 pt-2">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
                   Data Backup & Maintenance
                 </span>
@@ -769,7 +787,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </label>
                 </div>
 
-              </div>
+              </div>}
             </div>
 
             {/* Drawer Footer */}

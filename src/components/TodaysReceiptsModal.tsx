@@ -72,6 +72,7 @@ interface TodaysReceiptsModalProps {
   onOpenReceiptModal: (transaction: PaymentTransaction) => void;
   onCancelReceipt: (transactionId: string, cancelReason: string) => Promise<void>;
   onClose: () => void;
+  readOnly?: boolean;
 }
 
 export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
@@ -90,6 +91,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
   onOpenReceiptModal,
   onCancelReceipt,
   onClose,
+  readOnly = false,
 }) => {
   const [fromDate, setFromDate] = useState<string>(currentDate);
   const [toDate, setToDate] = useState<string>(currentDate);
@@ -315,6 +317,17 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
       setCancellingReceiptId(null);
     }
   };
+
+  if (readOnly) {
+    const dayRows = transactions.filter((tx) => !tx.isCancelled && String(tx.date || '').slice(0, 10) === currentDate).sort((a, b) => String(b.receiptNo).localeCompare(String(a.receiptNo), undefined, { numeric: true }));
+    return <section className="fixed inset-0 z-50 overflow-y-auto bg-slate-100 p-4 sm:p-8">
+      <div className="mx-auto max-w-5xl rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:p-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-extrabold text-slate-900">Fee Receipts — View Only</h1><p className="text-sm text-slate-500">View and print receipts. No payment or record changes can be made.</p></div><button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700">Close</button></div>
+        <label className="mb-4 block max-w-xs text-xs font-bold text-slate-600">Receipt date<input type="date" value={currentDate} onChange={(event) => onChangeDate(event.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" /></label>
+        <div className="overflow-x-auto rounded-xl border border-slate-200"><table className="min-w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-600"><tr>{['Receipt No.','Date','Student','Class','Mode','Amount','Action'].map((label) => <th key={label} className="px-3 py-2">{label}</th>)}</tr></thead><tbody>{dayRows.map((tx) => <tr key={tx.id} className="border-t border-slate-100"><td className="px-3 py-2 font-mono">{tx.receiptNo}</td><td className="px-3 py-2">{formatDate(String(tx.date).slice(0, 10))}</td><td className="px-3 py-2 font-semibold">{tx.studentName}</td><td className="px-3 py-2">{tx.studentClass}</td><td className="px-3 py-2">{tx.paymentMode}</td><td className="px-3 py-2 text-right font-bold">{formatCurrency(tx.amount, currencySymbol)}</td><td className="px-3 py-2"><button type="button" onClick={() => onOpenReceiptModal(tx)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold">Print</button></td></tr>)}{!dayRows.length && <tr><td colSpan={7} className="p-8 text-center text-slate-500">No receipts on this date.</td></tr>}</tbody></table></div>
+      </div>
+    </section>;
+  }
 
   return (
     <div

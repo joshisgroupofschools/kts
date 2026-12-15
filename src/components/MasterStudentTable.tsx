@@ -143,6 +143,7 @@ interface MasterStudentTableProps {
   ) => void | Promise<void>;
   onOpenAddStudent?: () => void;
   onOpenBulkUpload?: () => void;
+  readOnly?: boolean;
 }
 
 // Helper to determine Books / Dress Category 1 status
@@ -387,6 +388,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   onEditStudent,
   onToggleStudentActive,
   onUpdateActionStatus,
+  readOnly = false,
 }) => {
   const hasStandardFeeBaseline = !String(schoolProfile?.schoolName || '').toLowerCase().includes('sri gayatri');
   const currencySymbol = schoolProfile?.currencySymbol || '₹';
@@ -1379,7 +1381,8 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
 
                 // Row click handler to automatically trigger fee collection
                 const handleRowClick = () => {
-                  onOpenCollectModal(student);
+                  if (readOnly) onOpenLedgerModal(student);
+                  else onOpenCollectModal(student);
                 };
 
   const cellPadding = 'py-1.5';
@@ -1693,7 +1696,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                             <FileSpreadsheet className="w-3.5 h-3.5" />
                           </button>
                           {/* 4. Settings (Edit Student Details & Fee Structure) */}
-                          <button
+                          {!readOnly && <button
                             id={`btn-settings-${student.id}`}
                             type="button"
                             onClick={(e) => {
@@ -1704,7 +1707,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                             title="Settings (Edit Student Profile, Fees & Discounts)"
                           >
                             <Settings className="w-3.5 h-3.5" />
-                          </button>
+                          </button>}
 
                           {/* 5. Print Receipt */}
                           <button

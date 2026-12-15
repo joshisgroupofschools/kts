@@ -113,6 +113,20 @@ import { SchoolWorkspaceGate } from './components/SchoolWorkspaceGate';
 import { FlaggedReceiptsView, getDuplicateReceiptGroups } from './components/FlaggedReceiptsView';
 import { CashExpensesPage, CashClosingPage } from './components/CashManagementPages';
 import { SriGayatriFinanceApp } from './components/SriGayatriFinanceApp';
+
+type SriGayatriAccessRole = 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL';
+
+function getSriGayatriLoginPin() {
+  try {
+    const pin = sessionStorage.getItem('sfc_sg_login_pin');
+    return ['3025', '1111', '3027'].includes(pin || '') ? pin! : '3025';
+  } catch { return '3025'; }
+}
+
+function getSriGayatriAccessRole(): SriGayatriAccessRole {
+  const pin = getSriGayatriLoginPin();
+  return pin === '1111' ? 'MANAGEMENT_VIEW' : pin === '3027' ? 'PRINCIPAL' : 'MANAGEMENT_EDIT';
+}
 import { isCashCancelled } from './utils/cashAccounting';
 import { DEFAULT_CASH_EXPENSE_HEADS } from './utils/cashAccounting';
 import { ArrowRight, CheckCircle2, Coins, FileSpreadsheet, Sparkles, Users } from 'lucide-react';
@@ -141,6 +155,10 @@ function saveScreenPreference(key: string, value: string) {
 
 function AppWorkspace() {
   const activeSchoolId = getActiveSchoolId();
+  const sriGayatriRole = activeSchoolId === 'SRI_GAYATRI' ? getSriGayatriAccessRole() : undefined;
+  const activeLoginPin = activeSchoolId === 'SRI_GAYATRI' ? getSriGayatriLoginPin() : '2025';
+  const canManageSchool = activeSchoolId !== 'SRI_GAYATRI' || sriGayatriRole === 'MANAGEMENT_EDIT';
+  const isReadOnlyRole = activeSchoolId === 'SRI_GAYATRI' && sriGayatriRole !== 'MANAGEMENT_EDIT';
   const appLocalKey = (key: string) => activeSchoolId === 'SRI_GAYATRI' ? `sfc_sg_${key}` : key;
   // -------------------------------------------------------------
   // 1. Core State
@@ -165,9 +183,10 @@ function AppWorkspace() {
   const [currentView, setCurrentView] = useState<AppView>(() => {
     return safeInitialCache(() => {
       const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
-      if (saved === 'ANALYTICS') return 'ANALYTICS';
+      if (saved === 'ANALYTICS' && (activeSchoolId !== 'SRI_GAYATRI' || sriGayatriRole !== 'PRINCIPAL')) return 'ANALYTICS';
       if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
-      if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING' || saved === 'SRI_GAYATRI_FINANCE') return saved;
+      if (saved === 'CASH_EXPENSES' || saved === 'SRI_GAYATRI_FINANCE') return saved;
+      if (saved === 'CASH_CLOSING' && activeSchoolId !== 'SRI_GAYATRI') return saved;
       return 'LEDGER';
     }, 'LEDGER', 'saved page');
   });
@@ -177,8 +196,23 @@ function AppWorkspace() {
   });
 
   const handleSetCurrentView = (view: AppView) => {
+    if (activeSchoolId === 'SRI_GAYATRI') {
+      const allowedViews: AppView[] = sriGayatriRole === 'PRINCIPAL'
+        ? ['LEDGER', 'CASH_EXPENSES', 'SRI_GAYATRI_FINANCE']
+        : ['LEDGER', 'ANALYTICS', 'CASH_EXPENSES', 'SRI_GAYATRI_FINANCE'];
+      if (!allowedViews.includes(view)) return;
+    }
     setCurrentView(view);
     saveScreenPreference(appLocalKey('sfc_current_view'), view);
+  };
+
+  const handleLogout = () => {
+    try { localStorage.removeItem('sfc_active_school'); } catch { /* Return to login even if storage is unavailable. */ }
+    try {
+      ['2025', '2027', '3025', '3027', '1111'].forEach((pin) => sessionStorage.removeItem(`sfc_passcode_auth_${pin}`));
+      sessionStorage.removeItem('sfc_sg_login_pin');
+    } catch { /* The page reload still returns to the login screen. */ }
+    window.location.reload();
   };
 
   // Dark mode is temporarily disabled while readability is repaired.
@@ -855,22 +889,10 @@ function AppWorkspace() {
   return (
     <PasscodeGate
       schoolProfile={safeSchoolProfile}
-      requiredPasscode={activeSchoolId === 'SRI_GAYATRI' ? '3025' : '2025'}
+      requiredPasscode={activeLoginPin}
       title={activeSchoolId === 'SRI_GAYATRI' ? 'Sri Gayatri School Fees ERP' : 'KTS Boduppal Fees ERP Software'}
       subtitle="Protected Area • Enter 4-digit PIN to access software"
     >
-      <div className="flex justify-end border-b border-slate-200 bg-white px-4 py-1.5">
-        <button type="button" onClick={() => {
-          try { localStorage.removeItem('sfc_active_school'); } catch { /* Continue to school selection. */ }
-          try {
-            sessionStorage.removeItem('sfc_passcode_auth_2025');
-            sessionStorage.removeItem('sfc_passcode_auth_3025');
-            sessionStorage.removeItem('sfc_passcode_auth_2027');
-            sessionStorage.removeItem('sfc_passcode_auth_3027');
-          } catch { /* Continue to school selection. */ }
-          window.location.reload();
-        }} className="text-xs font-semibold text-slate-500 hover:text-emerald-700">Switch school</button>
-      </div>
       <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
         {!isOnline && (
           <div className="bg-rose-600 text-white px-4 py-2 text-center text-xs font-black tracking-wider uppercase shadow-md flex items-center justify-center gap-2 z-50">
@@ -922,6 +944,8 @@ function AppWorkspace() {
         onToggleTheme={() => {}}
         activeView={currentView}
         onToggleView={(v) => handleSetCurrentView(v)}
+        onLogout={handleLogout}
+        sriGayatriRole={sriGayatriRole}
         onOpenTodaysReceipts={() => setActiveModal('TODAYS_RECEIPTS')}
         todaysStats={todaysStats}
         flaggedReceiptCount={flaggedReceiptCount}
@@ -952,7 +976,7 @@ function AppWorkspace() {
 
         {/* View Switch: Cross-Check Room, Dedicated Financial Analytics Page, or Master Student Ledger */}
         {currentView === 'SRI_GAYATRI_FINANCE' && activeSchoolId === 'SRI_GAYATRI' ? (
-          <SriGayatriFinanceApp />
+          <SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} />
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}
@@ -965,6 +989,7 @@ function AppWorkspace() {
             onSave={handleAddCashExpense}
             onCancel={handleCancelCashExpense}
             onAddExpenseHead={handleAddCashExpenseHead}
+            readOnly={isReadOnlyRole && sriGayatriRole === 'MANAGEMENT_VIEW'}
             onBack={() => handleSetCurrentView('LEDGER')}
           />
         ) : currentView === 'CASH_CLOSING' ? (
@@ -984,7 +1009,7 @@ function AppWorkspace() {
         ) : currentView === 'ANALYTICS' ? (
           <PasscodeGate
             schoolProfile={safeSchoolProfile}
-            requiredPasscode={activeSchoolId === 'SRI_GAYATRI' ? '3027' : '2027'}
+            requiredPasscode={activeSchoolId === 'SRI_GAYATRI' ? activeLoginPin : '2027'}
             title="Financial Analytics & Fee Health"
             subtitle="Executive Fee Health & Analytics • Enter 4-digit PIN to access"
             onBackToLedger={() => handleSetCurrentView('LEDGER')}
@@ -1014,12 +1039,13 @@ function AppWorkspace() {
           <div className="space-y-4">
             {/* Master Student Ledger Table */}
             <MasterStudentTable
+              readOnly={isReadOnlyRole}
               summaries={filteredStudentSummaries}
               schoolProfile={safeSchoolProfile}
               classList={classList}
               tolerance={tolerance}
               asOfDate={asOfDate}
-              onEditStudent={async (updatedStudent) => {
+              onEditStudent={isReadOnlyRole ? undefined : async (updatedStudent) => {
                 const result = await updateStudentRepo(scriptUrl, updatedStudent);
                 if (!result.success) throw new Error(result.error || 'Unable to update student.');
                 await refreshFromSheets(true);
@@ -1051,9 +1077,9 @@ function AppWorkspace() {
                 if (!result.success) throw new Error(result.error || 'Unable to change student status.');
                 await refreshFromSheets(true);
               }}
-              onUpdateActionStatus={handleSavePermission}
-              onOpenAddStudent={() => setActiveModal('ADD_STUDENT')}
-              onOpenBulkUpload={() => setActiveModal('BULK_UPLOAD')}
+              onUpdateActionStatus={isReadOnlyRole ? undefined : handleSavePermission}
+              onOpenAddStudent={canManageSchool ? () => setActiveModal('ADD_STUDENT') : undefined}
+              onOpenBulkUpload={canManageSchool ? () => setActiveModal('BULK_UPLOAD') : undefined}
             />
           </div>
         )}
@@ -1240,6 +1266,7 @@ function AppWorkspace() {
 
       {activeModal === 'TODAYS_RECEIPTS' && (
         <TodaysReceiptsModal
+          readOnly={isReadOnlyRole}
           currentDate={asOfDate}
           onChangeDate={setAsOfDate}
           transactions={transactions}
@@ -1270,16 +1297,18 @@ export default function App() {
   const [unlocked, setUnlocked] = useState(() => {
     try {
       const active = localStorage.getItem('sfc_active_school');
-      const key = active === 'SRI_GAYATRI' ? 'sfc_passcode_auth_3025' : 'sfc_passcode_auth_2025';
-      return !!active && sessionStorage.getItem(key) === 'true';
+      const pins = active === 'SRI_GAYATRI' ? ['3025', '1111', '3027'] : ['2025'];
+      return !!active && pins.some((pin) => sessionStorage.getItem(`sfc_passcode_auth_${pin}`) === 'true');
     } catch { return false; }
   });
   if (!unlocked) {
-    return <SchoolWorkspaceGate onUnlock={(school) => {
-      const mainPin = school === 'SRI_GAYATRI' ? '3025' : '2025';
+    return <SchoolWorkspaceGate onUnlock={(school, pin) => {
+      const mainPin = school === 'SRI_GAYATRI' ? pin : '2025';
       try { localStorage.setItem('sfc_active_school', school); } catch { /* The shared backend remains the source of truth. */ }
       try {
-        ['2025', '2027', '3025', '3027'].forEach((code) => sessionStorage.removeItem(`sfc_passcode_auth_${code}`));
+        ['2025', '2027', '3025', '3027', '1111'].forEach((code) => sessionStorage.removeItem(`sfc_passcode_auth_${code}`));
+        sessionStorage.removeItem('sfc_sg_login_pin');
+        if (school === 'SRI_GAYATRI') sessionStorage.setItem('sfc_sg_login_pin', mainPin);
         sessionStorage.setItem(`sfc_passcode_auth_${mainPin}`, 'true');
       } catch { /* The user can still open the selected school for this session. */ }
       setUnlocked(true);
