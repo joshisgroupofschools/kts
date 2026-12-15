@@ -33,6 +33,7 @@ function boolean(value: unknown) {
 }
 
 function normalizeReceiptDates(value: unknown) {
+  const monthNumbers: Record<string, number> = { jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12 };
   return String(value || '').split(/([,;])/).map((part) => {
     const token = part.trim();
     if (/^\d{5}(?:\.0)?$/.test(token)) {
@@ -46,8 +47,36 @@ function normalizeReceiptDates(value: unknown) {
       const year = suppliedYear < 100 ? 2000 + suppliedYear : suppliedYear;
       if (day >= 1 && day <= 31 && month >= 1 && month <= 12) return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
     }
+    const namedMonth = token.match(/^(\d{1,2})[-/\s]([A-Za-z]{3,9})(?:[-/\s](\d{2,4}))?$/);
+    if (namedMonth) {
+      const day = Number(namedMonth[1]);
+      const month = monthNumbers[namedMonth[2].toLowerCase()];
+      const suppliedYear = namedMonth[3] ? Number(namedMonth[3]) : 2026;
+      const year = suppliedYear < 100 ? 2000 + suppliedYear : suppliedYear;
+      if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+        const monthName = new Date(Date.UTC(2026, month - 1, 1)).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
+        return `${String(day).padStart(2, '0')}-${monthName}-${year}`;
+      }
+    }
     return part;
   }).join('');
+}
+
+function normalizeSourceDate(value: unknown) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const iso = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) return `${iso[1]}-${String(Number(iso[2])).padStart(2, '0')}-${String(Number(iso[3])).padStart(2, '0')}`;
+  const normalized = normalizeReceiptDates(raw);
+  const numeric = normalized.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  const named = normalized.match(/^(\d{1,2})-[A-Za-z]{3}-(\d{4})$/);
+  if (numeric) return `${numeric[3]}-${String(Number(numeric[2])).padStart(2, '0')}-${String(Number(numeric[1])).padStart(2, '0')}`;
+  if (named) {
+    const monthText = normalized.split('-')[1].toLowerCase();
+    const month = ({ jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 } as Record<string, number>)[monthText];
+    if (month) return `${named[2]}-${String(month).padStart(2, '0')}-${String(Number(named[1])).padStart(2, '0')}`;
+  }
+  return raw;
 }
 
 function normalizeFinanceData(input: any): GayatriFinanceData {
@@ -64,7 +93,7 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
     })),
     studentChanges: (input?.studentChanges || []).map((row: any) => ({
       ...row,
-      effectiveDate: String(row.effectiveDate || '').slice(0, 10),
+      effectiveDate: normalizeSourceDate(row.effectiveDate),
       isActive: row.isActive === undefined ? undefined : boolean(row.isActive),
       committedFees: row.committedFees === undefined ? undefined : Number(row.committedFees || 0),
     })),
@@ -76,7 +105,7 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
     })),
     feeTransactions: (input?.feeTransactions || []).map((row: any) => ({
       ...row,
-      date: String(row.date || '').slice(0, 10),
+      date: normalizeSourceDate(row.date),
       amount: Number(row.amount || 0),
       cashAmount: Number(row.cashAmount || 0),
       onlineAmount: Number(row.onlineAmount || 0),
@@ -87,14 +116,15 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
     })),
     booksCollections: (input?.booksCollections || []).map((row: any) => ({
       ...row,
+      date: normalizeSourceDate(row.date),
       cashPaid: Number(row.cashPaid || 0),
       onlinePaid: Number(row.onlinePaid || 0),
-      effectiveAsOfDate: String(row.effectiveAsOfDate || '').slice(0, 10),
+      effectiveAsOfDate: normalizeSourceDate(row.effectiveAsOfDate),
       needsVerification: boolean(row.needsVerification),
     })),
     entries: (input?.entries || []).map((row: any) => ({
       ...row,
-      date: String(row.date || '').slice(0, 10),
+      date: normalizeSourceDate(row.date),
       amount: Number(row.amount || 0),
       isCancelled: boolean(row.isCancelled),
       dateIsSnapshot: boolean(row.dateIsSnapshot),

@@ -129,7 +129,7 @@ function getSriGayatriAccessRole(): SriGayatriAccessRole {
 }
 import { isCashCancelled } from './utils/cashAccounting';
 import { DEFAULT_CASH_EXPENSE_HEADS } from './utils/cashAccounting';
-import { ArrowRight, CheckCircle2, Coins, FileSpreadsheet, Sparkles, Users } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Coins, FileSpreadsheet, RefreshCw, Sparkles, Users } from 'lucide-react';
 
 const getTransportMonthsFromRemarks = (remarks?: string) => {
   const match = (remarks || '').match(/transportMonths=([0-9,]+)/);
@@ -244,6 +244,7 @@ function AppWorkspace() {
   const [isSheetsConnected, setIsSheetsConnected] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | undefined>(undefined);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [startupCountdown, setStartupCountdown] = useState(6);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncInFlight = useRef(false);
@@ -380,6 +381,18 @@ function AppWorkspace() {
       window.clearInterval(timer);
     };
   }, [refreshFromSheets]);
+
+  useEffect(() => {
+    if (!isInitialLoading) {
+      setStartupCountdown(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const updateCountdown = () => setStartupCountdown(Math.max(0, Math.ceil((6000 - (Date.now() - startedAt)) / 1000)));
+    updateCountdown();
+    const timer = window.setInterval(updateCountdown, 200);
+    return () => window.clearInterval(timer);
+  }, [isInitialLoading]);
 
   // Safe schoolProfile guaranteeing all fields
   const safeSchoolProfile: SchoolProfile = useMemo(() => {
@@ -894,16 +907,6 @@ function AppWorkspace() {
       subtitle="Protected Area • Enter 4-digit PIN to access software"
     >
       <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
-        {!isOnline && (
-          <div className="bg-rose-600 text-white px-4 py-2 text-center text-xs font-black tracking-wider uppercase shadow-md flex items-center justify-center gap-2 z-50">
-            <span>⚠️ OFFLINE / NOT SYNCHRONIZED — DO NOT COLLECT PAYMENT</span>
-          </div>
-        )}
-        {isInitialLoading && (
-          <div className="bg-amber-500 text-slate-950 px-4 py-2 text-center text-xs font-black tracking-wide shadow-sm">
-            Opening cached ledger now - latest Google Sheets data is syncing in the background...
-          </div>
-        )}
         {/* 1. Global Navigation Bar */}
       <Navbar
         schoolProfile={safeSchoolProfile}
@@ -1287,6 +1290,21 @@ function AppWorkspace() {
           onCancelReceipt={handleCancelReceipt}
           onClose={() => setActiveModal('NONE')}
         />
+      )}
+      {isInitialLoading && (
+        <div role="status" aria-live="polite" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/30 px-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-sm rounded-2xl border border-white/70 bg-white/95 p-6 text-center shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+              <RefreshCw className="h-6 w-6 animate-spin" />
+            </div>
+            <h2 className="mt-4 text-base font-extrabold text-slate-900">Syncing school data</h2>
+            <p className="mt-1 text-sm text-slate-600">Loading the latest information from Google Sheets.</p>
+            <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-200" style={{ width: `${((6 - startupCountdown) / 6) * 100}%` }} />
+            </div>
+            <p className="mt-2 text-xs font-semibold text-slate-500">Checking connection · {startupCountdown}s</p>
+          </div>
+        </div>
       )}
       </div>
     </PasscodeGate>
