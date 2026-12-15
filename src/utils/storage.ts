@@ -25,8 +25,18 @@ const CACHE_PREFIX = getActiveSchoolId() === 'SRI_GAYATRI' ? 'sfc_sg_' : '';
 const DATA_VERSION_KEY = `${CACHE_PREFIX}sfc_app_data_version`;
 const BACKEND_MODE_KEY = `${CACHE_PREFIX}sfc_backend_mode_v3`;
 
+function readCacheValue(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function writeCacheValue(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch (error) {
+    console.warn(`Could not save browser cache for ${key}; live Google Sheets data remains authoritative.`, error);
+  }
+}
+
 export function getBackendMode(): BackendMode {
-  const stored = localStorage.getItem(BACKEND_MODE_KEY);
+  const stored = readCacheValue(BACKEND_MODE_KEY);
   if (stored === 'GOOGLE_SHEETS' || stored === 'LOCAL_CACHE') {
     return stored as BackendMode;
   }
@@ -34,7 +44,7 @@ export function getBackendMode(): BackendMode {
 }
 
 export function saveBackendMode(mode: BackendMode) {
-  localStorage.setItem(BACKEND_MODE_KEY, mode);
+  writeCacheValue(BACKEND_MODE_KEY, mode);
 }
 
 const STORAGE_KEYS = {
@@ -141,18 +151,18 @@ export function getInitialSeedData() {
 // Getters & Setters for individual entities
 // -------------------------------------------------------------
 export function getStoredStudents(): Student[] {
-  const raw = localStorage.getItem(STORAGE_KEYS.STUDENTS);
+  const raw = readCacheValue(STORAGE_KEYS.STUDENTS);
   if (!raw) {
     // Initialize only the missing student cache. Do not overwrite other
     // locally cached records when recovering from a missing students key.
-    localStorage.setItem(STORAGE_KEYS.STUDENTS, '[]');
-    localStorage.setItem(DATA_VERSION_KEY, CURRENT_DATA_VERSION);
+    writeCacheValue(STORAGE_KEYS.STUDENTS, '[]');
+    writeCacheValue(DATA_VERSION_KEY, CURRENT_DATA_VERSION);
     return [];
   }
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    localStorage.setItem(DATA_VERSION_KEY, CURRENT_DATA_VERSION);
+    writeCacheValue(DATA_VERSION_KEY, CURRENT_DATA_VERSION);
     return parsed.map((s: Student) => ({
       ...s,
       isActive: s.isActive !== false,
@@ -167,11 +177,11 @@ export function getStoredStudents(): Student[] {
 }
 
 export function saveStudents(students: Student[]) {
-  localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(students));
+  writeCacheValue(STORAGE_KEYS.STUDENTS, JSON.stringify(students));
 }
 
 export function getStoredStructures(): StudentFeeStructure[] {
-  const raw = localStorage.getItem(STORAGE_KEYS.FEE_STRUCTURES);
+  const raw = readCacheValue(STORAGE_KEYS.FEE_STRUCTURES);
   if (!raw) return getInitialSeedData().structures;
   try {
     const parsed = JSON.parse(raw);
@@ -207,11 +217,11 @@ export function getStoredStructures(): StudentFeeStructure[] {
 }
 
 export function saveStructures(structures: StudentFeeStructure[]) {
-  localStorage.setItem(STORAGE_KEYS.FEE_STRUCTURES, JSON.stringify(structures));
+  writeCacheValue(STORAGE_KEYS.FEE_STRUCTURES, JSON.stringify(structures));
 }
 
 export function getStoredInstallments(): Installment[] {
-  const raw = localStorage.getItem(STORAGE_KEYS.INSTALLMENTS);
+  const raw = readCacheValue(STORAGE_KEYS.INSTALLMENTS);
   if (!raw) return getInitialSeedData().installments;
   try {
     const parsed = JSON.parse(raw);
@@ -223,11 +233,11 @@ export function getStoredInstallments(): Installment[] {
 }
 
 export function saveInstallments(installments: Installment[]) {
-  localStorage.setItem(STORAGE_KEYS.INSTALLMENTS, JSON.stringify(installments));
+  writeCacheValue(STORAGE_KEYS.INSTALLMENTS, JSON.stringify(installments));
 }
 
 export function getStoredTransactions(): PaymentTransaction[] {
-  const raw = localStorage.getItem(STORAGE_KEYS.PAYMENTS);
+  const raw = readCacheValue(STORAGE_KEYS.PAYMENTS);
   if (!raw) return getInitialSeedData().transactions;
   try {
     return JSON.parse(raw);
@@ -237,11 +247,11 @@ export function getStoredTransactions(): PaymentTransaction[] {
 }
 
 export function saveTransactions(transactions: PaymentTransaction[]) {
-  localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(transactions));
+  writeCacheValue(STORAGE_KEYS.PAYMENTS, JSON.stringify(transactions));
 }
 
 export function getStoredClassConfigs(): ClassFeeConfig[] {
-  const raw = localStorage.getItem(STORAGE_KEYS.CLASS_CONFIGS);
+  const raw = readCacheValue(STORAGE_KEYS.CLASS_CONFIGS);
   if (!raw) return DEFAULT_CLASS_CONFIGS;
   try {
     const parsed = JSON.parse(raw);
@@ -260,11 +270,11 @@ export function getStoredClassConfigs(): ClassFeeConfig[] {
 }
 
 export function saveClassConfigs(configs: ClassFeeConfig[]) {
-  localStorage.setItem(STORAGE_KEYS.CLASS_CONFIGS, JSON.stringify(configs));
+  writeCacheValue(STORAGE_KEYS.CLASS_CONFIGS, JSON.stringify(configs));
 }
 
 export function getStoredFeeHeads(): FeeHeadDefinition[] {
-  const raw = localStorage.getItem(STORAGE_KEYS.FEE_HEADS);
+  const raw = readCacheValue(STORAGE_KEYS.FEE_HEADS);
   if (!raw) return DEFAULT_FEE_HEADS;
   try {
     return JSON.parse(raw);
@@ -274,11 +284,11 @@ export function getStoredFeeHeads(): FeeHeadDefinition[] {
 }
 
 export function saveFeeHeads(feeHeads: FeeHeadDefinition[]) {
-  localStorage.setItem(STORAGE_KEYS.FEE_HEADS, JSON.stringify(feeHeads));
+  writeCacheValue(STORAGE_KEYS.FEE_HEADS, JSON.stringify(feeHeads));
 }
 
 export function getStoredSchoolProfile(): SchoolProfile {
-  const raw = localStorage.getItem(STORAGE_KEYS.SCHOOL_PROFILE);
+  const raw = readCacheValue(STORAGE_KEYS.SCHOOL_PROFILE);
   const defaults = getDefaultSchoolProfile();
   if (!raw) return defaults;
   try {
@@ -299,11 +309,11 @@ export function getStoredSchoolProfile(): SchoolProfile {
 export function saveSchoolProfile(profile: SchoolProfile) {
   const defaults = getDefaultSchoolProfile();
   const safeProfile = { ...defaults, ...profile, currencySymbol: profile?.currencySymbol || defaults.currencySymbol };
-  localStorage.setItem(STORAGE_KEYS.SCHOOL_PROFILE, JSON.stringify(safeProfile));
+  writeCacheValue(STORAGE_KEYS.SCHOOL_PROFILE, JSON.stringify(safeProfile));
 }
 
 export function getStoredToleranceConfig(): ToleranceConfig {
-  const raw = localStorage.getItem(STORAGE_KEYS.TOLERANCE);
+  const raw = readCacheValue(STORAGE_KEYS.TOLERANCE);
   if (!raw) return DEFAULT_TOLERANCE;
   try {
     const parsed = JSON.parse(raw);
@@ -324,11 +334,11 @@ export function saveToleranceConfig(tolerance: ToleranceConfig) {
     ...DEFAULT_TOLERANCE,
     ...tolerance,
   };
-  localStorage.setItem(STORAGE_KEYS.TOLERANCE, JSON.stringify(safeTolerance));
+  writeCacheValue(STORAGE_KEYS.TOLERANCE, JSON.stringify(safeTolerance));
 }
 
 export function getSpreadsheetUrl(): string {
-  const stored = localStorage.getItem(STORAGE_KEYS.SPREADSHEET_URL);
+  const stored = readCacheValue(STORAGE_KEYS.SPREADSHEET_URL);
   if (!stored || stored.includes('1POcQ-_RTdHe8YMVV87O99ZcFIG3UN8pC07MdefnqT8w')) {
     return DEFAULT_SPREADSHEET_URL;
   }
@@ -336,17 +346,17 @@ export function getSpreadsheetUrl(): string {
 }
 
 export function saveSpreadsheetUrl(url: string) {
-  localStorage.setItem(STORAGE_KEYS.SPREADSHEET_URL, url);
+  writeCacheValue(STORAGE_KEYS.SPREADSHEET_URL, url);
 }
 
 export function getGoogleScriptUrl(): string {
-  const stored = localStorage.getItem(STORAGE_KEYS.SHEETS_SCRIPT_URL);
+  const stored = readCacheValue(STORAGE_KEYS.SHEETS_SCRIPT_URL);
   if (stored) return stored;
   return DEFAULT_SCRIPT_WEBAPP_URL;
 }
 
 export function saveGoogleScriptUrl(url: string) {
-  localStorage.setItem(STORAGE_KEYS.SHEETS_SCRIPT_URL, url);
+  writeCacheValue(STORAGE_KEYS.SHEETS_SCRIPT_URL, url);
 }
 
 // -------------------------------------------------------------

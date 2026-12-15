@@ -124,43 +124,61 @@ const getTransportMonthsFromRemarks = (remarks?: string) => {
     : undefined;
 };
 
+function safeInitialCache<T>(read: () => T, fallback: T, name: string): T {
+  try {
+    return read();
+  } catch (error) {
+    console.warn(`Could not read cached ${name}; loading it from Google Sheets instead.`, error);
+    return fallback;
+  }
+}
+
+function saveScreenPreference(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch {
+    console.warn(`Could not save the ${key} screen preference; continuing with live data.`);
+  }
+}
+
 function AppWorkspace() {
   const activeSchoolId = getActiveSchoolId();
   const appLocalKey = (key: string) => activeSchoolId === 'SRI_GAYATRI' ? `sfc_sg_${key}` : key;
   // -------------------------------------------------------------
   // 1. Core State
   // -------------------------------------------------------------
-  const [students, setStudents] = useState<Student[]>(() => normalizeStudents(getStoredStudents()));
-  const [structures, setStructures] = useState<StudentFeeStructure[]>(() => normalizeStructures(getStoredStructures()));
-  const [installments, setInstallments] = useState<Installment[]>(() => normalizeInstallments(getStoredInstallments()));
-  const [transactions, setTransactions] = useState<PaymentTransaction[]>(() => normalizeTransactions(getStoredTransactions(), installments));
-  const [classConfigs, setClassConfigs] = useState<ClassFeeConfig[]>(() => normalizeClassConfigs(getStoredClassConfigs()));
-  const [feeHeads, setFeeHeads] = useState<FeeHeadDefinition[]>(() => normalizeFeeHeads(getStoredFeeHeads()));
-  const [tolerance, setTolerance] = useState<ToleranceConfig>(() => getStoredToleranceConfig());
-  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(() => getStoredSchoolProfile());
-  const [dailyTarget, setDailyTarget] = useState<number>(() => getDailyCollectionTarget());
-  const [dayCloseRecords, setDayCloseRecords] = useState<Record<string, DayCloseRecord>>(() => getDayCloseRecords());
-  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => getStoredCashExpenses().map((expense) => ({ ...expense, entryType: expense.entryType === 'GAIN' ? 'GAIN' : 'EXPENSE', isCancelled: isCashCancelled(expense) })));
-  const [cashExpenseHeads, setCashExpenseHeads] = useState<string[]>(() => Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...getStoredCashExpenseHeads()])));
-  const [cashHandovers, setCashHandovers] = useState<CashHandover[]>(() => getStoredCashHandovers());
+  const [students, setStudents] = useState<Student[]>(() => safeInitialCache(() => normalizeStudents(getStoredStudents()), [], 'students'));
+  const [structures, setStructures] = useState<StudentFeeStructure[]>(() => safeInitialCache(() => normalizeStructures(getStoredStructures()), [], 'fee structures'));
+  const [installments, setInstallments] = useState<Installment[]>(() => safeInitialCache(() => normalizeInstallments(getStoredInstallments()), [], 'installments'));
+  const [transactions, setTransactions] = useState<PaymentTransaction[]>(() => safeInitialCache(() => normalizeTransactions(getStoredTransactions(), installments), [], 'payments'));
+  const [classConfigs, setClassConfigs] = useState<ClassFeeConfig[]>(() => safeInitialCache(() => normalizeClassConfigs(getStoredClassConfigs()), [], 'class settings'));
+  const [feeHeads, setFeeHeads] = useState<FeeHeadDefinition[]>(() => safeInitialCache(() => normalizeFeeHeads(getStoredFeeHeads()), [], 'fee heads'));
+  const [tolerance, setTolerance] = useState<ToleranceConfig>(() => safeInitialCache(getStoredToleranceConfig, DEFAULT_TOLERANCE, 'tolerance settings'));
+  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(() => safeInitialCache(getStoredSchoolProfile, getDefaultSchoolProfile(), 'school settings'));
+  const [dailyTarget, setDailyTarget] = useState<number>(() => safeInitialCache(getDailyCollectionTarget, 50000, 'daily target'));
+  const [dayCloseRecords, setDayCloseRecords] = useState<Record<string, DayCloseRecord>>(() => safeInitialCache(getDayCloseRecords, {}, 'day-close records'));
+  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => safeInitialCache(() => getStoredCashExpenses().map((expense) => ({ ...expense, entryType: expense.entryType === 'GAIN' ? 'GAIN' : 'EXPENSE', isCancelled: isCashCancelled(expense) })), [], 'cash expenses'));
+  const [cashExpenseHeads, setCashExpenseHeads] = useState<string[]>(() => safeInitialCache(() => Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...getStoredCashExpenseHeads()])), DEFAULT_CASH_EXPENSE_HEADS, 'cash-expense categories'));
+  const [cashHandovers, setCashHandovers] = useState<CashHandover[]>(() => safeInitialCache(getStoredCashHandovers, [], 'cash handovers'));
   const [cashBackendReady, setCashBackendReady] = useState(false);
+  const [hasLoadedFromBackend, setHasLoadedFromBackend] = useState(false);
 
   // Current app page state.
   const [currentView, setCurrentView] = useState<AppView>(() => {
-    const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
-    if (saved === 'ANALYTICS') return 'ANALYTICS';
-    if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
-    if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING' || saved === 'SRI_GAYATRI_FINANCE') return saved;
-    return 'LEDGER';
+    return safeInitialCache(() => {
+      const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
+      if (saved === 'ANALYTICS') return 'ANALYTICS';
+      if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
+      if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING' || saved === 'SRI_GAYATRI_FINANCE') return saved;
+      return 'LEDGER';
+    }, 'LEDGER', 'saved page');
   });
   const [appliedSuccessToast, setAppliedSuccessToast] = useState(false);
   const [dismissedCrossCheckBanner, setDismissedCrossCheckBanner] = useState(() => {
-    return localStorage.getItem(appLocalKey('sfc_cross_check_dismissed')) === 'true';
+    return safeInitialCache(() => localStorage.getItem(appLocalKey('sfc_cross_check_dismissed')) === 'true', false, 'banner setting');
   });
 
   const handleSetCurrentView = (view: AppView) => {
     setCurrentView(view);
-    localStorage.setItem(appLocalKey('sfc_current_view'), view);
+    saveScreenPreference(appLocalKey('sfc_current_view'), view);
   };
 
   // Dark mode is temporarily disabled while readability is repaired.
@@ -168,7 +186,7 @@ function AppWorkspace() {
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
-    localStorage.setItem(appLocalKey('sfc_theme'), 'light');
+    saveScreenPreference(appLocalKey('sfc_theme'), 'light');
   }, []);
 
   // Date Simulation (Default: Today in Asia/Kolkata)
@@ -230,36 +248,36 @@ function AppWorkspace() {
   // 3. LocalStorage Persistence Sync
   // -------------------------------------------------------------
   useEffect(() => {
-    saveStudents(students);
-  }, [students]);
+    if (hasLoadedFromBackend) saveStudents(students);
+  }, [students, hasLoadedFromBackend]);
 
   useEffect(() => {
-    saveStructures(structures);
-  }, [structures]);
+    if (hasLoadedFromBackend) saveStructures(structures);
+  }, [structures, hasLoadedFromBackend]);
 
   useEffect(() => {
-    saveInstallments(installments);
-  }, [installments]);
+    if (hasLoadedFromBackend) saveInstallments(installments);
+  }, [installments, hasLoadedFromBackend]);
 
   useEffect(() => {
-    saveTransactions(transactions);
-  }, [transactions]);
+    if (hasLoadedFromBackend) saveTransactions(transactions);
+  }, [transactions, hasLoadedFromBackend]);
 
   useEffect(() => {
-    saveClassConfigs(classConfigs);
-  }, [classConfigs]);
+    if (hasLoadedFromBackend) saveClassConfigs(classConfigs);
+  }, [classConfigs, hasLoadedFromBackend]);
 
   useEffect(() => {
-    saveToleranceConfig(tolerance);
-  }, [tolerance]);
+    if (hasLoadedFromBackend) saveToleranceConfig(tolerance);
+  }, [tolerance, hasLoadedFromBackend]);
 
   useEffect(() => {
-    saveSchoolProfile(schoolProfile);
-  }, [schoolProfile]);
+    if (hasLoadedFromBackend) saveSchoolProfile(schoolProfile);
+  }, [schoolProfile, hasLoadedFromBackend]);
 
-  useEffect(() => saveCashExpenses(cashExpenses), [cashExpenses]);
-  useEffect(() => saveCashExpenseHeads(cashExpenseHeads), [cashExpenseHeads]);
-  useEffect(() => saveCashHandovers(cashHandovers), [cashHandovers]);
+  useEffect(() => { if (hasLoadedFromBackend) saveCashExpenses(cashExpenses); }, [cashExpenses, hasLoadedFromBackend]);
+  useEffect(() => { if (hasLoadedFromBackend) saveCashExpenseHeads(cashExpenseHeads); }, [cashExpenseHeads, hasLoadedFromBackend]);
+  useEffect(() => { if (hasLoadedFromBackend) saveCashHandovers(cashHandovers); }, [cashHandovers, hasLoadedFromBackend]);
 
   const [isOnline, setIsOnline] = useState<boolean>(false);
 
@@ -281,6 +299,7 @@ function AppWorkspace() {
     if (Array.isArray(data.cashExpenseHeads)) setCashExpenseHeads(Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...data.cashExpenseHeads])));
     if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers.map((handover: CashHandover) => ({ ...handover, channel: handover.channel === 'Online' ? 'Online' : 'Cash' })));
     setCashBackendReady(Number(data.cashAccountingVersion) >= 5);
+    setHasLoadedFromBackend(true);
   }, []);
 
   const refreshFromSheets = useCallback(async (showSpinner = false): Promise<boolean> => {
@@ -742,7 +761,7 @@ function AppWorkspace() {
 
   const handleDismissCrossCheckBanner = () => {
     setDismissedCrossCheckBanner(true);
-    localStorage.setItem(appLocalKey('sfc_cross_check_dismissed'), 'true');
+    saveScreenPreference(appLocalKey('sfc_cross_check_dismissed'), 'true');
   };
 
   const todaysStats = useMemo(() => {
@@ -842,11 +861,13 @@ function AppWorkspace() {
     >
       <div className="flex justify-end border-b border-slate-200 bg-white px-4 py-1.5">
         <button type="button" onClick={() => {
-          localStorage.removeItem('sfc_active_school');
-          sessionStorage.removeItem('sfc_passcode_auth_2025');
-          sessionStorage.removeItem('sfc_passcode_auth_3025');
-          sessionStorage.removeItem('sfc_passcode_auth_2027');
-          sessionStorage.removeItem('sfc_passcode_auth_3027');
+          try { localStorage.removeItem('sfc_active_school'); } catch { /* Continue to school selection. */ }
+          try {
+            sessionStorage.removeItem('sfc_passcode_auth_2025');
+            sessionStorage.removeItem('sfc_passcode_auth_3025');
+            sessionStorage.removeItem('sfc_passcode_auth_2027');
+            sessionStorage.removeItem('sfc_passcode_auth_3027');
+          } catch { /* Continue to school selection. */ }
           window.location.reload();
         }} className="text-xs font-semibold text-slate-500 hover:text-emerald-700">Switch school</button>
       </div>
@@ -1256,9 +1277,11 @@ export default function App() {
   if (!unlocked) {
     return <SchoolWorkspaceGate onUnlock={(school) => {
       const mainPin = school === 'SRI_GAYATRI' ? '3025' : '2025';
-      localStorage.setItem('sfc_active_school', school);
-      ['2025', '2027', '3025', '3027'].forEach((code) => sessionStorage.removeItem(`sfc_passcode_auth_${code}`));
-      sessionStorage.setItem(`sfc_passcode_auth_${mainPin}`, 'true');
+      try { localStorage.setItem('sfc_active_school', school); } catch { /* The shared backend remains the source of truth. */ }
+      try {
+        ['2025', '2027', '3025', '3027'].forEach((code) => sessionStorage.removeItem(`sfc_passcode_auth_${code}`));
+        sessionStorage.setItem(`sfc_passcode_auth_${mainPin}`, 'true');
+      } catch { /* The user can still open the selected school for this session. */ }
       setUnlocked(true);
       window.location.reload();
     }} />;
