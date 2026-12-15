@@ -420,11 +420,11 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', data, su
             { label: 'Online left with school', amount: summary.onlineInSchool, bold: true },
             { label: 'Unspent investor funds still held', amount: summary.unspentInvestorFunds },
             { label: 'FUTURE EXPENSES', amount: 0, group: true },
-            ...months.map((month) => ({
-              label: `Future costs for ${new Date(`${month.value}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}`,
-              amount: data.forecasts.filter((row) => row.month === month.value && row.status !== 'CANCELLED').reduce((sum, row) => sum + row.amount, 0),
+            ...data.forecasts.filter((row) => row.status !== 'CANCELLED').map((forecast) => ({
+              label: `${forecast.category} — ${new Date(`${forecast.month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}: ${forecast.description}`,
+              amount: forecast.amount,
+              forecast,
             })),
-            ...data.forecasts.filter((row) => row.status !== 'CANCELLED').map((forecast) => ({ label: `${forecast.category} — ${forecast.description}`, amount: forecast.amount, forecast })),
           ].map((row, index) => <tr key={`${row.label}-${index}`} className={row.group ? 'bg-slate-100 font-extrabold text-slate-700' : row.bold ? 'bg-emerald-50/70 font-extrabold' : ''}>{td(row.label, row.group ? 'py-2 text-[10px] uppercase tracking-wider' : '')}{td(row.group ? '' : canEdit && row.forecast ? <button type="button" onClick={() => { setForecastDraft({ ...row.forecast! }); setShowForecastForm(true); }} className="rounded px-1 py-0.5 underline decoration-dotted hover:bg-emerald-50">{rupees(row.amount)}</button> : rupees(row.amount), row.group ? '' : 'text-right font-bold tabular-nums')}</tr>)}</tbody></TableShell>
         </section>}
         {section === 'expenses' && <div className="space-y-3">
