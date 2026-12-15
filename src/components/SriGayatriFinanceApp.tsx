@@ -19,7 +19,9 @@ import type { GayatriImportPayload } from '../utils/sriGayatriImport';
 
 const EMPTY_DATA: GayatriFinanceData = {
   openingAsOf: '2026-12-08',
+  accountingCutoff: '2026-12-15',
   studentOpening: [],
+  studentChanges: [],
   feeTransactions: [],
   booksCollections: [],
   entries: [],
@@ -33,6 +35,7 @@ function boolean(value: unknown) {
 function normalizeFinanceData(input: any): GayatriFinanceData {
   return {
     openingAsOf: String(input?.openingAsOf || '2026-12-08').slice(0, 10),
+    accountingCutoff: String(input?.accountingCutoff || input?.openingAsOf || '2026-12-08').slice(0, 10),
     studentOpening: (input?.studentOpening || []).map((row: any) => ({
       ...row,
       isActive: boolean(row.isActive),
@@ -40,6 +43,12 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
       cashPaid: Number(row.cashPaid || 0),
       onlinePaid: Number(row.onlinePaid || 0),
       totalPaid: Number(row.totalPaid || 0),
+    })),
+    studentChanges: (input?.studentChanges || []).map((row: any) => ({
+      ...row,
+      effectiveDate: String(row.effectiveDate || '').slice(0, 10),
+      isActive: row.isActive === undefined ? undefined : boolean(row.isActive),
+      committedFees: row.committedFees === undefined ? undefined : Number(row.committedFees || 0),
     })),
     studentReceiptReferences: (input?.studentReceiptReferences || []).map((row: any) => ({
       ...row,
@@ -62,6 +71,7 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
       ...row,
       cashPaid: Number(row.cashPaid || 0),
       onlinePaid: Number(row.onlinePaid || 0),
+      effectiveAsOfDate: String(row.effectiveAsOfDate || '').slice(0, 10),
       needsVerification: boolean(row.needsVerification),
     })),
     entries: (input?.entries || []).map((row: any) => ({
@@ -84,8 +94,10 @@ export function SriGayatriFinanceApp() {
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [statementDate, setStatementDate] = useState('');
   const scriptUrl = useMemo(() => DEFAULT_SCRIPT_WEBAPP_URL, []);
-  const summary = useMemo(() => calculateGayatriFinance(data, 6, data.openingAsOf), [data]);
+  const accountingCutoff = statementDate || data.accountingCutoff || data.openingAsOf;
+  const summary = useMemo(() => calculateGayatriFinance(data, 5, accountingCutoff), [data, accountingCutoff]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -93,7 +105,9 @@ export function SriGayatriFinanceApp() {
     const response = await getSriGayatriFinanceData(scriptUrl);
     setConnected(!!response.success);
     if (response.success && response.data) {
-      setData(normalizeFinanceData(response.data));
+      const normalized = normalizeFinanceData(response.data);
+      setData(normalized);
+      setStatementDate((current) => current || normalized.accountingCutoff || normalized.openingAsOf);
     } else {
       setError(response.error || 'Could not load Sri Gayatri finance records. Check the Sheets connection and try Refresh.');
     }
@@ -163,6 +177,8 @@ export function SriGayatriFinanceApp() {
     <SriGayatriFinancePage
       data={data}
       summary={summary}
+      statementDate={accountingCutoff}
+      onStatementDateChange={setStatementDate}
       loading={loading}
       connected={connected}
       error={error}

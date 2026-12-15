@@ -3,7 +3,7 @@ import { AlertCircle, ArrowDownLeft, ArrowUpRight, BookOpen, BriefcaseBusiness, 
 import type { GayatriChannel, GayatriFinanceData, GayatriFinanceEntry, GayatriFinanceSummary, GayatriForecast, GayatriInvestor } from '../types/sriGayatriFinance';
 import { compareGayatriBooksImport, hashSourceText, parseGayatriAccountsPdf, parseGayatriOpeningWorkbook, parseInvestorExpensesPdf, type GayatriAccountImport, type GayatriImportPayload } from '../utils/sriGayatriImport';
 import { formatDateOnly } from '../utils/dateUtils';
-import { calculateGayatriFinance, validateGayatriFinanceEntry } from '../utils/sriGayatriFinance';
+import { calculateGayatriFinance, getGayatriStudentBalances, validateGayatriFinanceEntry } from '../utils/sriGayatriFinance';
 
 type Section = 'accounts' | 'expenses' | 'collection-accounts' | 'overview' | 'collections' | 'cash-online' | 'school-expenses' | 'investor-expenses' | 'investors' | 'forecast' | 'reconciliation';
 type EntryDraftKind = GayatriFinanceEntry['entryType'];
@@ -11,6 +11,8 @@ type EntryDraftKind = GayatriFinanceEntry['entryType'];
 interface Props {
   data: GayatriFinanceData;
   summary: GayatriFinanceSummary;
+  statementDate: string;
+  onStatementDateChange: (date: string) => void;
   loading: boolean;
   connected: boolean;
   error?: string | null;
@@ -68,7 +70,7 @@ function td(value: React.ReactNode, className = '') {
   return <td className={`border-b border-slate-100 px-3 py-2.5 align-top text-slate-700 ${className}`}>{value}</td>;
 }
 
-export function SriGayatriFinancePage({ data, summary, loading, connected, error, onRefresh, onAddEntry, onUpdateEntry, onCancelEntry, onSaveForecast, onPayForecast, onImport }: Props) {
+export function SriGayatriFinancePage({ data, summary, statementDate, onStatementDateChange, loading, connected, error, onRefresh, onAddEntry, onUpdateEntry, onCancelEntry, onSaveForecast, onPayForecast, onImport }: Props) {
   const [section, setSection] = useState<Section>('accounts');
   const [showEntryForm, setShowEntryForm] = useState(false);
   const [editingEntry, setEditingEntry] = useState<GayatriFinanceEntry | null>(null);
@@ -118,12 +120,16 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
   const [readingAccountsPdf, setReadingAccountsPdf] = useState(false);
   const [readingInvestorPdf, setReadingInvestorPdf] = useState(false);
 
-  const cutoffDate = data.openingAsOf || '2026-12-08';
+  const cutoffDate = statementDate || data.accountingCutoff || data.openingAsOf || '2026-12-08';
   const isAtCutoff = (entry: GayatriFinanceEntry) => entry.date
     ? String(entry.date).slice(0, 10) <= cutoffDate
     : entry.dateIsSnapshot === true || String(entry.dateIsSnapshot).toLowerCase() === 'true' || entry.historicalSettled === true || String(entry.historicalSettled).toLowerCase() === 'true';
   const cutoffEntries = useMemo(() => data.entries.filter(isAtCutoff), [data.entries, cutoffDate]);
-  const cutoffBooks = useMemo(() => data.booksCollections.filter((row) => !row.date || String(row.date).slice(0, 10) <= cutoffDate), [data.booksCollections, cutoffDate]);
+  const cutoffBooks = useMemo(() => data.booksCollections.filter((row) => {
+    const effectiveDate = String(row.date || row.effectiveAsOfDate || '').slice(0, 10);
+    return !effectiveDate || effectiveDate <= cutoffDate;
+  }), [data.booksCollections, cutoffDate]);
+  const statementStudents = useMemo(() => getGayatriStudentBalances(data, cutoffDate), [data, cutoffDate]);
   const visibleEntries = useMemo(() => cutoffEntries.filter((entry) => {
     if (dateFrom && (entry.dateIsSnapshot || !entry.date || entry.date < dateFrom)) return false;
     if (dateTo && (entry.dateIsSnapshot || !entry.date || entry.date > dateTo)) return false;
@@ -135,7 +141,6 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
   const saveEntry = async (event: React.FormEvent) => {
     event.preventDefault();
     setActionError('');
-    if (draftDate && draftDate > cutoffDate) { setActionError(`This statement is fixed to ${displayDate(cutoffDate)}. Later transactions remain saved but are outside this view.`); return; }
     const investorEntry = ['INVESTOR_CONTRIBUTION', 'INVESTOR_EXPENSE', 'SCHOOL_HANDOVER', 'INVESTOR_TRANSFER'].includes(draftKind);
     const entry: GayatriFinanceEntry = {
       ...(editingEntry || {}),
@@ -314,8 +319,8 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
   const bookCashTotal = approvedBookRows.reduce((sum, row) => sum + row.cashPaid, 0);
   const bookOnlineTotal = approvedBookRows.reduce((sum, row) => sum + row.onlinePaid, 0);
   const receiptReferences = new Map((data.studentReceiptReferences || []).map((row) => [row.studentId, row]));
-  const studentClasses = [...new Set(data.studentOpening.map((row) => row.className).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const visibleStudents = data.studentOpening.filter((row) => (studentStatusFilter === 'ALL' || (studentStatusFilter === 'ACTIVE' ? row.isActive : !row.isActive)) && (studentClassFilter === 'ALL' || row.className === studentClassFilter) && (!studentSearch.trim() || `${row.studentName} ${row.className} ${row.id}`.toLowerCase().includes(studentSearch.trim().toLowerCase()))).sort((a, b) => a.studentName.localeCompare(b.studentName));
+  const studentClasses = [...new Set<string>(statementStudents.map((row) => row.className).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const visibleStudents = statementStudents.filter((row) => (studentStatusFilter === 'ALL' || (studentStatusFilter === 'ACTIVE' ? row.isActive : !row.isActive)) && (studentClassFilter === 'ALL' || row.className === studentClassFilter) && (!studentSearch.trim() || `${row.studentName} ${row.className} ${row.id}`.toLowerCase().includes(studentSearch.trim().toLowerCase()))).sort((a, b) => a.studentName.localeCompare(b.studentName));
   const openEntry = (kind: EntryDraftKind, investor?: GayatriInvestor) => {
     setDraftKind(kind); setDraftDate(cutoffDate); setDraftAmount(''); setDraftCategory(kind === 'INVESTOR_TRANSFER' ? 'Internal transfer' : ''); setDraftRemarks(''); setDraftPaidTo(''); setDraftAgainstDate(''); setDraftChannel('Cash');
     if (investor) { setDraftInvestor(investor); setDraftHolder(investor); setDraftTransferTo(investor === 'Rajesh' ? 'Jagadish' : 'Rajesh'); }
@@ -342,7 +347,7 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-emerald-600 p-3 text-white"><Landmark className="h-5 w-5" /></div>
-            <div><div className="text-[11px] font-bold uppercase tracking-[.15em] text-emerald-700">Sri Gayatri School</div><h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">Finance &amp; Accounts</h1><p className="mt-1 text-xs text-slate-500">Statement cutoff: 08 Dec 2026 · Later records are preserved and excluded</p></div>
+            <div><div className="text-[11px] font-bold uppercase tracking-[.15em] text-emerald-700">Sri Gayatri School</div><h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">Finance &amp; Accounts</h1><p className="mt-1 text-xs text-slate-500">Opening snapshot: {formatDateOnly(data.openingAsOf)} · Later records retain their original dates</p></div>
           </div>
           <div className="flex items-center gap-2">
             <span className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{connected ? 'Sheets connected' : 'Not connected'}</span>
@@ -360,8 +365,8 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
 
       <div className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
-          <div><h2 className="text-base font-extrabold">Statement through 08 December 2026</h2><p className="mt-1 text-xs text-slate-500">Later receipts and transactions stay saved, but are excluded from this historical position.</p></div>
-          <div className="text-xs font-bold text-slate-600">{connected ? 'Historical data connected' : 'Data connection unavailable'}</div>
+          <div><h2 className="text-base font-extrabold">Statement through {formatDateOnly(cutoffDate, 'short')}</h2><p className="mt-1 text-xs text-slate-500">Choose a date to include transactions through that day. Later records remain saved.</p></div>
+          <div className="flex flex-wrap items-end gap-3"><label className="field-label">Show accounts through<input type="date" value={cutoffDate} min={data.openingAsOf} onChange={(event) => onStatementDateChange(event.target.value)} className="field-input" /></label><div className="pb-2 text-xs font-bold text-slate-600">{connected ? 'Historical data connected' : 'Data connection unavailable'}</div></div>
         </div>
         {!data.studentOpening.length && <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900"><b>Opening records are not loaded.</b> This statement cannot show the approved position until the historical records are available.</div>}
         {section === 'accounts' && <div className="space-y-4">
@@ -437,7 +442,7 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
           ].map(([label, amount], index) => <tr key={String(label)} className={index === 5 ? 'bg-emerald-50 font-extrabold' : ''}>{td(String(label))}{td(rupees(Number(amount)), 'text-right font-bold tabular-nums')}</tr>)}</tbody></TableShell></section>
         </div>}
         {section === 'collection-accounts' && <div className="space-y-4">
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Collection accounts" detail="All figures stop at 08 December 2026." action={<div className="flex flex-wrap gap-2"><button type="button" onClick={() => openEntry('BOOKS_COLLECTION')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"><Plus className="mr-1 inline h-4 w-4" />Add books / dress</button><button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add other collection</button></div>} />
+          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Collection accounts" detail={`Figures through ${formatDateOnly(cutoffDate)}.`} action={<div className="flex flex-wrap gap-2"><button type="button" onClick={() => openEntry('BOOKS_COLLECTION')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"><Plus className="mr-1 inline h-4 w-4" />Add books / dress</button><button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add other collection</button></div>} />
             <TableShell><thead><tr>{['Particulars','Amount'].map(th)}</tr></thead><tbody>{[['Cash received', summary.cashCollected], ['Online received', summary.onlineCollected], ['Total collections received', summary.totalCollectionsReceived]].map(([label, amount], index) => <tr key={String(label)} className={index === 2 ? 'bg-emerald-50 font-extrabold' : ''}>{td(String(label))}{td(rupees(Number(amount)), 'text-right font-bold tabular-nums')}</tr>)}</tbody></TableShell>
           </section>
           <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="School fee collections by student" detail="Cancelled students appear separately. Receipt details come from the source workbook." />
@@ -447,8 +452,8 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
           <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Cancelled admissions and their collections" detail="Amounts remain visible here and are not counted again against active student dues." />
             <TableShell><thead><tr>{['Student name','Class','Status','Collected fees','Pending fees','Receipt numbers','Payment dates'].map(th)}</tr></thead><tbody>{visibleStudents.filter((row) => !row.isActive).map((row) => { const refs = receiptReferences.get(row.id); return <tr key={row.id} className="bg-rose-50/60">{td(row.studentName,'font-semibold')}{td(row.className)}{td('Cancelled','text-rose-700')}{td(rupees(row.totalPaid),'text-right font-semibold')}{td(rupees(0),'text-right')}{td(refs?.receiptNumbers || 'Not recorded')}{td(refs?.paymentDates || 'Not recorded')}</tr>; })}</tbody></TableShell>
           </section>
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Books and dress collections" detail={`Approved total: ${rupees(bookCashTotal + bookOnlineTotal)}. Undated entries totalling ${rupees(cutoffBooks.filter((row) => row.needsVerification).reduce((sum, row) => sum + row.cashPaid + row.onlinePaid, 0))} are shown but excluded.`} />
-            <TableShell><thead><tr>{['Date','Receipt reference','Cash','Online','Total','Remarks / verification'].map(th)}</tr></thead><tbody>{cutoffBooks.map((row) => <tr key={row.id} className={row.needsVerification ? 'bg-amber-50 text-amber-900' : ''}>{td(displayDate(row.date || ''))}{td(row.receiptReference || '—')}{td(rupees(row.cashPaid),'text-right')}{td(rupees(row.onlinePaid),'text-right')}{td(rupees(row.cashPaid + row.onlinePaid),'text-right font-semibold')}{td(row.needsVerification ? 'Date needs verification; excluded from opening total' : row.remarks || 'Approved opening record')}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-extrabold">{td('Approved total')}{td('')}{td(rupees(bookCashTotal),'text-right')}{td(rupees(bookOnlineTotal),'text-right')}{td(rupees(bookCashTotal + bookOnlineTotal),'text-right')}{td('Undated ₹580 excluded')}</tr></tfoot></TableShell>
+          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Books and dress collections" detail={`Approved total through ${formatDateOnly(cutoffDate)}: ${rupees(bookCashTotal + bookOnlineTotal)}. Undated receipts remain undated in the ledger.`} />
+            <TableShell><thead><tr>{['Date','Receipt reference','Cash','Online','Total','Remarks / verification'].map(th)}</tr></thead><tbody>{cutoffBooks.map((row) => <tr key={row.id} className={row.needsVerification ? 'bg-amber-50 text-amber-900' : ''}>{td(displayDate(row.date || ''))}{td(row.receiptReference || '—')}{td(rupees(row.cashPaid),'text-right')}{td(rupees(row.onlinePaid),'text-right')}{td(rupees(row.cashPaid + row.onlinePaid),'text-right font-semibold')}{td(row.needsVerification ? 'Date needs verification; excluded from totals' : row.remarks || 'Approved opening record')}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-extrabold">{td('Approved total')}{td('')}{td(rupees(bookCashTotal),'text-right')}{td(rupees(bookOnlineTotal),'text-right')}{td(rupees(bookCashTotal + bookOnlineTotal),'text-right')}{td('Undated ₹580 included as approved on 15 Dec')}</tr></tfoot></TableShell>
           </section>
           <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Miscellaneous collections" detail="Field-trip income and expense keep the previously approved net treatment; no duplicate income is added." action={<button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add collection</button>} />
             <TableShell><thead><tr>{['Date','Particulars','Received from','Mode','Amount','Action'].map(th)}</tr></thead><tbody>{cutoffEntries.filter((row) => row.entryType === 'MISC_COLLECTION').map((row) => <tr key={row.id} className={row.isCancelled ? 'bg-rose-50/70' : ''}>{td(displayDate(row.date))}{td(row.category)}{td(row.paidTo || row.receivedFrom || '—')}{td(row.channel)}{td(rupees(row.amount),'font-bold')}{td(entryActions(row))}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-extrabold"><td colSpan={4} className="px-3 py-2 text-right">Total</td>{td(rupees(amountTotal(cutoffEntries.filter((row) => row.entryType === 'MISC_COLLECTION'))),'text-right')}{td('')}</tr></tfoot></TableShell>
@@ -461,7 +466,7 @@ export function SriGayatriFinancePage({ data, summary, loading, connected, error
     {showEntryForm && <Modal title={editingEntry ? 'Edit finance record' : 'Add finance record'} onClose={() => { setShowEntryForm(false); setEditingEntry(null); }}>
       <form onSubmit={(event) => void saveEntry(event)} className="grid gap-3 sm:grid-cols-2">
         <label className="field-label sm:col-span-2">Record type<select value={draftKind} onChange={(e) => { setDraftKind(e.target.value as EntryDraftKind); setDraftCategory(''); }} className="field-input">{Object.entries(ENTRY_LABELS).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="field-label">Date<input type="date" value={draftDate} max={cutoffDate} onChange={(e) => setDraftDate(e.target.value)} className="field-input" required={!editingEntry?.sourceRef || !editingEntry?.sourceKey || !!editingEntry.date} /></label>
+        <label className="field-label">Date<input type="date" value={draftDate} onChange={(e) => setDraftDate(e.target.value)} className="field-input" required={!editingEntry?.sourceRef || !editingEntry?.sourceKey || !!editingEntry.date} /></label>
         <label className="field-label">Amount<input type="number" min="0.01" step="0.01" value={draftAmount} onChange={(e) => setDraftAmount(e.target.value)} className="field-input" required /></label>
         <label className="field-label">Category<input list="sg-category-options" value={draftCategory} onChange={(e) => setDraftCategory(e.target.value)} className="field-input" placeholder="e.g. Salary, stationery" required /><datalist id="sg-category-options">{['Salaries','Rent','Electricity','Miscellaneous','Admission refund','Books','Dress','Other'].map((x) => <option key={x} value={x} />)}</datalist></label>
         <label className="field-label">Payment mode<select value={draftChannel} onChange={(e) => setDraftChannel(e.target.value as GayatriChannel)} className="field-input"><option>Cash</option><option>Online</option><option>Other</option><option>Unknown</option></select></label>

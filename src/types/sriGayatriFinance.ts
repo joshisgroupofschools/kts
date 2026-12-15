@@ -44,9 +44,21 @@ export interface GayatriStudentReceiptReference {
   sourceRef?: string;
 }
 
+export interface GayatriStudentChange {
+  id: string;
+  studentId: string;
+  effectiveDate: string;
+  isActive?: boolean;
+  committedFees?: number;
+  remarks?: string;
+  sourceRef?: string;
+  sourceKey?: string;
+}
+
 export interface GayatriBooksCollection {
   id: string;
   date?: string;
+  effectiveAsOfDate?: string;
   receiptReference?: string;
   cashPaid: number;
   onlinePaid: number;
@@ -97,9 +109,11 @@ export interface GayatriForecast {
 
 export interface GayatriFinanceData {
   openingAsOf: string;
+  accountingCutoff?: string;
   studentOpening: GayatriStudentOpening[];
+  studentChanges?: GayatriStudentChange[];
   studentReceiptReferences?: GayatriStudentReceiptReference[];
-  feeTransactions: Array<{ id: string; date: string; amount: number; paymentMode: string; cashAmount?: number; onlineAmount?: number; studentId?: string; studentName?: string; studentRollNo?: string; receiptNo?: string; referenceNo?: string; collectedBy?: string; isCancelled?: boolean }>;
+  feeTransactions: Array<{ id: string; date: string; amount: number; paymentMode: string; cashAmount?: number; onlineAmount?: number; studentId?: string; studentName?: string; studentRollNo?: string; receiptNo?: string; referenceNo?: string; collectedBy?: string; idempotencyKey?: string; isCancelled?: boolean }>;
   booksCollections: GayatriBooksCollection[];
   entries: GayatriFinanceEntry[];
   forecasts: GayatriForecast[];

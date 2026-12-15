@@ -3,6 +3,7 @@ import {
   GayatriFinanceEntry,
   GayatriFinanceSummary,
   GayatriInvestor,
+  GayatriStudentOpening,
 } from '../types/sriGayatriFinance';
 
 const INVESTOR_SHARES: Record<GayatriInvestor, number> = {
@@ -46,34 +47,88 @@ const amountOf = (entry: GayatriFinanceEntry) => Math.max(0, Number(entry.amount
 const isCash = (mode: string) => mode.toLowerCase() === 'cash';
 const isOnline = (mode: string) => ['online', 'upi', 'bank transfer', 'bank'].includes(mode.toLowerCase());
 
+export function getGayatriStudentBalances(data: GayatriFinanceData, cutoff = data.accountingCutoff || data.openingAsOf): GayatriStudentOpening[] {
+  const rows = new Map(data.studentOpening.map((student) => [student.id, { ...student }]));
+  const byRoll = new Map<string, GayatriStudentOpening>();
+  data.studentOpening.forEach((student) => {
+    const match = String(student.id).match(/^SG-OPEN-STUDENT-(\d+)$/);
+    if (match) byRoll.set(match[1], rows.get(student.id)!);
+  });
+  (data.studentChanges || [])
+    .filter((change) => String(change.effectiveDate || '') <= cutoff)
+    .sort((a, b) => String(a.effectiveDate).localeCompare(String(b.effectiveDate)))
+    .forEach((change) => {
+      const student = rows.get(change.studentId);
+      if (!student) return;
+      if (change.isActive !== undefined) student.isActive = change.isActive;
+      if (change.committedFees !== undefined) student.committedFees = Number(change.committedFees) || 0;
+      if (change.remarks) student.remarks = change.remarks;
+    });
+
+  data.feeTransactions
+    .filter((transaction) => {
+      const date = String(transaction.date || '').slice(0, 10);
+      return !transaction.isCancelled
+        && date >= data.openingAsOf
+        && date <= cutoff
+        && String(transaction.referenceNo || '').trim().toUpperCase() !== 'LEGACY MERGED';
+    })
+    .forEach((transaction) => {
+      const roll = String(transaction.studentRollNo || '').replace(/^0+/, '');
+      const student = rows.get(String(transaction.studentId || '')) || byRoll.get(roll);
+      if (!student) return;
+      const amount = Math.max(0, Number(transaction.amount) || 0);
+      const hasSplit = (Number(transaction.cashAmount) || 0) > 0 || (Number(transaction.onlineAmount) || 0) > 0;
+      const cash = hasSplit ? Number(transaction.cashAmount) || 0 : isCash(transaction.paymentMode) ? amount : 0;
+      const online = hasSplit ? Number(transaction.onlineAmount) || 0 : isOnline(transaction.paymentMode) ? amount : 0;
+      student.cashPaid += cash;
+      student.onlinePaid += online;
+      student.totalPaid += amount;
+    });
+  return [...rows.values()];
+}
+
 function allocateInvestorTargets(total: number): Record<GayatriInvestor, number> {
   const jagadish = Math.round(total * INVESTOR_SHARES.Jagadish);
   const rajesh = Math.floor(total * INVESTOR_SHARES.Rajesh);
   return { Jagadish: jagadish, Rajesh: rajesh, Jaipal: total - jagadish - rajesh };
 }
 
-export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemaining = 6, accountingCutoff = data.openingAsOf): GayatriFinanceSummary {
+export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemaining = 6, accountingCutoff = data.accountingCutoff || data.openingAsOf): GayatriFinanceSummary {
   const cutoff = String(accountingCutoff || data.openingAsOf).slice(0, 10);
   const entryIsWithinCutoff = (entry: GayatriFinanceEntry) => entry.date
     ? String(entry.date).slice(0, 10) <= cutoff
     : !!(entry.dateIsSnapshot || entry.historicalSettled);
-  const feeOpening = data.studentOpening;
+  const feeOpening = getGayatriStudentBalances(data, cutoff);
+  const feeOpeningSnapshot = data.studentOpening;
   const activeRows = feeOpening.filter((row) => row.isActive);
   const cancelledRows = feeOpening.filter((row) => !row.isActive);
   const openingCommitted = activeRows.reduce((sum, row) => sum + (Number(row.committedFees) || 0), 0);
-  const openingFeesPaid = feeOpening.reduce((sum, row) => sum + (Number(row.totalPaid) || 0), 0);
+  const openingFeesPaid = feeOpeningSnapshot.reduce((sum, row) => sum + (Number(row.totalPaid) || 0), 0);
   const cancelledCollections = cancelledRows.reduce((sum, row) => sum + (Number(row.totalPaid) || 0), 0);
-  const openingActiveCollected = openingFeesPaid - cancelledCollections;
 
-  const openingByRoll = new Map(feeOpening.map((row) => [String(row.id).replace(/^SG-OPEN-STUDENT-/, ''), row]));
+  const openingByRoll = new Map(data.studentOpening.map((row) => [String(row.id).replace(/^SG-OPEN-STUDENT-/, ''), row]));
   const openingByName = new Map<string, typeof feeOpening[number]>();
-  feeOpening.forEach((row) => {
+  data.studentOpening.forEach((row) => {
     const name = row.studentName.trim().toLocaleLowerCase();
     if (!openingByName.has(name)) openingByName.set(name, row);
     else openingByName.set(name, undefined as unknown as typeof row);
   });
+  const detailedStudentIds = new Set(data.feeTransactions
+    .filter((row) => String(row.referenceNo || '').trim().toUpperCase() !== 'LEGACY MERGED'
+      && String(row.date || '').slice(0, 10) >= data.openingAsOf
+      && String(row.date || '').slice(0, 10) <= cutoff
+      && row.studentId)
+    .map((row) => String(row.studentId)));
   const liveFeeTransactions = data.feeTransactions
-    .filter((row) => !row.isCancelled && String(row.date || '').slice(0, 10) > data.openingAsOf && String(row.date || '').slice(0, 10) <= cutoff)
+    .filter((row) => {
+      const date = String(row.date || '').slice(0, 10);
+      const isLegacyMerged = String(row.referenceNo || '').trim().toUpperCase() === 'LEGACY MERGED';
+      return !row.isCancelled
+        && (date > data.openingAsOf || (date === data.openingAsOf && !isLegacyMerged))
+        && date <= cutoff
+        && !(isLegacyMerged && detailedStudentIds.has(String(row.studentId || '')));
+    })
     .map((row) => {
       const legacyMerged = String(row.referenceNo || '').trim().toUpperCase() === 'LEGACY MERGED'
         && String(row.collectedBy || '').trim().toLowerCase() === 'workbook opening balance';
@@ -87,11 +142,22 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
     });
   const liveFees = liveFeeTransactions.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
   const feeCollected = openingFeesPaid + liveFees;
-  const activeFeesCollected = openingActiveCollected + liveFees;
+  const studentIds = new Set(feeOpening.map((row) => row.id));
+  const isOpeningStudent = (row: typeof liveFeeTransactions[number]) => {
+    if (row.studentId && studentIds.has(String(row.studentId))) return true;
+    const roll = String(row.studentRollNo || '').replace(/^0+/, '');
+    return !!roll && studentIds.has(`SG-OPEN-STUDENT-${roll}`);
+  };
+  const unmatchedLiveFees = liveFeeTransactions.filter((row) => !isOpeningStudent(row) || String(row.referenceNo || '').trim().toUpperCase() === 'LEGACY MERGED').reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const activeFeesCollected = activeRows.reduce((sum, row) => sum + (Number(row.totalPaid) || 0), 0) + unmatchedLiveFees;
   const activeFeesPending = openingCommitted - activeFeesCollected;
 
   const entries = data.entries.filter((entry) => active(entry) && entryIsWithinCutoff(entry));
-  const verifiedBooks = data.booksCollections.filter((row) => !row.needsVerification && (!row.date || String(row.date).slice(0, 10) <= cutoff));
+  const verifiedBooks = data.booksCollections.filter((row) => {
+    if (row.needsVerification) return false;
+    const effectiveDate = String(row.date || row.effectiveAsOfDate || '').slice(0, 10);
+    return !effectiveDate || effectiveDate <= cutoff;
+  });
   const historicBooksCash = verifiedBooks.reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
   const historicBooksOnline = verifiedBooks.reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
   const booksCash = historicBooksCash + entries.filter((entry) => entry.entryType === 'BOOKS_COLLECTION' && entry.channel === 'Cash').reduce((sum, entry) => sum + amountOf(entry), 0);
@@ -109,8 +175,8 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
     const hasSplit = cashAmount > 0 || onlineAmount > 0;
     return sum + (hasSplit ? onlineAmount : isOnline(row.paymentMode) ? Number(row.amount) || 0 : 0);
   }, 0);
-  const openingCashFees = feeOpening.reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
-  const openingOnlineFees = feeOpening.reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
+  const openingCashFees = feeOpeningSnapshot.reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
+  const openingOnlineFees = feeOpeningSnapshot.reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
 
   const sumType = (type: GayatriFinanceEntry['entryType'], channel?: string) => entries
     .filter((entry) => entry.entryType === type && (!channel || entry.channel === channel))
@@ -123,8 +189,14 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
   const cashHandovers = sumType('SCHOOL_HANDOVER', 'Cash');
   const onlineHandovers = entries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER' && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
 
-  const openingBooksCash = verifiedBooks.filter((row) => !row.date || row.date <= data.openingAsOf).reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
-  const openingBooksOnline = verifiedBooks.filter((row) => !row.date || row.date <= data.openingAsOf).reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
+  const openingBooksCash = verifiedBooks.filter((row) => {
+    const effectiveDate = String(row.date || row.effectiveAsOfDate || '').slice(0, 10);
+    return effectiveDate ? effectiveDate <= data.openingAsOf : !row.date;
+  }).reduce((sum, row) => sum + (Number(row.cashPaid) || 0), 0);
+  const openingBooksOnline = verifiedBooks.filter((row) => {
+    const effectiveDate = String(row.date || row.effectiveAsOfDate || '').slice(0, 10);
+    return effectiveDate ? effectiveDate <= data.openingAsOf : !row.date;
+  }).reduce((sum, row) => sum + (Number(row.onlinePaid) || 0), 0);
   const openingMiscCash = entries.filter((entry) => entry.entryType === 'MISC_COLLECTION' && entry.dateIsSnapshot && isCash(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
   const openingMiscOnline = entries.filter((entry) => entry.entryType === 'MISC_COLLECTION' && entry.dateIsSnapshot && isOnline(entry.channel)).reduce((sum, entry) => sum + amountOf(entry), 0);
   const isOpeningEntry = (entry: GayatriFinanceEntry) => entry.dateIsSnapshot || !entry.date || entry.date <= data.openingAsOf;

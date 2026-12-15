@@ -118,7 +118,7 @@ function doPost(e) {
 function handleAction(action, payload) {
   configureSchool(payload);
   var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
-  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport', 'flagGayatriBooksForVerification', 'repairGayatriOpeningForecasts', 'storeGayatriStudentReceiptReferences'];
+  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport', 'flagGayatriBooksForVerification', 'repairGayatriOpeningForecasts', 'storeGayatriStudentReceiptReferences', 'applyGayatri15DecUpdate', 'repairGayatri15DecOnlineHandoverLinks'];
   if (financeActions.indexOf(String(action || '')) >= 0) {
     if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI') return createJsonResponse({ success: false, error: 'Sri Gayatri finance actions require the Sri Gayatri workspace.', serverTime: new Date().toISOString() });
     return handleGayatriFinanceAction(ss, action, payload || {});
@@ -815,6 +815,11 @@ function recordPaymentHandler(ss, payload) {
 
   // 4. Save Transaction & Allocations
   upsertRows(txnsSheet, 1, [txn]);
+  if (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI') {
+    var onlineAmount = Number(txn.onlineAmount || 0);
+    if (!onlineAmount && ['online','upi','bank','bank transfer'].indexOf(String(txn.paymentMode || '').toLowerCase()) >= 0) onlineAmount = Number(txn.amount || 0);
+    if (onlineAmount > 0) gayatriSyncOnlineHandover(ss, { sourceKey: 'AUTO-ONLINE:FEE:' + String(txn.id), sourceRef: String(txn.receiptNo || txn.id), date: String(txn.date || '').slice(0,10), amount: onlineAmount, category: 'School fee online receipt', cancelled: false });
+  }
 
   var allocSheet = ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS);
   var allocRowsToSave = [];
@@ -1129,6 +1134,7 @@ function cancelPaymentHandler(ss, payload) {
     targetTxn.cancelledAt = new Date().toISOString();
     targetTxn.status = 'CANCELLED';
     upsertRows(txnsSheet, 1, [targetTxn]);
+    if (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI') gayatriSyncOnlineHandover(ss, { sourceKey: 'AUTO-ONLINE:FEE:' + String(targetTxn.id), sourceRef: String(targetTxn.receiptNo || targetTxn.id), date: String(targetTxn.date || '').slice(0,10), amount: 0, category: 'School fee online receipt', cancelled: true });
   }
   if (updatedInsts.length > 0) upsertRows(instSheet, 1, updatedInsts);
 
@@ -1846,10 +1852,11 @@ function gayatriFinanceSchema() {
   return {
     SG_FeeOpening: ['id', 'studentName', 'className', 'isActive', 'committedFees', 'cashPaid', 'onlinePaid', 'totalPaid', 'remarks', 'sourceRef', 'sourceKey'],
     SG_FeeReceiptRefs: ['id', 'studentId', 'sourceKey', 'receiptNumbers', 'paymentDates', 'sourceRef', 'createdAt', 'updatedAt'],
-    SG_BooksDressHistory: ['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'remarks', 'sourceRef', 'sourceKey', 'needsVerification'],
+    SG_BooksDressHistory: ['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'remarks', 'sourceRef', 'sourceKey', 'needsVerification', 'effectiveAsOfDate'],
+    SG_StudentChanges: ['id', 'studentId', 'effectiveDate', 'isActive', 'committedFees', 'remarks', 'sourceRef', 'sourceKey'],
     SG_FinanceEntries: ['id', 'date', 'dateIsSnapshot', 'entryType', 'category', 'amount', 'channel', 'paidTo', 'receivedFrom', 'investor', 'transferTo', 'holder', 'againstDate', 'remarks', 'sourceRef', 'sourceKey', 'projectedExpenseId', 'contributionAlreadyRecorded', 'historicalSettled', 'needsVerification', 'isCancelled', 'cancelledAt', 'createdAt', 'updatedAt'],
     SG_Forecasts: ['id', 'month', 'category', 'description', 'amount', 'status', 'paidEntryId', 'paymentAttempt', 'updatedAt'],
-    SG_FinanceSettings: ['id', 'openingAsOf', 'jagadishShare', 'rajeshShare', 'jaipalShare', 'updatedAt'],
+    SG_FinanceSettings: ['id', 'openingAsOf', 'jagadishShare', 'rajeshShare', 'jaipalShare', 'updatedAt', 'accountingCutoff'],
     SG_FinanceImportBatches: ['id', 'importedAt', 'sourceName', 'sourceHash', 'recordCountsJson', 'reviewConfirmed'],
     SG_FinanceAudit: ['id', 'entryId', 'action', 'changedAt', 'changedBy', 'beforeJson', 'afterJson', 'changeSummary']
   };
@@ -1885,9 +1892,21 @@ function gayatriFindBySourceKey(rows, sourceKey) {
   return rows.filter(function(row) { return String(row.sourceKey || '') === String(sourceKey); })[0] || null;
 }
 
+function gayatriSyncOnlineHandover(ss, source) {
+  if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI' || !source || !source.sourceKey) return;
+  ensureGayatriFinanceSheets(ss);
+    var sheet=ss.getSheetByName('SG_FinanceEntries'), rows=getSheetDataAsJson(sheet), key=String(source.sourceKey);
+  var current=gayatriFindBySourceKey(rows,key), now=new Date().toISOString();
+  if ((!Number(source.amount)||Number(source.amount)<=0) && !current) return;
+  var entry=Object.assign({},current||{}, {id:current?current.id:'SG-AUTO-'+Utilities.getUuid(),date:String(source.date||'').slice(0,10),entryType:'SCHOOL_HANDOVER',category:'Automatic online collection handover',amount:Math.max(0,Number(source.amount)||0),channel:'Online',paidTo:'Mr. Rajesh',investor:'Rajesh',holder:'Rajesh',remarks:'Automatically handed to Mr. Rajesh; linked to '+String(source.sourceRef||source.sourceKey)+'.',sourceRef:String(source.sourceRef||''),sourceKey:key,isCancelled:!!source.cancelled,updatedAt:now});
+  if(current){entry.createdAt=current.createdAt||now; if(source.cancelled)entry.cancelledAt=now;} else {entry.createdAt=now;}
+  upsertRows(sheet,1,[entry]);
+}
+
 function gayatriGetFinanceData(ss) {
   var settings = gayatriGetSheetData(ss, 'SG_FinanceSettings');
   var openingAsOf = settings.length && settings[0].openingAsOf ? String(settings[0].openingAsOf) : '2026-12-08';
+  var accountingCutoff = settings.length && settings[0].accountingCutoff ? String(settings[0].accountingCutoff) : openingAsOf;
   var transactions = gayatriGetSheetData(ss, TAB_NAMES.TRANSACTIONS).map(function(row) {
     return {
       id: String(row.id || ''),
@@ -1909,7 +1928,9 @@ function gayatriGetFinanceData(ss) {
     success: true,
     data: {
       openingAsOf: openingAsOf,
+      accountingCutoff: accountingCutoff,
       studentOpening: gayatriGetSheetData(ss, 'SG_FeeOpening'),
+      studentChanges: gayatriGetSheetData(ss, 'SG_StudentChanges'),
       studentReceiptReferences: gayatriGetSheetData(ss, 'SG_FeeReceiptRefs'),
       feeTransactions: transactions,
       booksCollections: gayatriGetSheetData(ss, 'SG_BooksDressHistory'),
@@ -1922,6 +1943,106 @@ function gayatriGetFinanceData(ss) {
     },
     serverTime: new Date().toISOString()
   });
+}
+
+function gayatriApply15DecUpdate(ss, payload) {
+  var importId = 'SG-UPDATE-2026-12-15-v1';
+  if (String(payload.importId || '') !== importId || payload.reviewConfirmed !== true) return createJsonResponse({ success: false, error: 'Approved import confirmation is required.', serverTime: new Date().toISOString() });
+  var batchesSheet = ss.getSheetByName('SG_FinanceImportBatches');
+  var batches = getSheetDataAsJson(batchesSheet);
+  var priorBatch = gayatriFindById(batches, importId);
+  if (priorBatch) return createJsonResponse({ success: true, data: { alreadyApplied: true, importId: importId }, message: 'The 15-Dec update was already applied; no records were added.', serverTime: new Date().toISOString() });
+  var schema = ensureGayatriFinanceSheets(ss);
+  var settingsSheet = ss.getSheetByName('SG_FinanceSettings');
+  var settings = getSheetDataAsJson(settingsSheet);
+  var opening = gayatriGetSheetData(ss, 'SG_FeeOpening');
+  var existingEntries = gayatriGetSheetData(ss, 'SG_FinanceEntries');
+  var books = gayatriGetSheetData(ss, 'SG_BooksDressHistory');
+  var forecasts = gayatriGetSheetData(ss, 'SG_Forecasts');
+  var transactions = gayatriGetSheetData(ss, TAB_NAMES.TRANSACTIONS);
+  if (!settings.length || String(settings[0].openingAsOf).slice(0,10) !== '2026-12-08' || opening.length !== 58) return createJsonResponse({ success: false, error: 'Safety check stopped: the approved 08-Dec opening snapshot differs from the expected 58 students.', serverTime: new Date().toISOString() });
+  var openingTotal = opening.reduce(function(sum,row){return sum + Number(row.totalPaid || 0);},0);
+  var activeCommitment = opening.filter(function(row){return row.isActive === true || String(row.isActive).toLowerCase() === 'true';}).reduce(function(sum,row){return sum + Number(row.committedFees || 0);},0);
+  var schoolExpenseTotal = existingEntries.filter(function(row){return !row.isCancelled && ['SCHOOL_EXPENSE','REFUND'].indexOf(String(row.entryType)) >= 0;}).reduce(function(sum,row){return sum + Number(row.amount || 0);},0);
+  var investorBaselineIds = {'SG-OPEN-INVESTMENT-JAGADISH':true,'SG-OPEN-INVESTMENT-RAJESH':true,'SG-OPEN-INVESTMENT-JAIPAL':true};
+  var investorBaseline = existingEntries.filter(function(row){return !!investorBaselineIds[String(row.id||'').toUpperCase()];}).reduce(function(sum,row){return sum + Number(row.amount || 0);},0);
+  var pendingForecastTotal = forecasts.filter(function(row){return String(row.status) === 'PENDING';}).reduce(function(sum,row){return sum + Number(row.amount || 0);},0);
+  if (openingTotal !== 861395 || activeCommitment !== 1340740 || schoolExpenseTotal !== 197610 || investorBaseline !== 5071510 || pendingForecastTotal !== 3322381 || transactions.length < 58) return createJsonResponse({ success: false, error: 'Safety check stopped: one or more approved 08-Dec totals changed. No import was applied.', serverTime: new Date().toISOString() });
+  if (!books.some(function(row){return String(row.receiptReference) === '94' && Number(row.onlinePaid) === 580 && (row.needsVerification === true || String(row.needsVerification).toLowerCase() === 'true');})) return createJsonResponse({ success: false, error: 'Safety check stopped: expected undated ₹580 books record is missing or changed.', serverTime: new Date().toISOString() });
+  var sources = ['SG-15DEC-FEE-168','SG-15DEC-FEE-169','SG-15DEC-FEE-170','SG-15DEC-FEE-171','SG-15DEC-FEE-172','SG-15DEC-FEE-173','SG-15DEC-FEE-174','SG-15DEC-FEE-175','SG-15DEC-FEE-176','SG-15DEC-FEE-177'];
+  if (sources.some(function(id){return gayatriFindById(transactions,id);})) return createJsonResponse({ success: false, error: 'Safety check stopped: one or more 15-Dec fee transaction IDs already exist without a matching import batch.', serverTime: new Date().toISOString() });
+  var byId = {}; opening.forEach(function(row){byId[String(row.id)] = row;});
+  var feeData = [
+    ['168','2026-12-08','22',5000,'Cash','BANOTH MARUTHI NANDAN'],['169','2026-12-09','39',6000,'Online','M.JESHWIN'],
+    ['170','2026-12-09','19',4000,'Cash','SRIMANI'],['171','2026-12-09','6',4000,'Cash','SRIHARSHA'],
+    ['172','2026-12-09','15',5000,'Online','G.RISHITHA'],['173','2026-12-09','16',5000,'Online','G.KOUSHIK'],
+    ['174','2026-12-10','47',4000,'Online','MOHAMMAD ADBUL AARYAN'],['175','2026-12-10','46',4000,'Online','MOHAMMAD ADBUL AARHAN'],
+    ['176','2026-12-10','5',4000,'Cash','VIRINCHIT MANIKANTA NAVULURI'],['177','2026-12-10','7',5000,'Online','AYANK D.CHOWDANAR']
+  ];
+  var knownRefs = {};
+  gayatriGetSheetData(ss,'SG_FeeReceiptRefs').forEach(function(ref){String(ref.receiptNumbers||'').split(/[^0-9]+/).forEach(function(n){if(n)knownRefs[n]=true;});});
+  if (feeData.some(function(row){return knownRefs[row[0]];})) return createJsonResponse({success:false,error:'Safety check stopped: at least one approved receipt reference already exists in the historical receipt list. Compare the source receipt before importing.',serverTime:new Date().toISOString()});
+  for (var f=0; f<feeData.length; f++) if (!byId['SG-OPEN-STUDENT-'+feeData[f][2]] || !transactions.some(function(tx){return String(tx.studentRollNo||'').replace(/^0+/,'')===String(feeData[f][2]);})) return createJsonResponse({ success:false,error:'Safety check stopped: student mapping missing for receipt '+feeData[f][0]+'.',serverTime:new Date().toISOString() });
+  var now = new Date().toISOString();
+  var feeRows = feeData.map(function(row){var student=byId['SG-OPEN-STUDENT-'+row[2]],existingStudentTxn=transactions.filter(function(tx){return String(tx.studentRollNo||'').replace(/^0+/,'')===String(row[2]);})[0];return {id:'SG-15DEC-FEE-'+row[0],date:row[1],amount:row[3],paymentMode:row[4],cashAmount:row[4]==='Cash'?row[3]:0,onlineAmount:row[4]==='Online'?row[3]:0,studentId:String(existingStudentTxn.studentId),studentName:student.studentName,studentRollNo:String(row[2]),receiptNo:'',referenceNo:row[0],collectedBy:'15-Dec approved workbook',idempotencyKey:importId+'-'+row[0],isCancelled:false};});
+  var changesSheet = ss.getSheetByName('SG_StudentChanges');
+  var changes = [
+    {id:'SG-15DEC-STUDENT-28',studentId:'SG-OPEN-STUDENT-28',effectiveDate:'2026-12-15',isActive:true,committedFees:35000,remarks:'Reactivated per approved 15-Dec accounts; historic ₹3,500 retained, not re-imported.',sourceRef:'Approved 15-Dec workbook',sourceKey:importId+'-STUDENT-28'},
+    {id:'SG-15DEC-STUDENT-29',studentId:'SG-OPEN-STUDENT-29',effectiveDate:'2026-12-15',isActive:true,committedFees:37000,remarks:'Reactivated per approved 15-Dec accounts; historic ₹3,700 retained, not re-imported.',sourceRef:'Approved 15-Dec workbook',sourceKey:importId+'-STUDENT-29'}
+  ];
+  var refsSheet=ss.getSheetByName('SG_FeeReceiptRefs'), refs=getSheetDataAsJson(refsSheet);
+  var refRows=feeRows.map(function(tx){var old=refs.filter(function(r){return String(r.studentId)===String(tx.studentId);})[0]||{id:'SG-REF-'+tx.studentId,studentId:tx.studentId,sourceKey:importId};return Object.assign({},old,{receiptNumbers:(String(old.receiptNumbers||'').trim()?String(old.receiptNumbers).trim()+', ':'')+tx.referenceNo,paymentDates:(String(old.paymentDates||'').trim()?String(old.paymentDates).trim()+', ':'')+String(tx.date).slice(8,10)+' Dec 2026',sourceRef:'Approved 15-Dec workbook',updatedAt:now});});
+  var booksRow=books.filter(function(row){return String(row.receiptReference)==='94' && Number(row.onlinePaid)===580;})[0];
+  booksRow.needsVerification=false; booksRow.effectiveAsOfDate='2026-12-15'; booksRow.remarks='Undated online books/dress receipt ₹580. Included in 15-Dec accounts by approval; source date was not provided.';
+  var addEntries=[];
+  function schoolExpense(id,date,category,amount,remarks){addEntries.push({id:id,date:date,entryType:'SCHOOL_EXPENSE',category:category,amount:amount,channel:'Cash',paidTo:category,remarks:remarks,sourceRef:'Approved 15-Dec workbook',sourceKey:importId+'-'+id,isCancelled:false,createdAt:now,updatedAt:now});}
+  schoolExpense('SG-15DEC-SCHOOL-RAPIDO','2026-12-09','Rapido',91,'Cash expense from 15-Dec source workbook.');
+  schoolExpense('SG-15DEC-SCHOOL-GARBAGE','2026-12-09','Garbage',300,'Cash expense from 15-Dec source workbook.');
+  schoolExpense('SG-15DEC-SCHOOL-MADHAVI','2026-12-11','Salary - Madhavi',8500,'Cash salary expense from 15-Dec source workbook.');
+  schoolExpense('SG-15DEC-SCHOOL-KRISHNAVENI','2026-12-11','Salary - Krishnaveni',8000,'Cash salary expense from 15-Dec source workbook.');
+  schoolExpense('SG-15DEC-SCHOOL-KALPANA','2026-12-11','Salary - Kalpana',12000,'Cash salary expense from 15-Dec source workbook.');
+  schoolExpense('SG-15DEC-SCHOOL-SANITIZATION','2026-12-11','Sanitization',100,'Cash expense from 15-Dec source workbook.');
+  addEntries.push({id:'SG-15DEC-INV-RAJESH-SALARY',date:'2026-12-09',entryType:'INVESTOR_EXPENSE',category:'November salaries',amount:114330,channel:'Unknown',investor:'Rajesh',holder:'Rajesh',remarks:'November salaries paid by Mr. Rajesh; revised 15-Dec PDF amount. Supersedes earlier unapproved figure.',sourceRef:'Revised Expenses PDF dated 15-Dec-2026',sourceKey:importId+'-INV-RAJESH-SALARY',contributionAlreadyRecorded:false,isCancelled:false,createdAt:now,updatedAt:now});
+  addEntries.push({id:'SG-15DEC-INV-JAIPAL-RENT',date:'2026-12-12',entryType:'INVESTOR_EXPENSE',category:'Rent',amount:70000,channel:'Unknown',investor:'Jaipal',holder:'Jaipal',remarks:'Rent paid by Mr. Jaipal; revised 15-Dec PDF.',sourceRef:'Revised Expenses PDF dated 15-Dec-2026',sourceKey:importId+'-INV-JAIPAL-RENT',contributionAlreadyRecorded:false,isCancelled:false,createdAt:now,updatedAt:now});
+  addEntries.push({id:'SG-15DEC-AUTO-HANDOVER-ONLINE',date:'2026-12-15',entryType:'SCHOOL_HANDOVER',category:'Automatic online collection handover',amount:29580,channel:'Online',paidTo:'Mr. Rajesh',investor:'Rajesh',holder:'Rajesh',remarks:'Automatic handover of 15-Dec update online receipts: fees ₹29,000 (receipts 169, 172-175, 177) and undated books receipt 94 ₹580; effective 15-Dec, books receipt date not provided.',sourceRef:'Linked to approved 15-Dec collection rows',sourceKey:importId+'-AUTO-ONLINE-HANDOVER',isCancelled:false,createdAt:now,updatedAt:now});
+  var forecastRows=forecasts.map(function(row){if(String(row.month)==='2026-12' && ['Salaries','Rent','Electricity','Miscellaneous'].indexOf(String(row.category))>=0 && String(row.status)!=='CANCELLED'){row.status='CANCELLED';row.updatedAt=now;}return row;});
+  var collectionTotal=feeRows.reduce(function(s,r){return s+Number(r.amount);},0);
+  if(collectionTotal!==46000 || addEntries.filter(function(r){return r.entryType==='SCHOOL_EXPENSE';}).reduce(function(s,r){return s+r.amount;},0)!==28991 || addEntries.filter(function(r){return r.entryType==='INVESTOR_EXPENSE';}).reduce(function(s,r){return s+r.amount;},0)!==184330) return createJsonResponse({success:false,error:'Safety check stopped: staged import totals do not reconcile.',serverTime:now});
+  // All source checks and totals pass before the first write. Existing opening rows remain unchanged.
+  upsertRows(ss.getSheetByName(TAB_NAMES.TRANSACTIONS),1,feeRows);
+  upsertRows(changesSheet,1,changes);
+  upsertRows(refsSheet,1,refRows);
+  upsertRows(ss.getSheetByName('SG_BooksDressHistory'),1,[booksRow]);
+  upsertRows(ss.getSheetByName('SG_FinanceEntries'),1,addEntries);
+  upsertRows(ss.getSheetByName('SG_Forecasts'),1,forecastRows);
+  settings[0].accountingCutoff='2026-12-15'; settings[0].updatedAt=now; upsertRows(settingsSheet,1,[settings[0]]);
+  upsertRows(batchesSheet,1,[{id:importId,importedAt:now,sourceName:'Approved 15-Dec-2026 Sri Gayatri update',sourceHash:'approved-15-dec-v1',recordCountsJson:JSON.stringify({feeTransactions:10,studentChanges:2,schoolExpenses:6,investorExpenses:2,onlineHandover:29580,booksReceipt:94}),reviewConfirmed:true}]);
+  return createJsonResponse({success:true,data:{importId,feesAdded:10,studentsReactivated:2,schoolExpensesAdded:6,investorExpensesAdded:2,automaticOnlineHandover:29580},message:'Approved 15-Dec records imported; 08-Dec opening snapshot preserved.',serverTime:now});
+}
+
+function gayatriRepair15DecOnlineHandoverLinks(ss, payload) {
+  if (payload.reviewConfirmed !== true || String(payload.importId||'') !== 'SG-UPDATE-2026-12-15-v1') return createJsonResponse({success:false,error:'Approved 15-Dec import reference is required.',serverTime:new Date().toISOString()});
+  var batch= gayatriFindById(gayatriGetSheetData(ss,'SG_FinanceImportBatches'),'SG-UPDATE-2026-12-15-v1');
+  if(!batch) return createJsonResponse({success:false,error:'The 15-Dec update is not present; no handover records were changed.',serverTime:new Date().toISOString()});
+  var sheet=ss.getSheetByName('SG_FinanceEntries'), rows=getSheetDataAsJson(sheet);
+  var handovers=[
+    ['169','2026-12-09',6000],['172','2026-12-09',5000],['173','2026-12-09',5000],
+    ['174','2026-12-10',4000],['175','2026-12-10',4000],['177','2026-12-10',5000]
+  ];
+  var total=handovers.reduce(function(s,r){return s+r[2];},0)+580;
+  var linked=handovers.map(function(r){return 'AUTO-ONLINE:FEE:SG-15DEC-FEE-'+r[0];}).concat(['AUTO-ONLINE:BOOK:sgbook_092']);
+  var found=linked.map(function(key){return gayatriFindBySourceKey(rows,key);});
+  if(found.every(function(row){return !!row && Number(row.amount)>0 && String(row.isCancelled).toLowerCase()!=='true';})) return createJsonResponse({success:true,data:{alreadyLinked:true,records:found.length,total:total},message:'Online collections are already linked to their source records.',serverTime:new Date().toISOString()});
+  var old=gayatriFindById(rows,'SG-15DEC-AUTO-HANDOVER-ONLINE');
+  if(!old || Number(old.amount)!==29580 || String(old.channel)!=='Online') return createJsonResponse({success:false,error:'Safety check stopped: the approved aggregate handover is missing or has a different amount.',serverTime:new Date().toISOString()});
+  if(found.some(function(row){return !!row;})) return createJsonResponse({success:false,error:'Safety check stopped: a partial or conflicting source-linked handover already exists.',serverTime:new Date().toISOString()});
+  var now=new Date().toISOString(), newRows=handovers.map(function(r){return {id:'SG-15DEC-HND-FEE-'+r[0],date:r[1],entryType:'SCHOOL_HANDOVER',category:'Automatic online fee handover',amount:r[2],channel:'Online',paidTo:'Mr. Rajesh',investor:'Rajesh',holder:'Rajesh',remarks:'Automatically handed to Mr. Rajesh; linked to fee receipt '+r[0]+'.',sourceRef:'SG-15DEC-FEE-'+r[0],sourceKey:'AUTO-ONLINE:FEE:SG-15DEC-FEE-'+r[0],isCancelled:false,createdAt:now,updatedAt:now};});
+  newRows.push({id:'SG-15DEC-HND-BOOK-94',date:'2026-12-15',entryType:'SCHOOL_HANDOVER',category:'Automatic online books handover',amount:580,channel:'Online',paidTo:'Mr. Rajesh',investor:'Rajesh',holder:'Rajesh',remarks:'Automatically handed to Mr. Rajesh for undated books receipt 94; accounting effective date 15-Dec-2026, original collection date not provided.',sourceRef:'sgbook_092',sourceKey:'AUTO-ONLINE:BOOK:sgbook_092',isCancelled:false,createdAt:now,updatedAt:now});
+  if(newRows.reduce(function(s,r){return s+Number(r.amount);},0)!==total || total!==29580) return createJsonResponse({success:false,error:'Safety check stopped: source-linked handover amount does not match ₹29,580.',serverTime:now});
+  old.isCancelled=true; old.cancelledAt=now; old.updatedAt=now; old.remarks='Superseded by seven source-linked online handovers; aggregate total remains ₹29,580.';
+  upsertRows(sheet,1,[old]); upsertRows(sheet,1,newRows);
+  upsertRows(ss.getSheetByName('SG_FinanceAudit'),1,[{id:'SG-AUDIT-'+Utilities.getUuid(),entryId:old.id,action:'UPDATE',changedAt:now,changedBy:'Approved source linkage correction',beforeJson:JSON.stringify(rows.filter(function(r){return r.id===old.id;})[0]),afterJson:JSON.stringify(old),changeSummary:'Replaced one aggregate online handover with individual source-linked entries; total unchanged.'}]);
+  return createJsonResponse({success:true,data:{records:newRows.length,total:total},message:'The online handovers are now linked to their source receipts; totals are unchanged.',serverTime:now});
 }
 
 function gayatriSaveEntry(ss, payload) {
@@ -1978,6 +2099,9 @@ function gayatriSaveEntry(ss, payload) {
     entry.isCancelled = false;
     upsertRows(sheet, 1, [entry]);
   }
+  if (['BOOKS_COLLECTION','MISC_COLLECTION'].indexOf(String(entry.entryType))>=0 && ['online','upi','bank','bank transfer'].indexOf(String(entry.channel||'').toLowerCase())>=0) {
+    gayatriSyncOnlineHandover(ss,{sourceKey:'AUTO-ONLINE:ENTRY:'+String(entry.id),sourceRef:String(entry.id),date:entry.date,amount:entry.amount,cancelled:!!entry.isCancelled});
+  }
   return createJsonResponse({ success: true, data: { entry: entry }, message: 'Sri Gayatri finance entry saved.', serverTime: now });
 }
 
@@ -1995,6 +2119,7 @@ function gayatriCancelEntry(ss, payload) {
   row.cancelledAt = new Date().toISOString();
   row.updatedAt = row.cancelledAt;
   upsertRows(sheet, 1, [row]);
+  if (['BOOKS_COLLECTION','MISC_COLLECTION'].indexOf(String(row.entryType))>=0 && ['online','upi','bank','bank transfer'].indexOf(String(row.channel||'').toLowerCase())>=0) gayatriSyncOnlineHandover(ss,{sourceKey:'AUTO-ONLINE:ENTRY:'+String(row.id),sourceRef:String(row.id),date:row.date,amount:0,cancelled:true});
   var changedBy = '';
   try { changedBy = Session.getActiveUser().getEmail() || ''; } catch (ignore) {}
   ensureGayatriFinanceSheets(ss);
@@ -2251,6 +2376,8 @@ function handleGayatriFinanceAction(ss, action, payload) {
   if (action === 'flagGayatriBooksForVerification') return gayatriFlagBooksForVerification(ss, payload);
   if (action === 'repairGayatriOpeningForecasts') return gayatriRepairOpeningForecasts(ss, payload);
   if (action === 'storeGayatriStudentReceiptReferences') return gayatriStoreStudentReceiptReferences(ss, payload);
+  if (action === 'applyGayatri15DecUpdate') return gayatriApply15DecUpdate(ss, payload);
+  if (action === 'repairGayatri15DecOnlineHandoverLinks') return gayatriRepair15DecOnlineHandoverLinks(ss,payload);
   return createJsonResponse({ success: false, error: 'Unknown Sri Gayatri Finance action.', serverTime: new Date().toISOString() });
 }
 
