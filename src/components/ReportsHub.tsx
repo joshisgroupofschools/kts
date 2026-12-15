@@ -228,7 +228,7 @@ export const ReportsHub: React.FC<ReportsHubProps> = ({
   // -------------------------------------------------------------
   const paidReportData = useMemo(() => {
     const todayStr = asOfDate;
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const thirtyDaysAgo = getKolkataToday(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
     const currentMonthStr = todayStr.substring(0, 7);
 
     return transactions

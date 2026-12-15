@@ -118,7 +118,7 @@ function doPost(e) {
 function handleAction(action, payload) {
   configureSchool(payload);
   var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
-  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport', 'flagGayatriBooksForVerification', 'repairGayatriOpeningForecasts'];
+  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport', 'flagGayatriBooksForVerification', 'repairGayatriOpeningForecasts', 'storeGayatriStudentReceiptReferences'];
   if (financeActions.indexOf(String(action || '')) >= 0) {
     if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI') return createJsonResponse({ success: false, error: 'Sri Gayatri finance actions require the Sri Gayatri workspace.', serverTime: new Date().toISOString() });
     return handleGayatriFinanceAction(ss, action, payload || {});
@@ -778,12 +778,12 @@ function recordPaymentHandler(ss, payload) {
 
   for (var receiptIndex = 0; receiptIndex < existingTxns.length; receiptIndex++) {
     var existingReceipt = String(existingTxns[receiptIndex].receiptNo || '');
-    var receiptMatch = existingReceipt.match(/(\d+)$/);
+    var receiptMatch = existingReceipt.match(/(\\d+)$/);
     if (receiptMatch) nextSeq = Math.max(nextSeq, Number(receiptMatch[1]) + 1);
   }
 
   var paymentDateText = String(txn.date || '');
-  var paymentYearMatch = paymentDateText.match(/^(\d{4})-/);
+  var paymentYearMatch = paymentDateText.match(/^(\\d{4})-/);
   var receiptYear = paymentYearMatch ? paymentYearMatch[1] : Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy');
   var prefix = (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 'SGS-' : 'KSB-') + receiptYear + '-';
   var receiptNo = prefix + String(nextSeq).padStart(5, '0');
@@ -953,8 +953,8 @@ function repairAllPaymentAllocationsHandler(ss, payload) {
   transactions.sort(function(a, b) {
     var dateDiff = String(a.date || '').localeCompare(String(b.date || ''));
     if (dateDiff) return dateDiff;
-    var aReceipt = String(a.receiptNo || '').match(/(\d+)$/);
-    var bReceipt = String(b.receiptNo || '').match(/(\d+)$/);
+    var aReceipt = String(a.receiptNo || '').match(/(\\d+)$/);
+    var bReceipt = String(b.receiptNo || '').match(/(\\d+)$/);
     return Number(aReceipt ? aReceipt[1] : 0) - Number(bReceipt ? bReceipt[1] : 0);
   });
 
@@ -1403,7 +1403,7 @@ function ensureCashHandoverSheet(ss) {
 }
 
 function isValidCashDate(value) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+  return /^\\d{4}-\\d{2}-\\d{2}$/.test(String(value || ''));
 }
 
 function validateCashExpense(ss, expense) {
@@ -1426,7 +1426,7 @@ function addCashExpenseHandler(ss, payload) {
   var entryType = String(expense.entryType || 'EXPENSE').toUpperCase();
   var entryPrefix = entryType === 'GAIN' ? 'GAIN-' : 'EXP-';
   var maxVoucherNumber = existing.reduce(function(maximum, row) {
-    var match = String(row.voucherNo || '').match(new RegExp('^' + entryPrefix + '(\\d+)$', 'i'));
+    var match = String(row.voucherNo || '').match(new RegExp('^' + entryPrefix + '(\\\\d+)$', 'i'));
     return match ? Math.max(maximum, Number(match[1])) : maximum;
   }, 0);
   var now = new Date().toISOString();
@@ -1467,7 +1467,7 @@ function cancelCashExpenseHandler(ss, payload) {
 }
 
 function addCashExpenseHeadHandler(ss, payload) {
-  var head = String(payload.head || '').trim().replace(/\s+/g, ' ');
+  var head = String(payload.head || '').trim().replace(/\\s+/g, ' ');
   if (!head || head.length > 60) return createJsonResponse({ success: false, error: 'Enter an expense head of 1 to 60 characters.', serverTime: new Date().toISOString() });
   var heads = getCashExpenseHeadNames(ss);
   var existing = heads.filter(function(item) { return item.toLocaleLowerCase() === head.toLocaleLowerCase(); })[0];
@@ -1600,7 +1600,7 @@ function addCashHandoverHandler(ss, payload) {
   var now = new Date().toISOString();
   handover.id = handover.id || Utilities.getUuid();
   var existing = savedHandovers;
-  var maxVoucher = existing.reduce(function(maximum, row) { var match = String(row.voucherNo || '').match(/^HND-(\d+)$/i); return match ? Math.max(maximum, Number(match[1])) : maximum; }, existing.length);
+  var maxVoucher = existing.reduce(function(maximum, row) { var match = String(row.voucherNo || '').match(/^HND-(\\d+)$/i); return match ? Math.max(maximum, Number(match[1])) : maximum; }, existing.length);
   handover.voucherNo = 'HND-' + String(maxVoucher + 1).padStart(3, '0');
   handover.amount = Number(handover.amount);
   handover.remarks = String(handover.remarks || ('Handover amount against ' + formatCashVoucherDate(handover.againstDate) + '; handed over on ' + formatCashVoucherDate(handover.date) + '.')).trim();
@@ -1791,7 +1791,7 @@ function importChunkHandler(ss, payload) {
     getCashExpenseHeadNames(ss).forEach(function(head) { knownExpenseHeads[String(head).toLocaleLowerCase()] = true; });
     var newExpenseHeads = [];
     data.cashExpenseHeads.forEach(function(item) {
-      var name = String(typeof item === 'string' ? item : (item && item.head) || '').trim().replace(/\s+/g, ' ');
+      var name = String(typeof item === 'string' ? item : (item && item.head) || '').trim().replace(/\\s+/g, ' ');
       var key = name.toLocaleLowerCase();
       if (!name || knownExpenseHeads[key]) return;
       knownExpenseHeads[key] = true;
@@ -1845,6 +1845,7 @@ function importChunkHandler(ss, payload) {
 function gayatriFinanceSchema() {
   return {
     SG_FeeOpening: ['id', 'studentName', 'className', 'isActive', 'committedFees', 'cashPaid', 'onlinePaid', 'totalPaid', 'remarks', 'sourceRef', 'sourceKey'],
+    SG_FeeReceiptRefs: ['id', 'studentId', 'sourceKey', 'receiptNumbers', 'paymentDates', 'sourceRef', 'createdAt', 'updatedAt'],
     SG_BooksDressHistory: ['id', 'date', 'receiptReference', 'cashPaid', 'onlinePaid', 'remarks', 'sourceRef', 'sourceKey', 'needsVerification'],
     SG_FinanceEntries: ['id', 'date', 'dateIsSnapshot', 'entryType', 'category', 'amount', 'channel', 'paidTo', 'receivedFrom', 'investor', 'transferTo', 'holder', 'againstDate', 'remarks', 'sourceRef', 'sourceKey', 'projectedExpenseId', 'contributionAlreadyRecorded', 'historicalSettled', 'needsVerification', 'isCancelled', 'cancelledAt', 'createdAt', 'updatedAt'],
     SG_Forecasts: ['id', 'month', 'category', 'description', 'amount', 'status', 'paidEntryId', 'paymentAttempt', 'updatedAt'],
@@ -1909,6 +1910,7 @@ function gayatriGetFinanceData(ss) {
     data: {
       openingAsOf: openingAsOf,
       studentOpening: gayatriGetSheetData(ss, 'SG_FeeOpening'),
+      studentReceiptReferences: gayatriGetSheetData(ss, 'SG_FeeReceiptRefs'),
       feeTransactions: transactions,
       booksCollections: gayatriGetSheetData(ss, 'SG_BooksDressHistory'),
       entries: gayatriGetSheetData(ss, 'SG_FinanceEntries'),
@@ -1926,7 +1928,7 @@ function gayatriSaveEntry(ss, payload) {
   var entry = payload.entry || {};
   var validTypes = ['MISC_COLLECTION', 'BOOKS_COLLECTION', 'SCHOOL_EXPENSE', 'REFUND', 'INVESTOR_CONTRIBUTION', 'INVESTOR_EXPENSE', 'SCHOOL_HANDOVER', 'INVESTOR_TRANSFER'];
   var investors = ['Jagadish', 'Rajesh', 'Jaipal'];
-  var hasDate = /^\d{4}-\d{2}-\d{2}$/.test(String(entry.date || ''));
+  var hasDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(entry.date || ''));
   var dateValue = hasDate ? new Date(String(entry.date) + 'T00:00:00Z') : null;
   var validDate = hasDate && dateValue && !isNaN(dateValue.getTime()) && dateValue.toISOString().slice(0, 10) === String(entry.date);
   var approvedSourceDateMissing = !String(entry.date || '') && !!String(entry.sourceRef || '').trim() && !!String(entry.sourceKey || '').trim();
@@ -1946,7 +1948,6 @@ function gayatriSaveEntry(ss, payload) {
   var isUpdate = payload.updateExisting === true;
   if (isUpdate && !existing) return createJsonResponse({ success: false, error: 'Finance entry was not found; no changes were saved.', serverTime: new Date().toISOString() });
   if (isUpdate && (existing.isCancelled === true || String(existing.isCancelled).toLowerCase() === 'true')) return createJsonResponse({ success: false, error: 'Cancelled entries cannot be edited. Add a corrected replacement record instead.', serverTime: new Date().toISOString() });
-  if (isUpdate && (existing.dateIsSnapshot === true || String(existing.dateIsSnapshot).toLowerCase() === 'true')) return createJsonResponse({ success: false, error: 'Opening snapshot rows are locked. Add a dated correcting entry instead.', serverTime: new Date().toISOString() });
   if (!isUpdate && existing) return createJsonResponse({ success: false, error: 'This finance entry ID already exists.', serverTime: new Date().toISOString() });
   var duplicateSource = !existing && gayatriFindBySourceKey(rows, entry.sourceKey);
   if (duplicateSource) return createJsonResponse({ success: true, data: { entry: duplicateSource, duplicateDetected: true }, message: 'This source row is already in the finance ledger.', serverTime: new Date().toISOString() });
@@ -2025,7 +2026,7 @@ function gayatriReopenForecastForCancelledEntry(ss, entry, entryId) {
 
 function gayatriSaveForecast(ss, payload) {
   var forecast = payload.forecast || {};
-  if (!forecast.id || !/^\d{4}-\d{2}$/.test(String(forecast.month || '')) || !String(forecast.category || '').trim() || !String(forecast.description || '').trim() || !(Number(forecast.amount) > 0) || !['PENDING', 'CANCELLED'].includes(String(forecast.status || 'PENDING'))) {
+  if (!forecast.id || !/^\\d{4}-\\d{2}$/.test(String(forecast.month || '')) || !String(forecast.category || '').trim() || !String(forecast.description || '').trim() || !(Number(forecast.amount) > 0) || !['PENDING', 'CANCELLED'].includes(String(forecast.status || 'PENDING'))) {
     return createJsonResponse({ success: false, error: 'Month, category, description, and positive amount are required.', serverTime: new Date().toISOString() });
   }
   ensureGayatriFinanceSheets(ss);
@@ -2083,7 +2084,7 @@ function gayatriCommitImport(ss, payload) {
   var existingBooks = getSheetDataAsJson(booksSheet);
   var booksNeedingDateReview = existingBooks.filter(function(row) {
     var receipt = String(row.receiptReference || '').trim().toLowerCase();
-    var hasDate = /^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ''));
+    var hasDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''));
     return receipt && !openingBookRefs[receipt] && !hasDate && !(row.needsVerification === true || String(row.needsVerification).toLowerCase() === 'true');
   }).map(function(row) { row.needsVerification = true; return row; });
   if (booksNeedingDateReview.length) upsertRows(booksSheet, 1, booksNeedingDateReview);
@@ -2108,6 +2109,67 @@ function gayatriCommitImport(ss, payload) {
   return createJsonResponse({ success: true, data: { counts: counts }, message: 'Historical rows imported into Sri Gayatri tabs only.', serverTime: now });
 }
 
+function gayatriStoreStudentReceiptReferences(ss, payload) {
+  if (payload.reviewConfirmed !== true) return createJsonResponse({ success: false, error: 'Review confirmation is required before saving source receipt references.', serverTime: new Date().toISOString() });
+  var incoming = Array.isArray(payload.references) ? payload.references : [];
+  if (!incoming.length || incoming.length > 1000) return createJsonResponse({ success: false, error: 'Provide the source receipt references to save.', serverTime: new Date().toISOString() });
+  var openingSheet = ss.getSheetByName('SG_FeeOpening');
+  if (!openingSheet || openingSheet.getLastRow() < 2) return createJsonResponse({ success: false, error: 'The approved student opening list is missing; no references were saved.', serverTime: new Date().toISOString() });
+  var openingRows = getSheetDataAsJson(openingSheet);
+  var studentsById = {};
+  openingRows.forEach(function(row) { studentsById[String(row.id || '')] = row; });
+  var seenIds = {};
+  var seenKeys = {};
+  var normalized = [];
+  for (var i = 0; i < incoming.length; i++) {
+    var row = incoming[i] || {};
+    var id = String(row.id || '').trim();
+    var studentId = String(row.studentId || '').trim();
+    var sourceKey = String(row.sourceKey || '').trim();
+    var student = studentsById[studentId];
+    if (!id || !sourceKey || !student || String(student.sourceKey || '') !== sourceKey || seenIds[id] || seenKeys[sourceKey]) {
+      return createJsonResponse({ success: false, error: 'Receipt reference validation failed; no reference rows were saved.', serverTime: new Date().toISOString() });
+    }
+    seenIds[id] = true;
+    seenKeys[sourceKey] = true;
+    normalized.push({
+      id: id,
+      studentId: studentId,
+      sourceKey: sourceKey,
+      receiptNumbers: String(row.receiptNumbers || ''),
+      paymentDates: String(row.paymentDates || ''),
+      sourceRef: String(row.sourceRef || ''),
+      createdAt: '',
+      updatedAt: ''
+    });
+  }
+  var schema = ensureGayatriFinanceSheets(ss);
+  var sheet = ss.getSheetByName('SG_FeeReceiptRefs');
+  var existing = getSheetDataAsJson(sheet);
+  var existingByKey = {};
+  existing.forEach(function(row) { existingByKey[String(row.sourceKey || '')] = row; });
+  var now = new Date().toISOString();
+  var toSave = [];
+  var added = 0;
+  var updated = 0;
+  var skipped = 0;
+  normalized.forEach(function(row) {
+    var prior = existingByKey[row.sourceKey];
+    if (prior && String(prior.studentId || '') !== row.studentId) throw new Error('Existing receipt reference points to a different student.');
+    if (prior && String(prior.receiptNumbers || '') === row.receiptNumbers && String(prior.paymentDates || '') === row.paymentDates && String(prior.sourceRef || '') === row.sourceRef) {
+      skipped++;
+      return;
+    }
+    row.id = prior ? String(prior.id || row.id) : row.id;
+    row.createdAt = prior ? String(prior.createdAt || now) : now;
+    row.updatedAt = now;
+    toSave.push(row);
+    if (prior) updated++; else added++;
+  });
+  if (toSave.length) upsertRows(sheet, 1, toSave);
+  return createJsonResponse({ success: true, data: { received: incoming.length, added: added, updated: updated, skipped: skipped, saved: toSave.length }, message: 'Student receipt references saved separately; fee amounts and payment transactions were not changed.', serverTime: now });
+}
+
 function gayatriFlagBooksForVerification(ss, payload) {
   if (payload.reviewConfirmed !== true) return createJsonResponse({ success: false, error: 'Explicit review confirmation is required.', serverTime: new Date().toISOString() });
   var approved = {};
@@ -2119,7 +2181,7 @@ function gayatriFlagBooksForVerification(ss, payload) {
   var rows = getSheetDataAsJson(sheet);
   var candidates = rows.filter(function(row) {
     var ref = String(row.receiptReference || '').trim().toLowerCase();
-    return ref && !approved[ref] && !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ''));
+    return ref && !approved[ref] && !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''));
   });
   var candidateTotal = candidates.reduce(function(sum, row) { return sum + (Number(row.cashPaid) || 0) + (Number(row.onlinePaid) || 0); }, 0);
   if (candidates.length !== 2 || candidateTotal !== 580) return createJsonResponse({ success: false, error: 'Safety check stopped: expected exactly two unmatched undated book receipts totaling ₹580; found ' + candidates.length + ' totaling ₹' + candidateTotal + '.', serverTime: new Date().toISOString() });
@@ -2188,6 +2250,7 @@ function handleGayatriFinanceAction(ss, action, payload) {
   if (action === 'commitGayatriFinanceImport') return gayatriCommitImport(ss, payload);
   if (action === 'flagGayatriBooksForVerification') return gayatriFlagBooksForVerification(ss, payload);
   if (action === 'repairGayatriOpeningForecasts') return gayatriRepairOpeningForecasts(ss, payload);
+  if (action === 'storeGayatriStudentReceiptReferences') return gayatriStoreStudentReceiptReferences(ss, payload);
   return createJsonResponse({ success: false, error: 'Unknown Sri Gayatri Finance action.', serverTime: new Date().toISOString() });
 }
 
@@ -2215,7 +2278,7 @@ function verifyMigrationHandler(ss) {
       if (receiptNos[rNo]) duplicateReceiptNumbers.push(rNo);
       receiptNos[rNo] = true;
 
-      var match = rNo.match(/(\d+)$/);
+      var match = rNo.match(/(\\d+)$/);
       if (match) {
         var seq = parseInt(match[1], 10);
         if (seq > highestSeq) highestSeq = seq;
@@ -2292,4 +2355,5 @@ function verifyMigrationHandler(ss) {
 function createJsonResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
-}`;
+}
+`;

@@ -1,5 +1,10 @@
 ﻿import assert from 'node:assert/strict';
-import { countWorkingDaysExcludingSundays, getCollectionDeadlineTenth, getKolkataToday } from '../src/utils/dateUtils';
+import { countWorkingDaysExcludingSundays, getCollectionDeadlineTenth, getKolkataToday, parseDateOnly } from '../src/utils/dateUtils';
+assert.equal(getKolkataToday(new Date('2026-12-15T19:00:00.000Z')), '2026-12-16');
+assert.equal(getKolkataToday(new Date('2026-12-16T19:00:00.000Z')), '2026-12-17');
+assert.deepEqual(parseDateOnly('2024-02-29'), { year: 2024, month: 2, day: 29 });
+assert.equal(parseDateOnly('2026-02-29'), null);
+assert.equal(parseDateOnly('2026-02-31'), null);
 import { compareOfficialInstallmentOrder, formatWhatsAppReminderMessage, getSmsHref, normalizePhoneNumber, getInstallmentDisplayName } from '../src/utils/installmentFormatter';
 import { calculateFifoAllocations, generateInstallments } from '../src/utils/feeCalculator';
 import { normalizeInstallments, normalizeTransactions } from '../src/utils/normalizeCloudData';

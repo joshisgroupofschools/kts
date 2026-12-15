@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "export:apps-script": "node scripts/export-apps-script.mjs",
+    "test:apps-script-sync": "node scripts/verify-apps-script-sync.mjs",
     "test:core": "tsx scripts/verify-core.ts",
     "test:finance": "tsx scripts/verify-sri-gayatri-finance.ts",
     "test:finance:backend": "tsx scripts/verify-sri-gayatri-backend.ts"

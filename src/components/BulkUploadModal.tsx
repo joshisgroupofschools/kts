@@ -18,6 +18,7 @@ import { Installment, SchoolProfile, Student, StudentFeeStructure } from '../typ
 import { formatCurrency } from '../utils/numberToWords';
 import { lookupStandardClassFee } from '../data/trialSpreadsheetData';
 import { generateInstallments } from '../utils/feeCalculator';
+import { getKolkataToday } from '../utils/dateUtils';
 
 interface BulkUploadModalProps {
   onClose: () => void;
@@ -244,6 +245,7 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
     const newInstallments: Installment[] = [];
 
     const nowIso = new Date().toISOString();
+    const today = getKolkataToday();
 
     validRows.forEach((row) => {
       const studentId = `std-bulk-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -259,7 +261,7 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
         parentName: row.parentName ? row.parentName.trim() : '',
         phone: row.phone || '',
         address: '',
-        admissionDate: nowIso.split('T')[0],
+        admissionDate: today,
         isActive: row.isActive,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -278,7 +280,7 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
         actualFee: annualBaseFee,
         committedFee: netCommittedFee,
         concession: row.concession,
-        commitmentDate: nowIso.split('T')[0],
+        commitmentDate: today,
         installmentsCount: 7,
         isSpotFee: false,
       };
