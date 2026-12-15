@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, ArrowDownLeft, ArrowUpRight, BookOpen, BriefcaseBusiness, CalendarDays, CheckCircle2, CircleDollarSign, FileUp, HandCoins, Landmark, LayoutDashboard, Plus, RefreshCw, ShieldCheck, Trash2, TrendingDown, TrendingUp, Wallet, X } from 'lucide-react';
+import { AlertCircle, ArrowDownLeft, ArrowUpRight, BookOpen, BriefcaseBusiness, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CircleDollarSign, FileUp, HandCoins, Landmark, LayoutDashboard, Plus, RefreshCw, ShieldCheck, Trash2, TrendingDown, TrendingUp, Wallet, X } from 'lucide-react';
 import type { GayatriChannel, GayatriFinanceData, GayatriFinanceEntry, GayatriFinanceSummary, GayatriForecast, GayatriInvestor } from '../types/sriGayatriFinance';
 import { compareGayatriBooksImport, hashSourceText, parseGayatriAccountsPdf, parseGayatriOpeningWorkbook, parseInvestorExpensesPdf, type GayatriAccountImport, type GayatriImportPayload } from '../utils/sriGayatriImport';
 import { formatDateOnly } from '../utils/dateUtils';
@@ -75,6 +75,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', data, su
   const canEdit = accessRole === 'MANAGEMENT_EDIT';
   const canSeeAccounts = accessRole !== 'PRINCIPAL';
   const [section, setSection] = useState<Section>(canSeeAccounts ? 'accounts' : 'expenses');
+  const [expandedAccountRows, setExpandedAccountRows] = useState<Set<string>>(() => new Set());
   const [showEntryForm, setShowEntryForm] = useState(false);
   const [editingEntry, setEditingEntry] = useState<GayatriFinanceEntry | null>(null);
   const [showForecastForm, setShowForecastForm] = useState(false);
@@ -309,16 +310,34 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', data, su
   const jagadishLedgerRows = [...directExpenseRows.filter((entry) => entry.investor === 'Jagadish'), ...internalTransferRows.filter((entry) => entry.investor === 'Jagadish' && entry.transferTo === 'Rajesh')].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const rajeshLedgerRows = directExpenseRows.filter((entry) => entry.holder === 'Rajesh').sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const jaipalLedgerRows = [...directExpenseRows.filter((entry) => entry.investor === 'Jaipal'), ...internalTransferRows.filter((entry) => entry.investor === 'Jaipal' && entry.transferTo === 'Rajesh')].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-  const asOfHandovers = cutoffEntries.filter((entry) => entry.entryType === 'SCHOOL_HANDOVER' && !entry.isCancelled);
-  const handoverAmount = (investor: GayatriInvestor, online?: boolean) => asOfHandovers.filter((entry) => entry.investor === investor && (online === undefined || (['online', 'upi', 'bank', 'bank transfer'].includes(entry.channel.toLowerCase()) === online))).reduce((sum, entry) => sum + entry.amount, 0);
-  const months = [{ label: 'Dec', value: '2026-12' }, ...['01','02','03','04','05'].map((month, index) => ({ label: ['Jan','Feb','Mar','Apr','May'][index], value: `2027-${month}` }))];
-  const runningCategories = ['Salaries', 'Rent', 'Electricity', 'Miscellaneous'];
-  const runningForecastRows = data.forecasts.filter((row) => runningCategories.includes(row.category) && row.status !== 'CANCELLED');
-  const forecastFor = (category: string, month: string) => data.forecasts.find((row) => row.category === category && row.month === month && row.status !== 'CANCELLED');
   const paidForecastsAtCutoff = new Set(cutoffEntries.filter((entry) => entry.projectedExpenseId).map((entry) => entry.projectedExpenseId as string));
   const forecastPendingAtCutoff = (row: GayatriForecast) => row.status === 'PENDING' || (row.status === 'PAID' && !paidForecastsAtCutoff.has(row.id));
-  const runningPendingTotal = runningForecastRows.filter(forecastPendingAtCutoff).reduce((sum, row) => sum + row.amount, 0);
-  const acquisitionForecast = data.forecasts.find((row) => /acquisition|shaam/i.test(`${row.category} ${row.description}`) && forecastPendingAtCutoff(row));
+  const pendingForecastDetails = data.forecasts.filter(forecastPendingAtCutoff);
+  const accountSummaryRows: Array<{ key: string; label: string; amount: number; detail: Array<{ label: string; amount: number; forecast?: GayatriForecast }>; note?: string }> = [
+    { key: 'expenses-done', label: 'Expenses done', amount: summary.totalActualExpenses, detail: [
+      { label: 'Paid by investors', amount: summary.investorFundedExpenses },
+      { label: 'Paid by school', amount: summary.totalActualExpenses - summary.investorFundedExpenses },
+    ] },
+    { key: 'expenses-pending', label: 'Expenses to be done', amount: summary.pendingForecasts, detail: pendingForecastDetails.map((forecast) => ({
+      label: `${forecast.category} — ${new Date(`${forecast.month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}: ${forecast.description}`,
+      amount: forecast.amount,
+      forecast,
+    })) },
+    { key: 'collections-done', label: 'Collections done', amount: summary.totalCollectionsReceived, detail: [
+      { label: 'School fees received', amount: summary.feesCollected },
+      { label: 'Books and dress received', amount: summary.booksAndDress },
+      { label: 'Other collections received', amount: summary.miscellaneousCollections },
+    ] },
+    { key: 'collections-pending', label: 'Collections to be done', amount: summary.activeFeesPending, detail: [
+      { label: 'Fees committed by active students', amount: summary.activeCommittedFees },
+      { label: 'Fees already collected from active students', amount: summary.activeFeesCollected },
+      { label: 'Fees still to collect', amount: summary.activeFeesPending },
+    ] },
+    { key: 'shortfall', label: 'Shortfall (expenses − collections)', amount: summary.netInvestmentRequired, note: 'Expected expenses minus expected collections.', detail: [
+      { label: 'Total expected expenses', amount: summary.projectedProjectExpenditure },
+      { label: 'Total expected collections', amount: summary.expectedGrossCollections },
+    ] },
+  ];
   const approvedBookRows = cutoffBooks.filter((row) => !row.needsVerification);
   const bookCashTotal = approvedBookRows.reduce((sum, row) => sum + row.cashPaid, 0);
   const bookOnlineTotal = approvedBookRows.reduce((sum, row) => sum + row.onlinePaid, 0);
@@ -374,59 +393,60 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', data, su
           <div className="flex flex-wrap items-end gap-3"><label className="field-label">Show accounts through<input type="date" value={cutoffDate} min={data.openingAsOf} onChange={(event) => onStatementDateChange(event.target.value)} className="field-input" /></label><div className="pb-2 text-xs font-bold text-slate-600">{connected ? 'Historical data connected' : 'Data connection unavailable'}</div></div>
         </div>
         {!data.studentOpening.length && <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900"><b>Opening records are not loaded.</b> This statement cannot show the approved position until the historical records are available.</div>}
-        {section === 'accounts' && <section className="rounded-xl border border-slate-200 bg-white p-3">
-          <SectionHeading title="Whole school account" detail="One table: what the school spent, collected, owes investors, and still has in cash or online." action={canEdit ? <button type="button" onClick={() => { setForecastDraft({ id: '', month: '2026-12', category: '', description: '', amount: 0, status: 'PENDING' }); setShowForecastForm(true); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add future expense</button> : undefined} />
-          <TableShell><thead><tr>{['What this amount means','Amount'].map(th)}</tr></thead><tbody>{[
-            { label: 'SPENDING', amount: 0, group: true },
-            { label: 'Spent so far — investors paid', amount: summary.investorFundedExpenses },
-            { label: 'Spent so far — school paid', amount: summary.totalActualExpenses - summary.investorFundedExpenses },
-            { label: 'Total spent so far', amount: summary.totalActualExpenses, bold: true },
-            ...(acquisitionForecast ? [{ label: 'School purchase still to pay', amount: acquisitionForecast.amount, forecast: acquisitionForecast }] : []),
-            { label: 'Future running expenses still to pay', amount: runningPendingTotal },
-            { label: 'Total expected spending', amount: summary.projectedProjectExpenditure, bold: true },
-            { label: 'COLLECTIONS', amount: 0, group: true },
-            { label: 'School fees promised by active students', amount: summary.activeCommittedFees },
-            { label: 'Fees received so far', amount: summary.feesCollected },
-            { label: 'Books and dress received', amount: summary.booksAndDress },
-            { label: 'Other collections received', amount: summary.miscellaneousCollections },
-            { label: 'Total collections received', amount: summary.totalCollectionsReceived, bold: true },
-            { label: 'Fees still to collect', amount: summary.activeFeesPending },
-            { label: 'INVESTORS', amount: 0, group: true },
-            { label: 'Investment needed after expected collections', amount: summary.netInvestmentRequired, bold: true },
-            { label: 'Investors put in (before school collections)', amount: summary.grossInvestorInvestment },
-            { label: 'School collections taken by investors', amount: summary.schoolCollectionsTaken },
-            { label: 'Investment remaining after collections taken', amount: summary.netInvestmentMade, bold: true },
-            { label: 'Total investment still needed', amount: summary.remainingInvestment, bold: true },
-            { label: 'Average investment needed each month', amount: summary.investors.reduce((sum, row) => sum + row.monthlyAverage, 0), bold: true },
-            ...summary.investors.flatMap((investor) => [
-              { label: `Mr. ${investor.name} — should invest`, amount: investor.requiredInvestment },
-              { label: `Mr. ${investor.name} — invested so far`, amount: investor.grossInvested },
-              { label: `Mr. ${investor.name} — school collections taken`, amount: investor.collectionsTaken },
-              { label: `Mr. ${investor.name} — still to invest`, amount: investor.remainingInvestment, bold: true },
-              { label: `Mr. ${investor.name} — monthly average`, amount: investor.monthlyAverage },
-            ]),
-            { label: 'CASH AT SCHOOL', amount: 0, group: true },
-            { label: 'Cash received', amount: summary.cashCollected },
-            { label: 'Cash handed to Mr. Jagadish', amount: handoverAmount('Jagadish', false) },
-            { label: 'Cash handed to Mr. Rajesh', amount: handoverAmount('Rajesh', false) },
-            { label: 'Cash expenses paid by school', amount: summary.cashExpenses },
-            { label: 'Cash left with school', amount: summary.cashInSchool, bold: true },
-            { label: 'ONLINE AT SCHOOL', amount: 0, group: true },
-            { label: 'Online received', amount: summary.onlineCollected },
-            { label: 'Online handed to Mr. Jagadish', amount: handoverAmount('Jagadish', true) },
-            { label: 'Online handed to Mr. Rajesh', amount: handoverAmount('Rajesh', true) },
-            { label: 'Online handed to Mr. Jaipal', amount: handoverAmount('Jaipal', true) },
-            { label: 'Online expenses paid by school', amount: summary.onlineExpenses },
-            { label: 'Online left with school', amount: summary.onlineInSchool, bold: true },
-            { label: 'Unspent investor funds still held', amount: summary.unspentInvestorFunds },
-            { label: 'FUTURE EXPENSES', amount: 0, group: true },
-            ...data.forecasts.filter((row) => row.status !== 'CANCELLED').map((forecast) => ({
-              label: `${forecast.category} — ${new Date(`${forecast.month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}: ${forecast.description}`,
-              amount: forecast.amount,
-              forecast,
-            })),
-          ].map((row, index) => <tr key={`${row.label}-${index}`} className={row.group ? 'bg-slate-100 font-extrabold text-slate-700' : row.bold ? 'bg-emerald-50/70 font-extrabold' : ''}>{td(row.label, row.group ? 'py-2 text-[10px] uppercase tracking-wider' : '')}{td(row.group ? '' : canEdit && row.forecast ? <button type="button" onClick={() => { setForecastDraft({ ...row.forecast! }); setShowForecastForm(true); }} className="rounded px-1 py-0.5 underline decoration-dotted hover:bg-emerald-50">{rupees(row.amount)}</button> : rupees(row.amount), row.group ? '' : 'text-right font-bold tabular-nums')}</tr>)}</tbody></TableShell>
-        </section>}
+        {section === 'accounts' && <div className="space-y-4">
+          <section className="rounded-xl border border-slate-200 bg-white p-3">
+            <SectionHeading title="Financial summary" detail="Select a row to see how its amount is made up." action={canEdit ? <button type="button" onClick={() => { setForecastDraft({ id: '', month: '2026-12', category: '', description: '', amount: 0, status: 'PENDING' }); setShowForecastForm(true); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add future expense</button> : undefined} />
+            <TableShell><thead><tr>{['Summary','Amount'].map(th)}</tr></thead><tbody>{accountSummaryRows.map((row) => {
+              const expanded = expandedAccountRows.has(row.key);
+              return <React.Fragment key={row.key}>
+                <tr className="bg-white hover:bg-slate-50">
+                  <td className="border-b border-slate-100 px-3 py-3 align-middle">
+                    <button type="button" aria-expanded={expanded} onClick={() => setExpandedAccountRows((previous) => { const next = new Set(previous); if (next.has(row.key)) next.delete(row.key); else next.add(row.key); return next; })} className="flex w-full items-center gap-2 text-left font-bold text-slate-800">
+                      {expanded ? <ChevronDown className="h-4 w-4 shrink-0 text-emerald-700" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />}
+                      <span>{row.label}{row.note && <span className="mt-0.5 block text-[10px] font-normal text-slate-500">{row.note}</span>}</span>
+                    </button>
+                  </td>
+                  <td className="border-b border-slate-100 px-3 py-3 text-right align-middle font-extrabold tabular-nums text-slate-900">{rupees(row.amount)}</td>
+                </tr>
+                {expanded && (row.detail.length ? row.detail.map((detail) => <tr key={`${row.key}-${detail.label}`} className="bg-slate-50/70">
+                  {td(<span className="pl-6">{detail.label}</span>)}
+                  {td(canEdit && detail.forecast ? <button type="button" onClick={() => { setForecastDraft({ ...detail.forecast! }); setShowForecastForm(true); }} className="rounded px-1 py-0.5 underline decoration-dotted hover:bg-emerald-50">{rupees(detail.amount)}</button> : rupees(detail.amount), 'text-right font-semibold tabular-nums')}
+                </tr>) : <tr key={`${row.key}-empty`} className="bg-slate-50/70">{td(<span className="pl-6 text-slate-500">No future expenses listed.</span>)}{td('—', 'text-right')}</tr>)}
+              </React.Fragment>;
+            })}</tbody></TableShell>
+          </section>
+
+          <section className="rounded-xl border border-slate-200 bg-white p-3">
+            <SectionHeading title="Investor status" detail="Investment targets, school collections taken, and the remaining amount for each investor." />
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[900px] border-collapse text-left text-[10px] sm:text-[11px]">
+                <thead><tr>{['Investor (ownership)','Supposed to invest','Gross invested','School collection taken','Net invested','Investment completed','Yet to invest','Monthly average'].map((label) => <th key={label} className="whitespace-normal border-b border-slate-200 bg-slate-50 px-2 py-2.5 font-bold text-slate-600">{label}</th>)}</tr></thead>
+                <tbody>
+                  {summary.investors.map((investor) => <tr key={investor.name}>
+                    {td(`Mr. ${investor.name} (${Math.round(investor.share * 100)}%)`, 'font-semibold')}
+                    {td(rupees(investor.requiredInvestment), 'text-right font-semibold tabular-nums')}
+                    {td(rupees(investor.grossInvested), 'text-right tabular-nums')}
+                    {td(rupees(investor.collectionsTaken), 'text-right tabular-nums')}
+                    {td(rupees(investor.netInvested), 'text-right font-semibold tabular-nums')}
+                    {td(`${investor.requiredInvestment ? (investor.netInvested / investor.requiredInvestment * 100).toFixed(2) : '0.00'}%`, 'text-right tabular-nums')}
+                    {td(rupees(investor.remainingInvestment), 'text-right font-semibold tabular-nums')}
+                    {td(rupees(investor.monthlyAverage), 'text-right tabular-nums')}
+                  </tr>)}
+                </tbody>
+                <tfoot><tr className="bg-emerald-50 font-extrabold text-slate-900">
+                  {td('Total (100%)', 'font-extrabold')}
+                  {td(rupees(summary.investors.reduce((total, row) => total + row.requiredInvestment, 0)), 'text-right tabular-nums')}
+                  {td(rupees(summary.grossInvestorInvestment), 'text-right tabular-nums')}
+                  {td(rupees(summary.schoolCollectionsTaken), 'text-right tabular-nums')}
+                  {td(rupees(summary.netInvestmentMade), 'text-right tabular-nums')}
+                  {td(`${summary.netInvestmentRequired ? (summary.netInvestmentMade / summary.netInvestmentRequired * 100).toFixed(2) : '0.00'}%`, 'text-right tabular-nums')}
+                  {td(rupees(summary.remainingInvestment), 'text-right tabular-nums')}
+                  {td(rupees(summary.investors.reduce((total, row) => total + row.monthlyAverage, 0)), 'text-right tabular-nums')}
+                </tr></tfoot>
+              </table>
+            </div>
+          </section>
+        </div>}
         {section === 'expenses' && <div className="space-y-3">
           <div className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Expenses and handovers" detail="Five separate ledgers. Internal transfers are not counted as additional project expenses." action={canEdit ? <button type="button" onClick={() => openEntry('SCHOOL_EXPENSE')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add expense</button> : undefined} />
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5"><input value={expenseSearch} onChange={(e) => setExpenseSearch(e.target.value)} placeholder="Search records" className="h-9 rounded-lg border border-slate-200 px-3 text-xs" /><DateFilter label="From" value={dateFrom} onChange={setDateFrom} /><DateFilter label="To" value={dateTo} onChange={setDateTo} /><label className="text-[10px] font-bold uppercase text-slate-500">Payment mode<select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"><option value="ALL">All modes</option>{['Cash','Online','Other','Unknown'].map((mode) => <option key={mode}>{mode}</option>)}</select></label><label className="text-[10px] font-bold uppercase text-slate-500">Expense category<select value={expenseCategoryFilter} onChange={(e) => setExpenseCategoryFilter(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"><option value="ALL">All categories</option>{expenseCategories.map((category) => <option key={category}>{category}</option>)}</select></label></div>
