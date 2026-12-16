@@ -446,8 +446,8 @@ export async function parseInvestorExpensesPdf(file: File) {
           const monthLookup: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
           const day = Number(partsDate[0]);
           const month = Number(partsDate[1]) || monthLookup[partsDate[1].slice(0, 3).toLowerCase()];
-          const year = Number(partsDate[2]);
-          if (day && month && year) date = `${String(year < 100 ? 2000 + year : year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          const sourceYear = Number(partsDate[2]) || 2026;
+          if (day && month) date = `${String(sourceYear < 100 ? 2000 + sourceYear : sourceYear).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
           detail = detail.slice(dateMatch[0].length).trim();
         }
         if (/^\d{1,2}-[A-Za-z]{3,}$/i.test(detail)) return;

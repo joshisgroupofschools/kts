@@ -185,6 +185,7 @@ function AppWorkspace() {
       const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
       if (saved === 'ANALYTICS' && (activeSchoolId !== 'SRI_GAYATRI' || sriGayatriRole !== 'PRINCIPAL')) return 'ANALYTICS';
       if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
+      if (saved === 'CASH_EXPENSES' && activeSchoolId === 'SRI_GAYATRI' && sriGayatriRole === 'PRINCIPAL') return 'SRI_GAYATRI_FINANCE';
       if (saved === 'CASH_EXPENSES' || saved === 'SRI_GAYATRI_FINANCE') return saved;
       if (saved === 'CASH_CLOSING' && activeSchoolId !== 'SRI_GAYATRI') return saved;
       return 'LEDGER';
@@ -198,7 +199,7 @@ function AppWorkspace() {
   const handleSetCurrentView = (view: AppView) => {
     if (activeSchoolId === 'SRI_GAYATRI') {
       const allowedViews: AppView[] = sriGayatriRole === 'PRINCIPAL'
-        ? ['LEDGER', 'CASH_EXPENSES', 'SRI_GAYATRI_FINANCE']
+        ? ['LEDGER', 'SRI_GAYATRI_FINANCE']
         : ['LEDGER', 'ANALYTICS', 'CASH_EXPENSES', 'SRI_GAYATRI_FINANCE'];
       if (!allowedViews.includes(view)) return;
     }

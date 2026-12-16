@@ -79,6 +79,17 @@ function normalizeSourceDate(value: unknown) {
   return raw;
 }
 
+function normalizeEntrySourceDate(row: any) {
+  const explicitDate = normalizeSourceDate(row?.date);
+  const remarks = String(row?.remarks || '');
+  const sourceDate = remarks.match(/source date shown as\s+(\d{1,2}[-/][A-Za-z]{3,})(?:\s+without a year)?/i)?.[1];
+  const date = explicitDate || (sourceDate ? normalizeSourceDate(sourceDate) : '');
+  const updatedRemarks = sourceDate
+    ? remarks.replace(/source date shown as\s+\d{1,2}[-/][A-Za-z]{3,}(?:\s+without a year)?/i, `source date set to ${sourceDate}-2026`)
+    : remarks;
+  return { date, remarks: updatedRemarks };
+}
+
 function normalizeFinanceData(input: any): GayatriFinanceData {
   return {
     openingAsOf: String(input?.openingAsOf || '2026-12-08').slice(0, 10),
@@ -122,16 +133,20 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
       effectiveAsOfDate: normalizeSourceDate(row.effectiveAsOfDate),
       needsVerification: boolean(row.needsVerification),
     })),
-    entries: (input?.entries || []).map((row: any) => ({
-      ...row,
-      date: normalizeSourceDate(row.date),
-      amount: Number(row.amount || 0),
-      isCancelled: boolean(row.isCancelled),
-      dateIsSnapshot: boolean(row.dateIsSnapshot),
-      contributionAlreadyRecorded: boolean(row.contributionAlreadyRecorded),
-      historicalSettled: boolean(row.historicalSettled),
-      needsVerification: boolean(row.needsVerification),
-    })),
+    entries: (input?.entries || []).map((row: any) => {
+      const sourceDate = normalizeEntrySourceDate(row);
+      return {
+        ...row,
+        date: sourceDate.date,
+        remarks: sourceDate.remarks,
+        amount: Number(row.amount || 0),
+        isCancelled: boolean(row.isCancelled),
+        dateIsSnapshot: boolean(row.dateIsSnapshot),
+        contributionAlreadyRecorded: boolean(row.contributionAlreadyRecorded),
+        historicalSettled: boolean(row.historicalSettled),
+        needsVerification: boolean(row.needsVerification),
+      };
+    }),
     forecasts: (input?.forecasts || []).map((row: any) => ({ ...row, amount: Number(row.amount || 0) })),
     auditHistory: input?.auditHistory || [],
   };

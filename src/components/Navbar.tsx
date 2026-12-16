@@ -497,7 +497,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
                 </>}
 
-                {schoolProfile.schoolName.toLowerCase().includes('gayatri') && (
+                {schoolProfile.schoolName.toLowerCase().includes('gayatri') && sriGayatriRole !== 'PRINCIPAL' && (
                   <button
                     type="button"
                     onClick={() => { onToggleView?.('SRI_GAYATRI_FINANCE'); setShowDrawer(false); }}
@@ -522,9 +522,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
 
                 {([
-                  { view: 'CASH_EXPENSES' as const, title: 'Cash Expenses', subtitle: 'Expense vouchers and filtered register', icon: Receipt },
-                  { view: 'CASH_CLOSING' as const, title: 'Accounts Closing', subtitle: 'Daily cash balance and handovers', icon: Wallet },
-                ]).filter(({ view }) => view !== 'CASH_CLOSING' || !isGayatriWorkspace).map(({ view, title, subtitle, icon: Icon }) => (
+                  isGayatriWorkspace && sriGayatriRole === 'PRINCIPAL'
+                    ? { view: 'SRI_GAYATRI_FINANCE' as const, title: 'School Accounts', subtitle: 'School expenses and investor handovers', icon: Receipt }
+                    : { view: 'CASH_EXPENSES' as const, title: 'Cash Expenses', subtitle: 'Expense vouchers and filtered register', icon: Receipt },
+                  ...(!isGayatriWorkspace ? [{ view: 'CASH_CLOSING' as const, title: 'Accounts Closing', subtitle: 'Daily cash balance and handovers', icon: Wallet }] : []),
+                ]).map(({ view, title, subtitle, icon: Icon }) => (
                   <button
                     key={view}
                     type="button"
@@ -793,7 +795,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Drawer Footer */}
             <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-300">
               <span>{schoolProfile.schoolName.toLowerCase().includes('gayatri') ? 'SRI GAYATRI SCHOOL' : 'KTS BODUPPAL FEES ERP SOFTWARE'}</span>
-              {schoolProfile.schoolName.toLowerCase().includes('gayatri') ? <span>Finance &amp; Accounts</span> : <span>229 Students Active</span>}
+              {schoolProfile.schoolName.toLowerCase().includes('gayatri') ? <span>{sriGayatriRole === 'PRINCIPAL' ? 'School Accounts' : 'Finance &amp; Accounts'}</span> : <span>229 Students Active</span>}
             </div>
           </div>
         </div>
