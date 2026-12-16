@@ -129,7 +129,7 @@ function getSriGayatriAccessRole(): SriGayatriAccessRole {
 }
 import { isCashCancelled } from './utils/cashAccounting';
 import { DEFAULT_CASH_EXPENSE_HEADS } from './utils/cashAccounting';
-import { CheckCircle2, Coins, RefreshCw, Sparkles, Users } from 'lucide-react';
+import { CheckCircle2, RefreshCw, Sparkles } from 'lucide-react';
 
 const getTransportMonthsFromRemarks = (remarks?: string) => {
   const match = (remarks || '').match(/transportMonths=([0-9,]+)/);
@@ -181,14 +181,14 @@ function AppWorkspace() {
 
   // Current app page state.
   const [currentView, setCurrentView] = useState<AppView>(() => {
+    // Sri Gayatri always starts at the student ledger after login; navigation
+    // choices are session-only so staff do not reopen on an admin page.
+    if (activeSchoolId === 'SRI_GAYATRI') return 'LEDGER';
     return safeInitialCache(() => {
       const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
-      if (saved === 'ANALYTICS' && (activeSchoolId !== 'SRI_GAYATRI' || sriGayatriRole !== 'PRINCIPAL')) return 'ANALYTICS';
+      if (saved === 'ANALYTICS') return 'ANALYTICS';
       if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
-      if (saved === 'SCHOOL_ACCOUNTS') return activeSchoolId === 'SRI_GAYATRI' ? 'SCHOOL_ACCOUNTS' : 'LEDGER';
-      if (saved === 'CASH_EXPENSES' && activeSchoolId === 'SRI_GAYATRI') return 'SCHOOL_ACCOUNTS';
-      if (saved === 'CASH_EXPENSES' || saved === 'SRI_GAYATRI_FINANCE') return saved;
-      if (saved === 'CASH_CLOSING' && activeSchoolId !== 'SRI_GAYATRI') return saved;
+      if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING') return saved;
       return 'LEDGER';
     }, 'LEDGER', 'saved page');
   });
@@ -248,6 +248,7 @@ function AppWorkspace() {
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [showSlowStartup, setShowSlowStartup] = useState(false);
   const [startupCountdown, setStartupCountdown] = useState(15);
+  const [startupStatsPage, setStartupStatsPage] = useState(0);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncInFlight = useRef(false);
@@ -394,11 +395,16 @@ function AppWorkspace() {
     const startedAt = Date.now();
     setShowSlowStartup(false);
     setStartupCountdown(15);
-    const revealTimer = window.setTimeout(() => setShowSlowStartup(true), 5000);
+    const revealTimer = window.setTimeout(() => {
+      setStartupStatsPage(Math.floor(Math.random() * 3));
+      setShowSlowStartup(true);
+    }, 5000);
+    const statsTimer = window.setInterval(() => setStartupStatsPage((page) => (page + 1) % 3), 3000);
     const updateCountdown = () => setStartupCountdown(Math.max(0, Math.ceil((20000 - (Date.now() - startedAt)) / 1000)));
     const timer = window.setInterval(updateCountdown, 200);
     return () => {
       window.clearTimeout(revealTimer);
+      window.clearInterval(statsTimer);
       window.clearInterval(timer);
     };
   }, [isInitialLoading]);
@@ -409,11 +415,12 @@ function AppWorkspace() {
     return {
       ...profileDefaults,
       ...(schoolProfile || {}),
+      phone: schoolProfile?.phone || (activeSchoolId === 'SRI_GAYATRI' ? '7396463633' : profileDefaults.phone),
       currencySymbol: schoolProfile?.currencySymbol || profileDefaults.currencySymbol,
       enabledReceiptFields: { ...profileDefaults.enabledReceiptFields, ...(schoolProfile?.enabledReceiptFields || {}) },
       mandatoryStudentFields: { ...profileDefaults.mandatoryStudentFields, ...(schoolProfile?.mandatoryStudentFields || {}) },
     };
-  }, [schoolProfile]);
+  }, [schoolProfile, activeSchoolId]);
 
   // Distinct Classes List (Ordered Nursery -> LKG -> UKG -> Class 1..10)
   const classList = useMemo(() => {
@@ -463,6 +470,27 @@ function AppWorkspace() {
       feeHeads
     );
   }, [studentsForActiveScreens, structures, installments, transactions, tolerance, asOfDate, feeHeads]);
+
+  const startupStatPages = useMemo(() => [
+    [
+      { label: 'Active students', value: analytics.totalStudents.toLocaleString('en-IN') },
+      { label: 'Fees collected', value: formatCurrency(analytics.totalCollectedTillDate, schoolProfile?.currencySymbol || '₹') },
+      { label: 'Pending fees', value: formatCurrency(analytics.totalOverallDue, schoolProfile?.currencySymbol || '₹') },
+      { label: 'Collection rate', value: `${analytics.collectionEfficiencyPercent}%` },
+    ],
+    [
+      { label: 'Collected today', value: formatCurrency(analytics.todayCollection, schoolProfile?.currencySymbol || '₹') },
+      { label: 'Cash received today', value: formatCurrency(analytics.todayCash, schoolProfile?.currencySymbol || '₹') },
+      { label: 'UPI received today', value: formatCurrency(analytics.todayUpi, schoolProfile?.currencySymbol || '₹') },
+      { label: 'Receipts recorded', value: analytics.totalTransactionsCount.toLocaleString('en-IN') },
+    ],
+    [
+      { label: 'Overdue till date', value: formatCurrency(analytics.totalOverdueDeficitTillDate, schoolProfile?.currencySymbol || '₹') },
+      { label: 'Concessions given', value: formatCurrency(analytics.totalConcessionGiven, schoolProfile?.currencySymbol || '₹') },
+      { label: 'Average receipt', value: formatCurrency(analytics.averageReceiptAmount, schoolProfile?.currencySymbol || '₹') },
+      { label: 'Expected by today', value: formatCurrency(analytics.totalExpectedTillDate, schoolProfile?.currencySymbol || '₹') },
+    ],
+  ], [analytics, schoolProfile?.currencySymbol]);
 
   const flaggedReceiptCount = useMemo(
     () => getDuplicateReceiptGroups(transactions).reduce((sum, [, entries]) => sum + entries.length - 1, 0),
@@ -1315,25 +1343,21 @@ function AppWorkspace() {
                 <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                   <Sparkles className="h-3.5 w-3.5 text-emerald-600" /> Saved financial snapshot
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500"><Users className="h-3.5 w-3.5" /> Active students</div>
-                    <div className="mt-1 text-base font-extrabold text-slate-900">{analytics.totalStudents.toLocaleString('en-IN')}</div>
-                  </div>
-                  <div className="rounded-xl bg-emerald-50 p-3">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700"><Coins className="h-3.5 w-3.5" /> Fees collected</div>
-                    <div className="mt-1 text-base font-extrabold text-emerald-800">{formatCurrency(analytics.totalCollectedTillDate, safeSchoolProfile.currencySymbol)}</div>
-                  </div>
-                  <div className="rounded-xl bg-rose-50 p-3">
-                    <div className="text-[11px] font-semibold text-rose-700">Pending fees</div>
-                    <div className="mt-1 text-base font-extrabold text-rose-800">{formatCurrency(analytics.totalOverallDue, safeSchoolProfile.currencySymbol)}</div>
-                  </div>
-                  <div className="rounded-xl bg-sky-50 p-3">
-                    <div className="text-[11px] font-semibold text-sky-700">Collection rate</div>
-                    <div className="mt-1 text-base font-extrabold text-sky-800">{analytics.collectionEfficiencyPercent}%</div>
-                  </div>
+                <div key={startupStatsPage} className="grid grid-cols-2 gap-2">
+                  {startupStatPages[startupStatsPage].map((stat, index) => {
+                    const colors = [
+                      ['bg-slate-50', 'text-slate-500', 'text-slate-900'],
+                      ['bg-emerald-50', 'text-emerald-700', 'text-emerald-800'],
+                      ['bg-rose-50', 'text-rose-700', 'text-rose-800'],
+                      ['bg-sky-50', 'text-sky-700', 'text-sky-800'],
+                    ][index];
+                    return <div key={stat.label} className={`rounded-xl p-3 ${colors[0]}`}>
+                      <div className={`text-[11px] font-semibold ${colors[1]}`}>{stat.label}</div>
+                      <div className={`mt-1 text-base font-extrabold ${colors[2]}`}>{stat.value}</div>
+                    </div>;
+                  })}
                 </div>
-                <p className="mt-2 text-[10px] text-slate-500">From saved data; figures refresh when Sheets sync completes.</p>
+                <p className="mt-2 text-[10px] text-slate-500">Saved figures rotate while syncing and update after Sheets finishes.</p>
               </div>
             )}
             <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-100">

@@ -99,7 +99,7 @@ export const DEFAULT_SCHOOL_PROFILE: SchoolProfile = {
 };
 
 export const getDefaultSchoolProfile = (): SchoolProfile => getActiveSchoolId() === 'SRI_GAYATRI'
-  ? { ...DEFAULT_SCHOOL_PROFILE, schoolName: 'Sri Gayatri School', address: '', phone: '', email: '', receiptPrefix: 'SGS', nextReceiptSequence: 1, mandatoryStudentFields: { rollNo: false, parentName: false, phone: false, address: false, section: false } }
+  ? { ...DEFAULT_SCHOOL_PROFILE, schoolName: 'Sri Gayatri School', address: '', phone: '7396463633', email: '', receiptPrefix: 'SGS', nextReceiptSequence: 1, mandatoryStudentFields: { rollNo: false, parentName: false, phone: false, address: false, section: false } }
   : DEFAULT_SCHOOL_PROFILE;
 
 export const DEFAULT_TOLERANCE: ToleranceConfig = {
