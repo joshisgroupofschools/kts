@@ -185,7 +185,8 @@ function AppWorkspace() {
       const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
       if (saved === 'ANALYTICS' && (activeSchoolId !== 'SRI_GAYATRI' || sriGayatriRole !== 'PRINCIPAL')) return 'ANALYTICS';
       if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
-      if (saved === 'CASH_EXPENSES' && activeSchoolId === 'SRI_GAYATRI' && sriGayatriRole === 'PRINCIPAL') return 'SRI_GAYATRI_FINANCE';
+      if (saved === 'SCHOOL_ACCOUNTS') return activeSchoolId === 'SRI_GAYATRI' ? 'SCHOOL_ACCOUNTS' : 'LEDGER';
+      if (saved === 'CASH_EXPENSES' && activeSchoolId === 'SRI_GAYATRI') return 'SCHOOL_ACCOUNTS';
       if (saved === 'CASH_EXPENSES' || saved === 'SRI_GAYATRI_FINANCE') return saved;
       if (saved === 'CASH_CLOSING' && activeSchoolId !== 'SRI_GAYATRI') return saved;
       return 'LEDGER';
@@ -199,8 +200,8 @@ function AppWorkspace() {
   const handleSetCurrentView = (view: AppView) => {
     if (activeSchoolId === 'SRI_GAYATRI') {
       const allowedViews: AppView[] = sriGayatriRole === 'PRINCIPAL'
-        ? ['LEDGER', 'SRI_GAYATRI_FINANCE']
-        : ['LEDGER', 'ANALYTICS', 'CASH_EXPENSES', 'SRI_GAYATRI_FINANCE'];
+        ? ['LEDGER', 'SCHOOL_ACCOUNTS']
+        : ['LEDGER', 'ANALYTICS', 'CASH_EXPENSES', 'SRI_GAYATRI_FINANCE', 'SCHOOL_ACCOUNTS'];
       if (!allowedViews.includes(view)) return;
     }
     setCurrentView(view);
@@ -987,7 +988,9 @@ function AppWorkspace() {
 
         {/* View Switch: Cross-Check Room, Dedicated Financial Analytics Page, or Master Student Ledger */}
         {currentView === 'SRI_GAYATRI_FINANCE' && activeSchoolId === 'SRI_GAYATRI' ? (
-          <SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} />
+          <SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection="accounts" />
+        ) : currentView === 'SCHOOL_ACCOUNTS' && activeSchoolId === 'SRI_GAYATRI' ? (
+          <SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection="expenses" />
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}

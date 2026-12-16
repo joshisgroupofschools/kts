@@ -152,7 +152,7 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
   };
 }
 
-export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', loginPin = '3025' }: { accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'; loginPin?: string }) {
+export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', loginPin = '3025', initialSection = 'accounts' }: { accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'; loginPin?: string; initialSection?: 'accounts' | 'expenses' }) {
   const [data, setData] = useState<GayatriFinanceData>(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
@@ -253,6 +253,7 @@ export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', loginPin 
       onPayForecast={payForecast}
       onImport={importOpening}
       accessRole={accessRole}
+      initialSection={initialSection}
     />
   </PasscodeGate>;
 }

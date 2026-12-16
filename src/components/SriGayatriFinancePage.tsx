@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowDownLeft, ArrowUpRight, BookOpen, BriefcaseBusiness, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CircleDollarSign, FileUp, HandCoins, Landmark, LayoutDashboard, Plus, RefreshCw, ShieldCheck, Trash2, TrendingDown, TrendingUp, Wallet, X } from 'lucide-react';
 import type { GayatriChannel, GayatriFinanceData, GayatriFinanceEntry, GayatriFinanceSummary, GayatriForecast, GayatriInvestor } from '../types/sriGayatriFinance';
 import { compareGayatriBooksImport, hashSourceText, parseGayatriAccountsPdf, parseGayatriOpeningWorkbook, parseInvestorExpensesPdf, type GayatriAccountImport, type GayatriImportPayload } from '../utils/sriGayatriImport';
@@ -10,6 +10,7 @@ type EntryDraftKind = GayatriFinanceEntry['entryType'];
 
 interface Props {
   accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL';
+  initialSection?: 'accounts' | 'expenses';
   data: GayatriFinanceData;
   summary: GayatriFinanceSummary;
   statementDate: string;
@@ -71,11 +72,14 @@ function td(value: React.ReactNode, className = '') {
   return <td className={`border-b border-slate-100 px-3 py-2.5 align-top text-slate-700 ${className}`}>{value}</td>;
 }
 
-export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', data, summary, statementDate, onStatementDateChange, loading, connected, error, onRefresh, onAddEntry, onUpdateEntry, onCancelEntry, onSaveForecast, onPayForecast, onImport }: Props) {
+export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialSection, data, summary, statementDate, onStatementDateChange, loading, connected, error, onRefresh, onAddEntry, onUpdateEntry, onCancelEntry, onSaveForecast, onPayForecast, onImport }: Props) {
   const canEdit = accessRole === 'MANAGEMENT_EDIT';
   const canSeeAccounts = accessRole !== 'PRINCIPAL';
   const canEditSchoolAccounts = canEdit || accessRole === 'PRINCIPAL';
-  const [section, setSection] = useState<Section>(canSeeAccounts ? 'accounts' : 'expenses');
+  const [section, setSection] = useState<Section>(initialSection || (canSeeAccounts ? 'accounts' : 'expenses'));
+  useEffect(() => {
+    setSection(initialSection || (accessRole === 'PRINCIPAL' ? 'expenses' : 'accounts'));
+  }, [initialSection, accessRole]);
   const [expandedAccountRows, setExpandedAccountRows] = useState<Set<string>>(() => new Set());
   const [showEntryForm, setShowEntryForm] = useState(false);
   const [editingEntry, setEditingEntry] = useState<GayatriFinanceEntry | null>(null);

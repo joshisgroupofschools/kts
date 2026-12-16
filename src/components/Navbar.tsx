@@ -522,8 +522,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
 
                 {([
-                  isGayatriWorkspace && sriGayatriRole === 'PRINCIPAL'
-                    ? { view: 'SRI_GAYATRI_FINANCE' as const, title: 'School Accounts', subtitle: 'School expenses and investor handovers', icon: Receipt }
+                  isGayatriWorkspace
+                    ? { view: 'SCHOOL_ACCOUNTS' as const, title: 'School Accounts', subtitle: 'All school expenses and handovers', icon: Receipt }
                     : { view: 'CASH_EXPENSES' as const, title: 'Cash Expenses', subtitle: 'Expense vouchers and filtered register', icon: Receipt },
                   ...(!isGayatriWorkspace ? [{ view: 'CASH_CLOSING' as const, title: 'Accounts Closing', subtitle: 'Daily cash balance and handovers', icon: Wallet }] : []),
                 ]).map(({ view, title, subtitle, icon: Icon }) => (
