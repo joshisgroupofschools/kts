@@ -627,7 +627,11 @@ function AppWorkspace() {
       permissionReason: permissionReason ?? student.permissionReason,
     });
     if (!update.success) throw new Error(update.error || 'Unable to update student status.');
-    await refreshFromSheets(true);
+    // This is a one-student status change. The full bootstrap refresh used to
+    // reload every sheet after every ID-card click, making the action feel stuck.
+    setStudents((current) => current.map((item) => item.id === studentId
+      ? { ...item, manualCategoryOverride, permissionExpiresAt, permissionReason: permissionReason ?? item.permissionReason }
+      : item));
   };
 
   // -------------------------------------------------------------
@@ -933,7 +937,14 @@ function AppWorkspace() {
       });
       if (!update.success) throw new Error(update.error || 'Unable to update student permission.');
     }
-    await refreshFromSheets(true);
+    setTransactions((current) => current.map((item) => item.id === txId
+      ? { ...item, slipGiven, permissionUpdated: true, ...(permissionDate ? { permissionDate } : {}) }
+      : item));
+    if (student && permissionDate) {
+      setStudents((current) => current.map((item) => item.id === student.id
+        ? { ...item, manualCategoryOverride: slipGiven ? 'permission' : item.manualCategoryOverride, permissionExpiresAt: permissionDate, permissionReason: slipGiven ? `Permission slip issued till ${formatDate(permissionDate)}` : item.permissionReason }
+        : item));
+    }
   };
 
   return (

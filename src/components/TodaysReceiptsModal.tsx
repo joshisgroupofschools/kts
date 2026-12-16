@@ -37,7 +37,7 @@ import {
   StudentFinancialSummary,
 } from '../types';
 import { formatCurrency, formatDate, getNextMultipleOfFiveDate } from '../utils/numberToWords';
-import { compareOfficialInstallmentOrder, getInstallmentDisplayName, normalizePhoneNumber } from '../utils/installmentFormatter';
+import { compareOfficialInstallmentOrder, getInstallmentDisplayName, getSmsHref, normalizePhoneNumber } from '../utils/installmentFormatter';
 import { countWorkingDaysExcludingSundays, getCollectionDeadlineTenth } from '../utils/dateUtils';
 
 function formatPaymentConfirmation(tx: PaymentTransaction, balance: number, balanceDate: string): string {
@@ -657,6 +657,8 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
                 const summary = studentSummaries[tx.studentId];
                 const remainingDue = (summary?.installments || []).reduce((sum, installment) =>
                   sum + (installment.dueDate <= reportEndDate ? Math.max(0, installment.balanceAmount) : 0), 0);
+                const confirmationMessage = formatPaymentConfirmation(tx, remainingDue, reportEndDate);
+                const smsHref = getSmsHref(student?.phone, confirmationMessage);
                 const needsPermissionDate = remainingDue > 1000;
                 const canIssueIdCard = remainingDue <= 1000;
                 const defaultPermDate =
@@ -865,7 +867,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
                       </button>
                       {student?.phone && (
                         <a
-                          href={`https://wa.me/${normalizePhoneNumber(student.phone)}?text=${encodeURIComponent(formatPaymentConfirmation(tx, remainingDue, reportEndDate))}`}
+                          href={`https://wa.me/${normalizePhoneNumber(student.phone)}?text=${encodeURIComponent(confirmationMessage)}`}
                           target="_blank"
                           rel="noreferrer"
                           className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-[11px] font-black text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-300"
@@ -874,6 +876,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
                           WhatsApp
                         </a>
                       )}
+                      {smsHref && <a href={smsHref} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] font-black text-sky-700 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"><MessageCircle className="h-3.5 w-3.5" />SMS</a>}
                       <button
                         type="button"
                         onClick={() => handleCancelReceipt(tx)}
@@ -931,6 +934,8 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
                     const summary = studentSummaries[tx.studentId];
                     const remainingDue = (summary?.installments || []).reduce((sum, installment) =>
                       sum + (installment.dueDate <= reportEndDate ? Math.max(0, installment.balanceAmount) : 0), 0);
+                    const confirmationMessage = formatPaymentConfirmation(tx, remainingDue, reportEndDate);
+                    const smsHref = getSmsHref(student?.phone, confirmationMessage);
                     const needsPermissionDate = remainingDue > 1000;
                     const canIssueIdCard = remainingDue <= 1000;
 
@@ -1194,7 +1199,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
 
                             {student?.phone && (
                               <a
-                                href={`https://wa.me/${normalizePhoneNumber(student.phone)}?text=${encodeURIComponent(formatPaymentConfirmation(tx, remainingDue, reportEndDate))}`}
+                                href={`https://wa.me/${normalizePhoneNumber(student.phone)}?text=${encodeURIComponent(confirmationMessage)}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="p-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-300 border border-green-200 dark:border-green-800 transition-colors cursor-pointer"
@@ -1203,6 +1208,7 @@ export const TodaysReceiptsModal: React.FC<TodaysReceiptsModalProps> = ({
                                 <MessageCircle className="w-3.5 h-3.5" />
                               </a>
                             )}
+                            {smsHref && <a href={smsHref} className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300 border border-sky-200 dark:border-sky-800 transition-colors cursor-pointer" title="Send Receipt Confirmation by SMS"><MessageCircle className="w-3.5 h-3.5" /></a>}
 
                             <button
                               type="button"

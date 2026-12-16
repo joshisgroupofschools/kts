@@ -45,14 +45,32 @@ export const HelpModal: React.FC<HelpModalProps> = ({ onClose, currencySymbol = 
           <p>Check the amount and payment method before saving.</p>
         </GuideStep>
 
+        <GuideStep title="Update ID Card status">
+          <ol className="list-inside list-decimal space-y-1">
+            <li>Open <strong>Student Ledger</strong> and search for the student.</li>
+            <li>In the student row, use the button marked <strong>ID Card</strong> under the permission/action area. If the button says <strong>Saving…</strong>, wait for the save to finish.</li>
+            <li>A green <strong>ID Card ✓</strong> means the student is marked in the ID Card group. Click it again to remove that mark.</li>
+          </ol>
+          <p>This records the student’s ID Card status in the ledger. It does not create or print a physical ID card. If saving is unusually slow, check the connection indicator first.</p>
+        </GuideStep>
+
         <GuideStep title="Prepare individual fee reminders for WhatsApp or SMS">
           <ol className="list-inside list-decimal space-y-1">
-            <li>Open <strong>Financial Analytics &amp; Fee Health</strong>, then open the <strong>Due Report</strong>.</li>
+            <li>In <strong>Student Ledger</strong>, use the green WhatsApp or blue SMS icon in the student’s Actions column. For a group, open <strong>Financial Analytics &amp; Fee Health</strong>, then <strong>Due Report</strong>.</li>
             <li>Use the filters to choose the students you want. Tick one student at a time, or choose <strong>Select visible parents</strong>.</li>
             <li>Choose <strong>Prepare individual messages</strong>. Each message shows that student’s total balance, overdue amount, and permission date, if one is recorded.</li>
             <li>Open WhatsApp or SMS for each parent. Check the message and tap <strong>Send</strong> in that app.</li>
           </ol>
-          <p>The app prepares each parent’s message separately. It does not send messages by itself. Students without a valid phone number cannot be selected.</p>
+          <p>The app prepares each parent’s message separately. It does not send messages by itself. The Ledger reminder icons appear only when the student has an overdue fee and a valid mobile number. Students without a valid phone number cannot be selected.</p>
+        </GuideStep>
+
+        <GuideStep title="Send a payment confirmation after collecting fees">
+          <ol className="list-inside list-decimal space-y-1">
+            <li>After saving the fee, open <strong>Fee Receipt</strong> from the menu.</li>
+            <li>Find the receipt by date or student name.</li>
+            <li>Use the green WhatsApp icon or blue SMS icon in that receipt row. Check the prepared message and press <strong>Send</strong> in WhatsApp or Messages.</li>
+          </ol>
+          <p>If the icons are missing, check that the student profile has a valid 10-digit mobile number. The app opens the message for you; it does not send it automatically.</p>
         </GuideStep>
 
         <GuideStep title="Add or cancel a cash expense">
