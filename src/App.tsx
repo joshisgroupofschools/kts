@@ -244,7 +244,8 @@ function AppWorkspace() {
   const [isSheetsConnected, setIsSheetsConnected] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | undefined>(undefined);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
-  const [startupCountdown, setStartupCountdown] = useState(6);
+  const [showSlowStartup, setShowSlowStartup] = useState(false);
+  const [startupCountdown, setStartupCountdown] = useState(15);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncInFlight = useRef(false);
@@ -369,12 +370,12 @@ function AppWorkspace() {
     saveGoogleScriptUrl(DEFAULT_SCRIPT_WEBAPP_URL);
     saveSpreadsheetUrl(TARGET_GOOGLE_SHEET_URL);
     refreshFromSheets(true);
-    // Never trap users on the startup screen when Apps Script has a cold/slow response.
-    // Cached data remains read-only until the central backend confirms connectivity.
+    // Give a normal startup up to five seconds before showing the slow-load overlay.
+    // If the request stalls, release the overlay after a short countdown.
     const startupFallback = window.setTimeout(() => {
       setIsInitialLoading(false);
       setSyncError((current) => current || 'Central data is still loading. Cached data is read-only until synchronization completes.');
-    }, 6000);
+    }, 20000);
     const timer = window.setInterval(() => refreshFromSheets(false), 7000);
     return () => {
       window.clearTimeout(startupFallback);
@@ -384,14 +385,20 @@ function AppWorkspace() {
 
   useEffect(() => {
     if (!isInitialLoading) {
-      setStartupCountdown(0);
+      setShowSlowStartup(false);
+      setStartupCountdown(15);
       return;
     }
     const startedAt = Date.now();
-    const updateCountdown = () => setStartupCountdown(Math.max(0, Math.ceil((6000 - (Date.now() - startedAt)) / 1000)));
-    updateCountdown();
+    setShowSlowStartup(false);
+    setStartupCountdown(15);
+    const revealTimer = window.setTimeout(() => setShowSlowStartup(true), 5000);
+    const updateCountdown = () => setStartupCountdown(Math.max(0, Math.ceil((20000 - (Date.now() - startedAt)) / 1000)));
     const timer = window.setInterval(updateCountdown, 200);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearTimeout(revealTimer);
+      window.clearInterval(timer);
+    };
   }, [isInitialLoading]);
 
   // Safe schoolProfile guaranteeing all fields
@@ -1291,18 +1298,18 @@ function AppWorkspace() {
           onClose={() => setActiveModal('NONE')}
         />
       )}
-      {isInitialLoading && (
+      {isInitialLoading && showSlowStartup && (
         <div role="status" aria-live="polite" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/30 px-4 backdrop-blur-[2px]">
           <div className="w-full max-w-sm rounded-2xl border border-white/70 bg-white/95 p-6 text-center shadow-2xl">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
               <RefreshCw className="h-6 w-6 animate-spin" />
             </div>
-            <h2 className="mt-4 text-base font-extrabold text-slate-900">Syncing school data</h2>
-            <p className="mt-1 text-sm text-slate-600">Loading the latest information from Google Sheets.</p>
+            <h2 className="mt-4 text-base font-extrabold text-slate-900">Loading is taking a little longer</h2>
+            <p className="mt-1 text-sm text-slate-600">Still checking for the latest school data.</p>
             <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-200" style={{ width: `${((6 - startupCountdown) / 6) * 100}%` }} />
+              <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-200" style={{ width: `${((15 - startupCountdown) / 15) * 100}%` }} />
             </div>
-            <p className="mt-2 text-xs font-semibold text-slate-500">Checking connection · {startupCountdown}s</p>
+            <p className="mt-2 text-xs font-semibold text-slate-500">Returning to the app in {startupCountdown}s</p>
           </div>
         </div>
       )}
