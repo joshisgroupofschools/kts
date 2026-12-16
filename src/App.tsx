@@ -129,7 +129,7 @@ function getSriGayatriAccessRole(): SriGayatriAccessRole {
 }
 import { isCashCancelled } from './utils/cashAccounting';
 import { DEFAULT_CASH_EXPENSE_HEADS } from './utils/cashAccounting';
-import { ArrowRight, CheckCircle2, Coins, FileSpreadsheet, RefreshCw, Sparkles, Users } from 'lucide-react';
+import { CheckCircle2, Coins, RefreshCw, Sparkles, Users } from 'lucide-react';
 
 const getTransportMonthsFromRemarks = (remarks?: string) => {
   const match = (remarks || '').match(/transportMonths=([0-9,]+)/);
@@ -1306,6 +1306,32 @@ function AppWorkspace() {
             </div>
             <h2 className="mt-4 text-base font-extrabold text-slate-900">Loading is taking a little longer</h2>
             <p className="mt-1 text-sm text-slate-600">Still checking for the latest school data.</p>
+            {studentsForActiveScreens.length > 0 && (
+              <div className="mt-4 text-left">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" /> Saved financial snapshot
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500"><Users className="h-3.5 w-3.5" /> Active students</div>
+                    <div className="mt-1 text-base font-extrabold text-slate-900">{analytics.totalStudents.toLocaleString('en-IN')}</div>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50 p-3">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700"><Coins className="h-3.5 w-3.5" /> Fees collected</div>
+                    <div className="mt-1 text-base font-extrabold text-emerald-800">{formatCurrency(analytics.totalCollectedTillDate, safeSchoolProfile.currencySymbol)}</div>
+                  </div>
+                  <div className="rounded-xl bg-rose-50 p-3">
+                    <div className="text-[11px] font-semibold text-rose-700">Pending fees</div>
+                    <div className="mt-1 text-base font-extrabold text-rose-800">{formatCurrency(analytics.totalOverallDue, safeSchoolProfile.currencySymbol)}</div>
+                  </div>
+                  <div className="rounded-xl bg-sky-50 p-3">
+                    <div className="text-[11px] font-semibold text-sky-700">Collection rate</div>
+                    <div className="mt-1 text-base font-extrabold text-sky-800">{analytics.collectionEfficiencyPercent}%</div>
+                  </div>
+                </div>
+                <p className="mt-2 text-[10px] text-slate-500">From saved data; figures refresh when Sheets sync completes.</p>
+              </div>
+            )}
             <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-100">
               <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-200" style={{ width: `${((15 - startupCountdown) / 15) * 100}%` }} />
             </div>
