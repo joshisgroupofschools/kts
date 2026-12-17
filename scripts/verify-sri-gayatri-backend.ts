@@ -38,6 +38,25 @@ vm.runInNewContext(readFileSync(new URL('../apps-script/Code.gs', import.meta.ur
 const api = context as typeof context & Record<string, any>;
 const respond = (result: any) => JSON.parse(result.getContent());
 
+// Exercise the Kakatiya receipt slip update on isolated Sheets fixtures.
+const slipSpreadsheet = new MockSpreadsheet();
+api.configureSchool({ schoolId: 'KAKATIYA' });
+api.ensureTabsExist(slipSpreadsheet);
+api.upsertRows(slipSpreadsheet.getSheetByName('Transactions'), 1, [{
+  id: 'isolated-slip-1', receiptNo: 'TEST-001', studentId: 'isolated-student',
+  slipGiven: false, permissionUpdated: false, permissionDate: ''
+}]);
+const invalidSlipDate = respond(api.updateTransactionSlipHandler(slipSpreadsheet, {
+  transactionId: 'isolated-slip-1', slipGiven: true, permissionDate: '2026-02-31'
+}));
+if (invalidSlipDate.success) throw new Error('Backend accepted an impossible permission date for a receipt slip.');
+const validSlipDate = respond(api.updateTransactionSlipHandler(slipSpreadsheet, {
+  transactionId: 'isolated-slip-1', slipGiven: true, permissionDate: '2026-12-24'
+}));
+if (!validSlipDate.success || validSlipDate.data.transaction.permissionDate !== '2026-12-24') throw new Error('Backend did not save the receipt permission date.');
+const slipAudit = slipSpreadsheet.getSheetByName('AuditLog');
+if (!slipAudit || slipAudit.rows.length !== 2 || slipAudit.rows[1][slipAudit.rows[0].indexOf('action')] !== 'UPDATE_TRANSACTION_SLIP') throw new Error('Receipt slip update was not audited.');
+
 const first = { id: 'isolated-edit-1', date: '2026-12-09', entryType: 'SCHOOL_EXPENSE', category: 'Repairs', amount: 1000, channel: 'Cash', paidTo: 'Vendor', remarks: 'Original test entry' };
 const add = respond(api.gayatriSaveEntry(spreadsheet, { entry: first }));
 if (!add.success) throw new Error(`Isolated create failed: ${add.error}`);
@@ -176,4 +195,4 @@ unsafeBookSpreadsheet.sheets.set('SG_BooksDressHistory', unsafeBookSheet);
 const unsafeFlag = respond(api.gayatriFlagBooksForVerification(unsafeBookSpreadsheet, { reviewConfirmed: true, approvedReceiptReferences: [] }));
 if (unsafeFlag.success || unsafeBookSheet.rows[1][5] !== false) throw new Error('Books safety check changed an unexpected record.');
 
-console.log('Sri Gayatri backend isolated create, validation, edit/cancel audit, forecast payment/idempotency/reopen, import confirmation/idempotency, safe forecast repair, books verification flags and SG-tab isolation passed.');
+console.log('Backend isolated receipt slip date validation/audit, Gayatri create/edit/cancel, forecast payment/idempotency/reopen, import confirmation/idempotency, safe forecast repair, books verification flags and SG-tab isolation passed.');

@@ -1258,14 +1258,34 @@ function saveFeeStructureHandler(ss, payload) {
 function updateTransactionSlipHandler(ss, payload) {
   var transactionId = payload.transactionId;
   var slipGiven = payload.slipGiven;
+  var hasPermissionDate = Object.prototype.hasOwnProperty.call(payload, 'permissionDate');
+  var permissionDate = String(payload.permissionDate || '').trim();
+  if (hasPermissionDate && permissionDate) {
+    var parsedPermissionDate = new Date(permissionDate + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(permissionDate) || isNaN(parsedPermissionDate.getTime()) || parsedPermissionDate.toISOString().slice(0, 10) !== permissionDate) {
+      return createJsonResponse({ success: false, error: 'Enter a valid permission date.', serverTime: new Date().toISOString() });
+    }
+  }
   var txnsSheet = ss.getSheetByName(TAB_NAMES.TRANSACTIONS);
   var txns = getSheetDataAsJson(txnsSheet);
 
   for (var i = 0; i < txns.length; i++) {
     if (txns[i].id === transactionId) {
+      var beforeSummary = 'Slip given: ' + String(txns[i].slipGiven === true) + '; permission date: ' + String(txns[i].permissionDate || 'none');
       txns[i].slipGiven = slipGiven;
       txns[i].permissionUpdated = true;
+      if (hasPermissionDate) txns[i].permissionDate = permissionDate;
       upsertRows(txnsSheet, 1, [txns[i]]);
+      logAudit(ss, {
+        action: 'UPDATE_TRANSACTION_SLIP',
+        entityType: 'TRANSACTION',
+        entityId: transactionId,
+        studentId: txns[i].studentId,
+        receiptNo: txns[i].receiptNo,
+        beforeSummary: beforeSummary,
+        afterSummary: 'Slip given: ' + String(slipGiven === true) + '; permission date: ' + String(txns[i].permissionDate || 'none'),
+        success: true
+      });
       return createJsonResponse({ success: true, data: { transaction: txns[i] }, message: 'Transaction slip updated.', serverTime: new Date().toISOString() });
     }
   }
