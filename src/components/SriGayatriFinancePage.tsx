@@ -3,7 +3,7 @@ import { AlertCircle, ArrowDownLeft, ArrowUpRight, BookOpen, BriefcaseBusiness, 
 import type { GayatriChannel, GayatriFinanceData, GayatriFinanceEntry, GayatriFinanceSummary, GayatriForecast, GayatriInvestor } from '../types/sriGayatriFinance';
 import { compareGayatriBooksImport, hashSourceText, parseGayatriAccountsPdf, parseGayatriOpeningWorkbook, parseInvestorExpensesPdf, type GayatriAccountImport, type GayatriImportPayload } from '../utils/sriGayatriImport';
 import { formatDateOnly } from '../utils/dateUtils';
-import { calculateGayatriFinance, getGayatriStudentBalances, isGayatriForecastPendingAtCutoff, validateGayatriFinanceEntry } from '../utils/sriGayatriFinance';
+import { calculateGayatriFinance, getGayatriStudentBalances, isGayatriForecastPendingAtCutoff, normalizeGayatriFinanceDate, validateGayatriFinanceEntry } from '../utils/sriGayatriFinance';
 
 type Section = 'accounts' | 'expenses' | 'collection-accounts' | 'overview' | 'collections' | 'cash-online' | 'school-expenses' | 'investor-expenses' | 'investors' | 'forecast' | 'reconciliation';
 type EntryDraftKind = GayatriFinanceEntry['entryType'];
@@ -29,7 +29,7 @@ interface Props {
 
 const rupees = (value: number) => `₹${Math.round(Number(value) || 0).toLocaleString('en-IN')}`;
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-const displayDate = (value: string) => value ? formatDateOnly(value) : 'Date not recorded';
+const displayDate = (value: string) => value ? formatDateOnly(normalizeGayatriFinanceDate(value)) : 'Date not recorded';
 const INVESTORS: GayatriInvestor[] = ['Jagadish', 'Rajesh', 'Jaipal'];
 const investorDisplay = (name?: string) => name && INVESTORS.includes(name as GayatriInvestor) ? `Mr. ${name}` : name || '—';
 const ENTRY_LABELS: Record<EntryDraftKind, string> = {
@@ -138,21 +138,22 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
   const [readingInvestorPdf, setReadingInvestorPdf] = useState(false);
 
   const cutoffDate = statementDate || data.accountingCutoff || data.openingAsOf || '2026-12-08';
-  const isAtCutoff = (entry: GayatriFinanceEntry) => entry.date
-    ? String(entry.date).slice(0, 10) <= cutoffDate
+  const isAtCutoff = (entry: GayatriFinanceEntry) => normalizeGayatriFinanceDate(entry.date)
+    ? normalizeGayatriFinanceDate(entry.date) <= cutoffDate
     : entry.dateIsSnapshot === true || String(entry.dateIsSnapshot).toLowerCase() === 'true' || entry.historicalSettled === true || String(entry.historicalSettled).toLowerCase() === 'true';
   const cutoffEntries = useMemo(() => data.entries.filter(isAtCutoff), [data.entries, cutoffDate]);
   const cutoffBooks = useMemo(() => data.booksCollections.filter((row) => {
-    const effectiveDate = String(row.date || row.effectiveAsOfDate || '').slice(0, 10);
+    const effectiveDate = normalizeGayatriFinanceDate(row.date || row.effectiveAsOfDate);
     return !effectiveDate || effectiveDate <= cutoffDate;
   }), [data.booksCollections, cutoffDate]);
   const statementStudents = useMemo(() => getGayatriStudentBalances(data, cutoffDate), [data, cutoffDate]);
   const visibleEntries = useMemo(() => cutoffEntries.filter((entry) => {
-    if (dateFrom && (entry.dateIsSnapshot || !entry.date || entry.date < dateFrom)) return false;
-    if (dateTo && (entry.dateIsSnapshot || !entry.date || entry.date > dateTo)) return false;
+    const entryDate = normalizeGayatriFinanceDate(entry.date);
+    if (dateFrom && (entry.dateIsSnapshot || !entryDate || entryDate < dateFrom)) return false;
+    if (dateTo && (entry.dateIsSnapshot || !entryDate || entryDate > dateTo)) return false;
     if (typeFilter !== 'ALL' && entry.entryType !== typeFilter) return false;
     return true;
-  }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))), [cutoffEntries, dateFrom, dateTo, typeFilter]);
+  }).sort((a, b) => normalizeGayatriFinanceDate(b.date).localeCompare(normalizeGayatriFinanceDate(a.date))), [cutoffEntries, dateFrom, dateTo, typeFilter]);
 
   const saveEntry = async (event: React.FormEvent) => {
     event.preventDefault();

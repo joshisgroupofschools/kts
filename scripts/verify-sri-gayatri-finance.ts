@@ -1,4 +1,4 @@
-import { calculateGayatriFinance, validateGayatriFinanceEntry } from '../src/utils/sriGayatriFinance';
+import { calculateGayatriFinance, normalizeGayatriFinanceDate, validateGayatriFinanceEntry } from '../src/utils/sriGayatriFinance';
 import { compareGayatriBooksImport } from '../src/utils/sriGayatriImport';
 import type { GayatriFinanceData, GayatriFinanceEntry } from '../src/types/sriGayatriFinance';
 
@@ -89,6 +89,14 @@ assertEqual('Transfers do not count as expenses', noTransferEffect.investorFunde
 assertEqual('Actual expenditure', s.totalActualExpenses, 5_269_120);
 assertEqual('Pending forecast', s.pendingForecasts, 3_322_381);
 assertEqual('Projected project expenditure', s.projectedProjectExpenditure, 8_591_501);
+const missingYearExpenses = [
+  { id: 'legacy-september-emi', date: '26-Sep', entryType: 'INVESTOR_EXPENSE' as const, category: 'EMI 7', amount: 37_350, channel: 'Unknown' as const, investor: 'Rajesh' as const, holder: 'Rajesh' as const, historicalSettled: true, contributionAlreadyRecorded: true, remarks: 'Legacy source date has no year.' },
+  { id: 'legacy-september-current-bill', date: '26-Sep', entryType: 'INVESTOR_EXPENSE' as const, category: 'Current Bill', amount: 2_852, channel: 'Unknown' as const, investor: 'Rajesh' as const, holder: 'Rajesh' as const, historicalSettled: true, contributionAlreadyRecorded: true, remarks: 'Legacy source date has no year.' },
+];
+assertEqual('Legacy no-year date defaults to 2026-09-26', Number(normalizeGayatriFinanceDate('26-Sep') === '2026-09-26'), 1);
+const unnormalizedExpenseDates = calculateGayatriFinance({ ...initial, entries: [...initial.entries, ...missingYearExpenses] }, 6, '2026-12-08');
+assertEqual('No-year investor expenses remain included in opening cutoff', unnormalizedExpenseDates.investorFundedExpenses, 5_111_712);
+assertEqual('No-year investor expenses raise project expenditure by the exact ledger amount', unnormalizedExpenseDates.totalActualExpenses, 5_309_322);
 const forecastsCancelledAfterOpening = initial.forecasts.map((row) => row.id === 'dec'
   ? { ...row, status: 'CANCELLED' as const, updatedAt: '2026-12-15T20:53:41.588Z' }
   : row);

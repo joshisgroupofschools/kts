@@ -14,6 +14,7 @@ const INVESTOR_SHARES: Record<GayatriInvestor, number> = {
 };
 
 const INVESTORS: GayatriInvestor[] = ['Jagadish', 'Rajesh', 'Jaipal'];
+const MONTH_NUMBERS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const FINANCE_ENTRY_TYPES: GayatriFinanceEntry['entryType'][] = [
   'MISC_COLLECTION', 'BOOKS_COLLECTION', 'SCHOOL_EXPENSE', 'REFUND',
   'INVESTOR_CONTRIBUTION', 'INVESTOR_EXPENSE', 'SCHOOL_HANDOVER', 'INVESTOR_TRANSFER',
@@ -44,6 +45,26 @@ export function validateGayatriFinanceEntry(entry: GayatriFinanceEntry): string 
 }
 
 const active = (entry: GayatriFinanceEntry) => !entry.isCancelled;
+
+export function normalizeGayatriFinanceDate(value: unknown): string {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const iso = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) return `${iso[1]}-${String(Number(iso[2])).padStart(2, '0')}-${String(Number(iso[3])).padStart(2, '0')}`;
+  const numeric = raw.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?$/);
+  if (numeric) {
+    const year = Number(numeric[3] || 2026);
+    return `${year < 100 ? 2000 + year : year}-${String(Number(numeric[2])).padStart(2, '0')}-${String(Number(numeric[1])).padStart(2, '0')}`;
+  }
+  const namedMonth = raw.match(/^(\d{1,2})[-/\s]([A-Za-z]{3,9})(?:[-/\s](\d{2,4}))?$/);
+  if (namedMonth) {
+    const month = MONTH_NUMBERS[namedMonth[2].toLowerCase().slice(0, 3)];
+    if (!month) return raw;
+    const year = Number(namedMonth[3] || 2026);
+    return `${year < 100 ? 2000 + year : year}-${String(month).padStart(2, '0')}-${String(Number(namedMonth[1])).padStart(2, '0')}`;
+  }
+  return raw;
+}
 
 export function isGayatriForecastPendingAtCutoff(
   forecast: GayatriForecast,
@@ -109,8 +130,8 @@ function allocateInvestorTargets(total: number): Record<GayatriInvestor, number>
 
 export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemaining = 6, accountingCutoff = data.accountingCutoff || data.openingAsOf): GayatriFinanceSummary {
   const cutoff = String(accountingCutoff || data.openingAsOf).slice(0, 10);
-  const entryIsWithinCutoff = (entry: GayatriFinanceEntry) => entry.date
-    ? String(entry.date).slice(0, 10) <= cutoff
+  const entryIsWithinCutoff = (entry: GayatriFinanceEntry) => normalizeGayatriFinanceDate(entry.date)
+    ? normalizeGayatriFinanceDate(entry.date) <= cutoff
     : !!(entry.dateIsSnapshot || entry.historicalSettled);
   const feeOpening = getGayatriStudentBalances(data, cutoff);
   const feeOpeningSnapshot = data.studentOpening;
