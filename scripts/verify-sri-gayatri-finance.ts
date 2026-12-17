@@ -89,6 +89,15 @@ assertEqual('Transfers do not count as expenses', noTransferEffect.investorFunde
 assertEqual('Actual expenditure', s.totalActualExpenses, 5_269_120);
 assertEqual('Pending forecast', s.pendingForecasts, 3_322_381);
 assertEqual('Projected project expenditure', s.projectedProjectExpenditure, 8_591_501);
+const forecastsCancelledAfterOpening = initial.forecasts.map((row) => row.id === 'dec'
+  ? { ...row, status: 'CANCELLED' as const, updatedAt: '2026-12-15T20:53:41.588Z' }
+  : row);
+const historicalForecastView = calculateGayatriFinance({ ...initial, forecasts: forecastsCancelledAfterOpening }, 6, '2026-12-08');
+const currentForecastView = calculateGayatriFinance({ ...initial, forecasts: forecastsCancelledAfterOpening }, 6, '2026-12-15');
+assertEqual('Forecasts cancelled after opening remain in 08-Dec historical position', historicalForecastView.pendingForecasts, 3_322_381);
+assertEqual('Historical project expenditure remains at approved opening total', historicalForecastView.projectedProjectExpenditure, 8_591_501);
+assertEqual('Historical remaining investment remains at approved opening figure', historicalForecastView.remainingInvestment, 2_814_676);
+assertEqual('Forecasts cancelled by 15-Dec are excluded from current position', currentForecastView.pendingForecasts, 3_100_000);
 const postCutoffForecastPayment: GayatriFinanceEntry = { id: 'post-cutoff-forecast-payment', date: '2026-12-13', entryType: 'SCHOOL_EXPENSE', category: 'Salaries', amount: 222_381, channel: 'Cash', paidTo: 'Test payroll', remarks: 'Post-cutoff scenario', projectedExpenseId: 'dec' };
 const forecastPaidAfterCutoff = calculateGayatriFinance({ ...initial, entries: [...initial.entries, postCutoffForecastPayment], forecasts: initial.forecasts.map((row) => row.id === 'dec' ? { ...row, status: 'PAID' as const, paidEntryId: postCutoffForecastPayment.id } : row) });
 assertEqual('Post-cutoff forecast payment leaves 08-Dec pending forecast unchanged', forecastPaidAfterCutoff.pendingForecasts, s.pendingForecasts);

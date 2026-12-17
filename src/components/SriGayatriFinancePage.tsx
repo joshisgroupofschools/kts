@@ -3,7 +3,7 @@ import { AlertCircle, ArrowDownLeft, ArrowUpRight, BookOpen, BriefcaseBusiness, 
 import type { GayatriChannel, GayatriFinanceData, GayatriFinanceEntry, GayatriFinanceSummary, GayatriForecast, GayatriInvestor } from '../types/sriGayatriFinance';
 import { compareGayatriBooksImport, hashSourceText, parseGayatriAccountsPdf, parseGayatriOpeningWorkbook, parseInvestorExpensesPdf, type GayatriAccountImport, type GayatriImportPayload } from '../utils/sriGayatriImport';
 import { formatDateOnly } from '../utils/dateUtils';
-import { calculateGayatriFinance, getGayatriStudentBalances, validateGayatriFinanceEntry } from '../utils/sriGayatriFinance';
+import { calculateGayatriFinance, getGayatriStudentBalances, isGayatriForecastPendingAtCutoff, validateGayatriFinanceEntry } from '../utils/sriGayatriFinance';
 
 type Section = 'accounts' | 'expenses' | 'collection-accounts' | 'overview' | 'collections' | 'cash-online' | 'school-expenses' | 'investor-expenses' | 'investors' | 'forecast' | 'reconciliation';
 type EntryDraftKind = GayatriFinanceEntry['entryType'];
@@ -326,8 +326,8 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
   const jagadishLedgerRows = [...directExpenseRows.filter((entry) => entry.investor === 'Jagadish'), ...internalTransferRows.filter((entry) => entry.investor === 'Jagadish' && entry.transferTo === 'Rajesh')].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const rajeshLedgerRows = directExpenseRows.filter((entry) => entry.holder === 'Rajesh').sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const jaipalLedgerRows = [...directExpenseRows.filter((entry) => entry.investor === 'Jaipal'), ...internalTransferRows.filter((entry) => entry.investor === 'Jaipal' && entry.transferTo === 'Rajesh')].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-  const paidForecastsAtCutoff = new Set(cutoffEntries.filter((entry) => entry.projectedExpenseId).map((entry) => entry.projectedExpenseId as string));
-  const forecastPendingAtCutoff = (row: GayatriForecast) => row.status === 'PENDING' || (row.status === 'PAID' && !paidForecastsAtCutoff.has(row.id));
+  const paidForecastsAtCutoff = new Set<string>(cutoffEntries.filter((entry) => entry.projectedExpenseId).map((entry) => entry.projectedExpenseId as string));
+  const forecastPendingAtCutoff = (row: GayatriForecast) => isGayatriForecastPendingAtCutoff(row, cutoffDate, paidForecastsAtCutoff);
   const pendingForecastDetails = data.forecasts.filter(forecastPendingAtCutoff);
   const accountSummaryRows: Array<{ key: string; label: string; amount: number; detail: Array<{ label: string; amount: number; forecast?: GayatriForecast }>; note?: string }> = [
     { key: 'expenses-done', label: 'Expenses done', amount: summary.totalActualExpenses, detail: [

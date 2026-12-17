@@ -4,6 +4,7 @@ import {
   GayatriFinanceSummary,
   GayatriInvestor,
   GayatriStudentOpening,
+  GayatriForecast,
 } from '../types/sriGayatriFinance';
 
 const INVESTOR_SHARES: Record<GayatriInvestor, number> = {
@@ -43,6 +44,18 @@ export function validateGayatriFinanceEntry(entry: GayatriFinanceEntry): string 
 }
 
 const active = (entry: GayatriFinanceEntry) => !entry.isCancelled;
+
+export function isGayatriForecastPendingAtCutoff(
+  forecast: GayatriForecast,
+  cutoff: string,
+  paidForecastIds: ReadonlySet<string>,
+) {
+  if (forecast.status === 'PENDING') return true;
+  if (forecast.status === 'PAID') return !paidForecastIds.has(forecast.id);
+  return forecast.status === 'CANCELLED'
+    && !!forecast.updatedAt
+    && forecast.updatedAt.slice(0, 10) > cutoff;
+}
 const amountOf = (entry: GayatriFinanceEntry) => Math.max(0, Number(entry.amount) || 0);
 const isCash = (mode: string) => mode.toLowerCase() === 'cash';
 const isOnline = (mode: string) => ['online', 'upi', 'bank transfer', 'bank'].includes(mode.toLowerCase());
@@ -266,7 +279,7 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
     .reduce((sum, entry) => sum + amountOf(entry), 0);
   const totalActualExpenses = totalSchoolExpenses + investorFundedExpenses;
   const paidForecastsByCutoff = new Set(entries.filter((entry) => entry.projectedExpenseId).map((entry) => entry.projectedExpenseId as string));
-  const pendingForecasts = data.forecasts.filter((row) => row.status === 'PENDING' || (row.status === 'PAID' && !paidForecastsByCutoff.has(row.id))).reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const pendingForecasts = data.forecasts.filter((row) => isGayatriForecastPendingAtCutoff(row, cutoff, paidForecastsByCutoff)).reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
   const projectedProjectExpenditure = totalActualExpenses + pendingForecasts;
 
   const totalCollectionsReceived = feeCollected + booksAndDress + miscellaneousCollections;
