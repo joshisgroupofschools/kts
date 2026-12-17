@@ -1027,9 +1027,9 @@ function AppWorkspace() {
 
         {/* View Switch: Cross-Check Room, Dedicated Financial Analytics Page, or Master Student Ledger */}
         {currentView === 'SRI_GAYATRI_FINANCE' && activeSchoolId === 'SRI_GAYATRI' ? (
-          <SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection="accounts" />
+          <React.Fragment key={currentView}><SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection="accounts" /></React.Fragment>
         ) : currentView === 'SCHOOL_ACCOUNTS' && activeSchoolId === 'SRI_GAYATRI' ? (
-          <SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection="expenses" />
+          <React.Fragment key={currentView}><SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection="expenses" /></React.Fragment>
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}
