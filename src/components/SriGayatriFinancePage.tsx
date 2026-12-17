@@ -77,9 +77,19 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
   const canSeeAccounts = accessRole !== 'PRINCIPAL';
   const canEditSchoolAccounts = canEdit || accessRole === 'PRINCIPAL';
   const [section, setSection] = useState<Section>(initialSection || (canSeeAccounts ? 'accounts' : 'expenses'));
+  const [loadingLongerThanExpected, setLoadingLongerThanExpected] = useState(false);
+  const waitingForOpeningRecords = loading && !data.studentOpening.length;
   useEffect(() => {
     setSection(initialSection || (accessRole === 'PRINCIPAL' ? 'expenses' : 'accounts'));
   }, [initialSection, accessRole]);
+  useEffect(() => {
+    if (!waitingForOpeningRecords) {
+      setLoadingLongerThanExpected(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLoadingLongerThanExpected(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [waitingForOpeningRecords]);
   const [expandedAccountRows, setExpandedAccountRows] = useState<Set<string>>(() => new Set());
   const [showEntryForm, setShowEntryForm] = useState(false);
   const [editingEntry, setEditingEntry] = useState<GayatriFinanceEntry | null>(null);
@@ -380,7 +390,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
             <div><div className="text-[11px] font-bold uppercase tracking-[.15em] text-emerald-700">Sri Gayatri School</div><h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{accessRole === 'PRINCIPAL' ? 'School Accounts' : 'Finance & Accounts'}</h1><p className="mt-1 text-xs text-slate-500">Opening snapshot: {formatDateOnly(data.openingAsOf)} · Later records retain their original dates</p></div>
           </div>
           <div className="flex items-center gap-2">
-            <span className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{connected ? 'Sheets connected' : 'Not connected'}</span>
+            <span className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{connected ? 'Sheets connected' : loading ? 'Loading accounts…' : 'Not connected'}</span>
             <button type="button" onClick={onRefresh} disabled={loading} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</button>
             {canEdit && <button type="button" onClick={() => openEntry('SCHOOL_EXPENSE')} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"><Plus className="h-4 w-4" />Add record</button>}
           </div>
@@ -393,12 +403,27 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
       </nav>
 
 
-      <div className="space-y-4">
+      {waitingForOpeningRecords ? (
+        <section role="status" className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+          <div className="flex items-start gap-3">
+            <RefreshCw className="mt-1 h-5 w-5 shrink-0 animate-spin text-emerald-600" />
+            <div>
+              <h2 className="font-bold text-slate-900">{loadingLongerThanExpected ? 'Still checking the latest school accounts' : 'Loading approved school accounts'}</h2>
+              <p className="mt-1 text-sm text-slate-600">{loadingLongerThanExpected ? 'This is taking a little longer. The approved balances and ledgers will appear when they finish loading.' : 'Loading the approved opening records and finance transactions. Totals will appear once the records are ready.'}</p>
+            </div>
+          </div>
+        </section>
+      ) : !data.studentOpening.length ? (
+        <section role="alert" className="rounded-2xl border border-rose-300 bg-white p-6 shadow-sm sm:p-8">
+          <h2 className="font-bold text-rose-800">Opening finance records are unavailable</h2>
+          <p className="mt-1 text-sm text-slate-600">No balances are shown because the approved opening records did not load. Check the connection and try again.</p>
+          <button type="button" onClick={onRefresh} className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white">Try again</button>
+        </section>
+      ) : <div className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
           <div><h2 className="text-base font-extrabold">Statement through {formatDateOnly(cutoffDate, 'short')}</h2><p className="mt-1 text-xs text-slate-500">Choose a date to include transactions through that day. Later records remain saved.</p></div>
           <div className="flex flex-wrap items-end gap-3"><label className="field-label">Show accounts through<input type="date" value={cutoffDate} min={data.openingAsOf} onChange={(event) => onStatementDateChange(event.target.value)} className="field-input" /></label><div className="pb-2 text-xs font-bold text-slate-600">{connected ? 'Historical data connected' : 'Data connection unavailable'}</div></div>
         </div>
-        {!data.studentOpening.length && <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900"><b>Opening records are not loaded.</b> This statement cannot show the approved position until the historical records are available.</div>}
         {section === 'accounts' && <div className="space-y-4">
           <section className="rounded-xl border border-slate-200 bg-white p-3">
             <SectionHeading title="Financial summary" detail="Select a row to see how its amount is made up." action={canEdit ? <button type="button" onClick={() => { setForecastDraft({ id: '', month: '2026-12', category: '', description: '', amount: 0, status: 'PENDING' }); setShowForecastForm(true); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add future expense</button> : undefined} />
@@ -491,7 +516,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
             {!cutoffEntries.some((row) => row.entryType === 'MISC_COLLECTION') && <p className="mt-2 text-xs text-slate-500">No miscellaneous collection records through the statement date.</p>}
           </section>
         </div>}
-      </div>
+      </div>}
       </div>
 
     {showEntryForm && <Modal title={editingEntry ? 'Edit finance record' : 'Add finance record'} onClose={() => { setShowEntryForm(false); setEditingEntry(null); }}>
