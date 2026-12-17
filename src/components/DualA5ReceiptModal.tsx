@@ -80,7 +80,7 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
       .join('');
     printDocument.open();
     printDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>Fee Receipt</title>${stylesheets}<style>
-      @page { size: A4 landscape; margin: 6mm; }
+      @page { size: A4 landscape; margin: 0; }
       * { box-sizing: border-box; }
       html, body { width: 297mm !important; height: 210mm !important; min-height: 210mm !important; max-height: 210mm !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #fff !important; color: #000 !important; }
       #receipt-print-root { position: absolute; left: 6mm; top: 6mm; display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; width: 285mm; height: 198mm; margin: 0; padding: 3mm; overflow: hidden; background: #fff; }
@@ -365,10 +365,21 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
         {/* Print Stylesheet guaranteeing 1:1 identical appearance */}
         <style>{`
           @media print {
+            html,
+            body {
+              width: 297mm !important;
+              height: 210mm !important;
+              min-height: 210mm !important;
+              max-height: 210mm !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              overflow: hidden !important;
+            }
             body {
               background: #ffffff !important;
               color: #000000 !important;
               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+              position: relative !important;
             }
             body * {
               visibility: hidden;
@@ -377,9 +388,9 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
               visibility: visible !important;
             }
             #printable-receipt-area {
-              position: fixed !important;
-              left: 0 !important;
-              top: 0 !important;
+              position: absolute !important;
+              left: 6mm !important;
+              top: 6mm !important;
               width: 285mm !important;
               height: 198mm !important;
               margin: 0 !important;
@@ -422,7 +433,7 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
             }
             @page {
               size: A4 landscape;
-              margin: 6mm;
+              margin: 0;
             }
           }
         `}</style>
