@@ -30,8 +30,7 @@ import { fetchLegacyDataSummary } from '../services/firestoreRepository';
 import { importChunkRepo, verifyMigrationRepo } from '../services/googleSheetsRepository';
 import {
   TARGET_GOOGLE_SHEET_URL,
-  DEFAULT_SCRIPT_WEBAPP_URL,
-  GOOGLE_APPS_SCRIPT_CODE
+  DEFAULT_SCRIPT_WEBAPP_URL
 } from '../utils/googleSheetsScript';
 import {
   AlertCircle,
@@ -260,10 +259,15 @@ export const BackupMigrateSheetsModal: React.FC<BackupMigrateSheetsModalProps> =
     }
   };
 
-  const handleCopyCode = () => {
-    navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_CODE);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+  const handleCopyCode = async () => {
+    try {
+      const { GOOGLE_APPS_SCRIPT_CODE } = await import('../utils/googleSheetsScript');
+      await navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_CODE);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setErrorMessage('Could not load the Apps Script code. Please try again.');
+    }
   };
 
   // -------------------------------------------------------------

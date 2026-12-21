@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  GOOGLE_APPS_SCRIPT_CODE,
   TARGET_GOOGLE_SHEET_URL,
   TARGET_SPREADSHEET_ID,
 } from '../utils/googleSheetsScript';
@@ -62,10 +61,15 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
 
   const isSpreadsheetUrlPasted = urlInput.includes('docs.google.com/spreadsheets');
 
-  const handleCopyCode = () => {
-    navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_CODE);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+  const handleCopyCode = async () => {
+    try {
+      const { GOOGLE_APPS_SCRIPT_CODE } = await import('../utils/googleSheetsScript');
+      await navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_CODE);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setSyncStatusMsg({ text: 'Could not load the Apps Script code. Please try again.', type: 'error' });
+    }
   };
 
   const handleSaveAndTest = async () => {

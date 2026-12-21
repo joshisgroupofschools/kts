@@ -93,26 +93,29 @@ import {
   cancelCashHandoverRepo,
 } from './services/googleSheetsRepository';
 import { Navbar } from './components/Navbar';
-import { FinancialDashboard } from './components/FinancialDashboard';
-import { MasterStudentTable } from './components/MasterStudentTable';
-import { PaymentModal } from './components/PaymentModal';
-import { DualA5ReceiptModal } from './components/DualA5ReceiptModal';
-import { PermissionModal } from './components/PermissionModal';
-import { StudentLedgerModal } from './components/StudentLedgerModal';
-import { FeeStructureModal } from './components/FeeStructureModal';
-import { AddStudentModal } from './components/AddStudentModal';
-import { ClassFeeMasterModal } from './components/ClassFeeMasterModal';
-import { GoogleSheetsSyncModal } from './components/GoogleSheetsSyncModal';
-import { BackupMigrateSheetsModal } from './components/BackupMigrateSheetsModal';
-import { SchoolSettingsModal } from './components/SchoolSettingsModal';
-import { HelpModal } from './components/HelpModal';
-import { BulkUploadModal } from './components/BulkUploadModal';
-import { TodaysReceiptsModal } from './components/TodaysReceiptsModal';
 import { PasscodeGate } from './components/PasscodeGate';
 import { SchoolWorkspaceGate } from './components/SchoolWorkspaceGate';
-import { FlaggedReceiptsView, getDuplicateReceiptGroups } from './components/FlaggedReceiptsView';
-import { CashExpensesPage, CashClosingPage } from './components/CashManagementPages';
-import { SriGayatriFinanceApp } from './components/SriGayatriFinanceApp';
+import { getDuplicateReceiptGroups } from './utils/receiptAudit';
+
+const FinancialDashboard = React.lazy(() => import('./components/FinancialDashboard').then((module) => ({ default: module.FinancialDashboard })));
+const CashExpensesPage = React.lazy(() => import('./components/CashManagementPages').then((module) => ({ default: module.CashExpensesPage })));
+const CashClosingPage = React.lazy(() => import('./components/CashManagementPages').then((module) => ({ default: module.CashClosingPage })));
+const SriGayatriFinanceApp = React.lazy(() => import('./components/SriGayatriFinanceApp').then((module) => ({ default: module.SriGayatriFinanceApp })));
+const PaymentModal = React.lazy(() => import('./components/PaymentModal').then((module) => ({ default: module.PaymentModal })));
+const DualA5ReceiptModal = React.lazy(() => import('./components/DualA5ReceiptModal').then((module) => ({ default: module.DualA5ReceiptModal })));
+const PermissionModal = React.lazy(() => import('./components/PermissionModal').then((module) => ({ default: module.PermissionModal })));
+const StudentLedgerModal = React.lazy(() => import('./components/StudentLedgerModal').then((module) => ({ default: module.StudentLedgerModal })));
+const FeeStructureModal = React.lazy(() => import('./components/FeeStructureModal').then((module) => ({ default: module.FeeStructureModal })));
+const AddStudentModal = React.lazy(() => import('./components/AddStudentModal').then((module) => ({ default: module.AddStudentModal })));
+const ClassFeeMasterModal = React.lazy(() => import('./components/ClassFeeMasterModal').then((module) => ({ default: module.ClassFeeMasterModal })));
+const GoogleSheetsSyncModal = React.lazy(() => import('./components/GoogleSheetsSyncModal').then((module) => ({ default: module.GoogleSheetsSyncModal })));
+const BackupMigrateSheetsModal = React.lazy(() => import('./components/BackupMigrateSheetsModal').then((module) => ({ default: module.BackupMigrateSheetsModal })));
+const SchoolSettingsModal = React.lazy(() => import('./components/SchoolSettingsModal').then((module) => ({ default: module.SchoolSettingsModal })));
+const HelpModal = React.lazy(() => import('./components/HelpModal').then((module) => ({ default: module.HelpModal })));
+const BulkUploadModal = React.lazy(() => import('./components/BulkUploadModal').then((module) => ({ default: module.BulkUploadModal })));
+const TodaysReceiptsModal = React.lazy(() => import('./components/TodaysReceiptsModal').then((module) => ({ default: module.TodaysReceiptsModal })));
+const FlaggedReceiptsView = React.lazy(() => import('./components/FlaggedReceiptsView').then((module) => ({ default: module.FlaggedReceiptsView })));
+const MasterStudentTable = React.lazy(() => import('./components/MasterStudentTable').then((module) => ({ default: module.MasterStudentTable })));
 
 type SriGayatriAccessRole = 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL';
 
@@ -999,10 +1002,9 @@ function AppWorkspace() {
 
 
         {/* View Switch: Cross-Check Room, Dedicated Financial Analytics Page, or Master Student Ledger */}
-        {currentView === 'SRI_GAYATRI_FINANCE' && activeSchoolId === 'SRI_GAYATRI' ? (
-          <React.Fragment key={currentView}><SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection="accounts" /></React.Fragment>
-        ) : currentView === 'SCHOOL_ACCOUNTS' && activeSchoolId === 'SRI_GAYATRI' ? (
-          <React.Fragment key={currentView}><SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection="expenses" /></React.Fragment>
+        <React.Suspense fallback={<div role="status" className="min-h-48 rounded-2xl border border-slate-200 bg-white p-6 text-sm font-semibold text-slate-600">Opening this page…</div>}>
+        {(currentView === 'SRI_GAYATRI_FINANCE' || currentView === 'SCHOOL_ACCOUNTS') && activeSchoolId === 'SRI_GAYATRI' ? (
+          <SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection={currentView === 'SCHOOL_ACCOUNTS' ? 'expenses' : 'accounts'} />
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}
@@ -1109,9 +1111,11 @@ function AppWorkspace() {
             />
           </div>
         )}
+        </React.Suspense>
       </main>
 
       {/* 4. Interactive Modals */}
+      <React.Suspense fallback={activeModal !== 'NONE' ? <div role="status" className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/20 px-4"><div className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-lg">Opening…</div></div> : null}>
       {activeModal === 'PAYMENT' && selectedStudent && selectedSummary && (
         <PaymentModal
           student={selectedStudent}
@@ -1314,6 +1318,7 @@ function AppWorkspace() {
           onClose={() => setActiveModal('NONE')}
         />
       )}
+      </React.Suspense>
       {isInitialLoading && showSlowStartup && (
         <div role="status" aria-live="polite" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/30 px-4 backdrop-blur-[2px]">
           <div className="w-full max-w-sm rounded-2xl border border-white/70 bg-white/95 p-6 text-center shadow-2xl">

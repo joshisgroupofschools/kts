@@ -2,24 +2,13 @@ import React, { useMemo } from 'react';
 import { ArrowLeft, CheckCircle2, Receipt, Users } from 'lucide-react';
 import { PaymentTransaction, SchoolProfile } from '../types';
 import { formatCurrency } from '../utils/numberToWords';
+import { getDuplicateReceiptGroups } from '../utils/receiptAudit';
 
 interface FlaggedReceiptsViewProps {
   transactions: PaymentTransaction[];
   schoolProfile: SchoolProfile;
   onBack: () => void;
 }
-
-export const getDuplicateReceiptGroups = (transactions: PaymentTransaction[]) => {
-  const groups = new Map<string, PaymentTransaction[]>();
-  transactions.forEach((transaction) => {
-    const receiptNo = String(transaction.receiptNo ?? '').trim();
-    if (!receiptNo) return;
-    groups.set(receiptNo, [...(groups.get(receiptNo) || []), transaction]);
-  });
-  return Array.from(groups.entries())
-    .filter(([, entries]) => entries.length > 1)
-    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-};
 
 export const FlaggedReceiptsView: React.FC<FlaggedReceiptsViewProps> = ({
   transactions,
