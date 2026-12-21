@@ -1349,7 +1349,22 @@ function AppWorkspace() {
             </div>
             <h2 className="mt-4 text-base font-extrabold text-slate-900">Loading is taking a little longer</h2>
             <p className="mt-1 text-sm text-slate-600">Still checking for the latest school data.</p>
-            {studentsForActiveScreens.length > 0 && (
+            {activeSchoolId === 'SRI_GAYATRI' ? (
+              <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50 p-3 text-left">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" /> Sri Gayatri data
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {['Student ledger', 'Fee payments', 'School accounts', 'Fee balances'].map((label) => (
+                    <div key={label} className="rounded-lg bg-white p-3">
+                      <div className="text-[11px] font-semibold text-slate-500">{label}</div>
+                      <div className="mt-1 text-sm font-bold text-slate-700">Checking latest data</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 text-[10px] text-slate-500">Sri Gayatri figures appear after its own Google Sheets data finishes syncing.</p>
+              </div>
+            ) : studentsForActiveScreens.length > 0 && (
               <div className="mt-4 text-left">
                 <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                   <Sparkles className="h-3.5 w-3.5 text-emerald-600" /> Saved financial snapshot
