@@ -129,7 +129,7 @@ function getSriGayatriAccessRole(): SriGayatriAccessRole {
 }
 import { isCashCancelled } from './utils/cashAccounting';
 import { DEFAULT_CASH_EXPENSE_HEADS } from './utils/cashAccounting';
-import { CheckCircle2, RefreshCw, Sparkles } from 'lucide-react';
+import { CheckCircle2, RefreshCw } from 'lucide-react';
 
 const getTransportMonthsFromRemarks = (remarks?: string) => {
   const match = (remarks || '').match(/transportMonths=([0-9,]+)/);
@@ -248,7 +248,6 @@ function AppWorkspace() {
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [showSlowStartup, setShowSlowStartup] = useState(false);
   const [startupCountdown, setStartupCountdown] = useState(15);
-  const [startupStatsPage, setStartupStatsPage] = useState(0);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncInFlight = useRef(false);
@@ -395,16 +394,11 @@ function AppWorkspace() {
     const startedAt = Date.now();
     setShowSlowStartup(false);
     setStartupCountdown(15);
-    const revealTimer = window.setTimeout(() => {
-      setStartupStatsPage(Math.floor(Math.random() * 3));
-      setShowSlowStartup(true);
-    }, 5000);
-    const statsTimer = window.setInterval(() => setStartupStatsPage((page) => (page + 1) % 3), 3000);
+    const revealTimer = window.setTimeout(() => setShowSlowStartup(true), 5000);
     const updateCountdown = () => setStartupCountdown(Math.max(0, Math.ceil((20000 - (Date.now() - startedAt)) / 1000)));
     const timer = window.setInterval(updateCountdown, 200);
     return () => {
       window.clearTimeout(revealTimer);
-      window.clearInterval(statsTimer);
       window.clearInterval(timer);
     };
   }, [isInitialLoading]);
@@ -470,27 +464,6 @@ function AppWorkspace() {
       feeHeads
     );
   }, [studentsForActiveScreens, structures, installments, transactions, tolerance, asOfDate, feeHeads]);
-
-  const startupStatPages = useMemo(() => [
-    [
-      { label: 'Active students', value: analytics.totalStudents.toLocaleString('en-IN') },
-      { label: 'Fees collected', value: formatCurrency(analytics.totalCollectedTillDate, schoolProfile?.currencySymbol || '₹') },
-      { label: 'Pending fees', value: formatCurrency(analytics.totalOverallDue, schoolProfile?.currencySymbol || '₹') },
-      { label: 'Collection rate', value: `${analytics.collectionEfficiencyPercent}%` },
-    ],
-    [
-      { label: 'Collected today', value: formatCurrency(analytics.todayCollection, schoolProfile?.currencySymbol || '₹') },
-      { label: 'Cash received today', value: formatCurrency(analytics.todayCash, schoolProfile?.currencySymbol || '₹') },
-      { label: 'UPI received today', value: formatCurrency(analytics.todayUpi, schoolProfile?.currencySymbol || '₹') },
-      { label: 'Receipts recorded', value: analytics.totalTransactionsCount.toLocaleString('en-IN') },
-    ],
-    [
-      { label: 'Overdue till date', value: formatCurrency(analytics.totalOverdueDeficitTillDate, schoolProfile?.currencySymbol || '₹') },
-      { label: 'Concessions given', value: formatCurrency(analytics.totalConcessionGiven, schoolProfile?.currencySymbol || '₹') },
-      { label: 'Average receipt', value: formatCurrency(analytics.averageReceiptAmount, schoolProfile?.currencySymbol || '₹') },
-      { label: 'Expected by today', value: formatCurrency(analytics.totalExpectedTillDate, schoolProfile?.currencySymbol || '₹') },
-    ],
-  ], [analytics, schoolProfile?.currencySymbol]);
 
   const flaggedReceiptCount = useMemo(
     () => getDuplicateReceiptGroups(transactions).reduce((sum, [, entries]) => sum + entries.length - 1, 0),
@@ -1349,43 +1322,16 @@ function AppWorkspace() {
             </div>
             <h2 className="mt-4 text-base font-extrabold text-slate-900">Loading is taking a little longer</h2>
             <p className="mt-1 text-sm text-slate-600">Still checking for the latest school data.</p>
-            {activeSchoolId === 'SRI_GAYATRI' ? (
-              <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50 p-3 text-left">
-                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" /> Sri Gayatri data
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {['Student ledger', 'Fee payments', 'School accounts', 'Fee balances'].map((label) => (
-                    <div key={label} className="rounded-lg bg-white p-3">
-                      <div className="text-[11px] font-semibold text-slate-500">{label}</div>
-                      <div className="mt-1 text-sm font-bold text-slate-700">Checking latest data</div>
-                    </div>
-                  ))}
-                </div>
-                <p className="mt-2 text-[10px] text-slate-500">Sri Gayatri figures appear after its own Google Sheets data finishes syncing.</p>
+            <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50 p-3 text-left">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Checking the latest school data</div>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs font-semibold text-slate-700">
+                <div className="rounded-lg bg-white p-3">Student ledger</div>
+                <div className="rounded-lg bg-white p-3">Fee payments</div>
+                <div className="rounded-lg bg-white p-3">Due dates and balances</div>
+                <div className="rounded-lg bg-white p-3">School accounts</div>
               </div>
-            ) : studentsForActiveScreens.length > 0 && (
-              <div className="mt-4 text-left">
-                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" /> Saved financial snapshot
-                </div>
-                <div key={startupStatsPage} className="grid grid-cols-2 gap-2">
-                  {startupStatPages[startupStatsPage].map((stat, index) => {
-                    const colors = [
-                      ['bg-slate-50', 'text-slate-500', 'text-slate-900'],
-                      ['bg-emerald-50', 'text-emerald-700', 'text-emerald-800'],
-                      ['bg-rose-50', 'text-rose-700', 'text-rose-800'],
-                      ['bg-sky-50', 'text-sky-700', 'text-sky-800'],
-                    ][index];
-                    return <div key={stat.label} className={`rounded-xl p-3 ${colors[0]}`}>
-                      <div className={`text-[11px] font-semibold ${colors[1]}`}>{stat.label}</div>
-                      <div className={`mt-1 text-base font-extrabold ${colors[2]}`}>{stat.value}</div>
-                    </div>;
-                  })}
-                </div>
-                <p className="mt-2 text-[10px] text-slate-500">Saved figures rotate while syncing and update after Sheets finishes.</p>
-              </div>
-            )}
+              <p className="mt-2 text-[10px] text-slate-500">Totals and date-based figures will appear after synchronization completes.</p>
+            </div>
             <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-100">
               <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-200" style={{ width: `${((15 - startupCountdown) / 15) * 100}%` }} />
             </div>
