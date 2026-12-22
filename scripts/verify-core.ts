@@ -11,6 +11,8 @@ import { normalizeInstallments, normalizeTransactions } from '../src/utils/norma
 import { computeSystemAnalytics, MONTH_WISE_OUTSTANDING_ORDER } from '../src/utils/analyticsEngine';
 import { lookupStandardClassFee } from '../src/data/trialSpreadsheetData';
 import { computeStudentStatus, hasOverdueBeyondToleranceMonth } from '../src/utils/statusResolver';
+import { assertCurrentSchoolData } from '../src/utils/writeFreshness';
+import { getVerifiedCachedRevision, parseBackendRevision } from '../src/utils/syncRevision';
 
 assert.equal(getKolkataToday(new Date('2026-09-25T20:00:00Z')), '2026-09-26');
 assert.equal(getCollectionDeadlineTenth('2026-10-01'), '2026-10-10');
@@ -220,4 +222,16 @@ assert.equal(octoberRunRate.dailyTargetRunRate.collectionDeadline, '2026-10-10')
 assert.equal(octoberRunRate.dailyTargetRunRate.daysRemainingInCycle, 9);
 
 console.log('Core date, cloud normalization, collection reporting, month-wise order, and WhatsApp verification passed.');
+assertCurrentSchoolData(true);
+let staleWriteBlocked = false;
+try { assertCurrentSchoolData(false); } catch (error) { staleWriteBlocked = error instanceof Error && error.message.includes('latest school data'); }
+if (!staleWriteBlocked) throw new Error('A staff write was not blocked while school data was stale.');
+console.log('Cached roster remains viewable while stale-data writes are rejected.');
+assert.equal(getVerifiedCachedRevision('2871', true, '2026-12-22T09:30:00.000Z'), 2871);
+assert.equal(getVerifiedCachedRevision('2871', false, '2026-12-22T09:30:00.000Z'), undefined);
+assert.equal(getVerifiedCachedRevision('2871', true, undefined), undefined);
+assert.equal(getVerifiedCachedRevision('not-a-revision', true, '2026-12-22T09:30:00.000Z'), undefined);
+assert.equal(parseBackendRevision('2872'), 2872);
+assert.equal(parseBackendRevision('NaN'), undefined);
+console.log('Cached revision fast-check is enabled only with a complete, previously verified roster.');
 

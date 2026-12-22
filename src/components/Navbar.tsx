@@ -120,6 +120,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const showAnalyticsPage = !isGayatriWorkspace || sriGayatriRole !== 'PRINCIPAL';
   const showManagementPages = !isGayatriWorkspace || sriGayatriRole === 'MANAGEMENT_EDIT' || sriGayatriRole === 'MANAGEMENT_VIEW';
   const canUseAdminActions = !isGayatriWorkspace || sriGayatriRole === 'MANAGEMENT_EDIT';
+  const syncTimeLabel = lastSyncTime && Number.isFinite(Date.parse(lastSyncTime))
+    ? new Date(lastSyncTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
+    : lastSyncTime;
 
   return (
     <>
@@ -128,7 +131,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 shadow-xs transition-colors duration-150"
       >
         <div className="max-w-none mx-auto px-2">
-          <div className="flex items-center justify-between min-h-[54px] gap-2 overflow-x-auto">
+          <div className="flex items-center justify-between min-h-[54px] gap-2 overflow-hidden">
             {/* Left: School Logo & Title */}
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink-0">
               <div className="w-8 h-8 rounded-lg bg-emerald-600 dark:bg-emerald-500 text-white flex items-center justify-center font-black text-base sm:text-lg shadow-sm shrink-0">
@@ -174,9 +177,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       ? 'Connected to Google Sheets'
                       : 'Local Cache Mode'}
                   </span>
-                  {lastSyncTime && (
+                  {syncTimeLabel && (
                     <span className="text-[10px] opacity-80 leading-none">
-                      Synced {lastSyncTime}
+                      Checked {syncTimeLabel}
                     </span>
                   )}
                 </div>
@@ -199,13 +202,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Right: Clean & Uncrowded Action Controls */}
             <div className="flex items-center gap-1 shrink-0">
               {/* As-Of Date Indicator (Desktop) */}
-              <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 gap-1.5 text-xs">
+              <div className="hidden sm:flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 gap-1.5 text-xs">
                 <input
                   id="input-system-date"
                   type="date"
                   value={currentDate}
                   onChange={(e) => onChangeDate(e.target.value)}
-                  className="w-[132px] sm:w-auto bg-transparent text-slate-800 dark:text-slate-200 text-xs font-medium focus:outline-none cursor-pointer"
+                  className="w-[108px] sm:w-auto bg-transparent text-slate-800 dark:text-slate-200 text-xs font-medium focus:outline-none cursor-pointer"
                   title="Simulate / View dues as of specific calendar date"
                 />
                 {isDateSimulated && (
@@ -222,8 +225,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {/* Hamburger Menu Button */}
               {onLogout && (
-                <button type="button" onClick={onLogout} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-rose-700 sm:px-2.5" title="Log out">
-                  <LogOut className="h-4 w-4" /><span>Logout</span>
+                <button type="button" onClick={onLogout} aria-label="Log out" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-rose-700 sm:px-2.5" title="Log out">
+                  <LogOut className="h-4 w-4" /><span className="hidden sm:inline">Logout</span>
                 </button>
               )}
               <button
@@ -282,6 +285,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Drawer Content */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
+              <div className="sm:hidden rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <label htmlFor="input-system-date-mobile" className="mb-2 block font-bold text-slate-700">Account date</label>
+                <div className="flex items-center gap-2">
+                  <input id="input-system-date-mobile" type="date" value={currentDate} onChange={(event) => onChangeDate(event.target.value)} className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800" />
+                  {isDateSimulated && <button type="button" onClick={onResetDate} className="min-h-10 rounded-lg border border-amber-300 bg-amber-50 px-3 font-bold text-amber-800">Today</button>}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">Balances and due status are shown for this date.</p>
+              </div>
               {/* Primary Actions: Add Student & Theme Toggle */}
               {canUseAdminActions && <div className="grid grid-cols-2 gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                 <button

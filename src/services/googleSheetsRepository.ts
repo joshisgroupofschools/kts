@@ -22,7 +22,9 @@ function getActiveSchoolId(): 'KAKATIYA' | 'SRI_GAYATRI' {
   }
 }
 
-const REQUEST_TIMEOUT_MS = 25000;
+// Full KTS snapshots currently take about 26 seconds to read. Keep a margin so
+// a valid changed snapshot is not aborted just before Apps Script responds.
+const REQUEST_TIMEOUT_MS = 45000;
 
 async function fetchWithTimeout(
   input: RequestInfo | URL,

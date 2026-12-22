@@ -96,6 +96,8 @@ import { Navbar } from './components/Navbar';
 import { PasscodeGate } from './components/PasscodeGate';
 import { SchoolWorkspaceGate } from './components/SchoolWorkspaceGate';
 import { getDuplicateReceiptGroups } from './utils/receiptAudit';
+import { assertCurrentSchoolData } from './utils/writeFreshness';
+import { getVerifiedCachedRevision, parseBackendRevision } from './utils/syncRevision';
 
 const FinancialDashboard = React.lazy(() => import('./components/FinancialDashboard').then((module) => ({ default: module.FinancialDashboard })));
 const CashExpensesPage = React.lazy(() => import('./components/CashManagementPages').then((module) => ({ default: module.CashExpensesPage })));
@@ -163,6 +165,7 @@ function AppWorkspace() {
   const canManageSchool = activeSchoolId !== 'SRI_GAYATRI' || sriGayatriRole === 'MANAGEMENT_EDIT';
   const isReadOnlyRole = activeSchoolId === 'SRI_GAYATRI' && sriGayatriRole !== 'MANAGEMENT_EDIT';
   const appLocalKey = (key: string) => activeSchoolId === 'SRI_GAYATRI' ? `sfc_sg_${key}` : key;
+  const lastSyncStorageKey = appLocalKey('sfc_last_successful_sync');
   // -------------------------------------------------------------
   // 1. Core State
   // -------------------------------------------------------------
@@ -247,14 +250,25 @@ function AppWorkspace() {
   const [scriptUrl, setScriptUrl] = useState<string>(DEFAULT_SCRIPT_WEBAPP_URL);
   const [spreadsheetUrl, setSpreadsheetUrl] = useState<string>(TARGET_GOOGLE_SHEET_URL);
   const [isSheetsConnected, setIsSheetsConnected] = useState<boolean>(false);
-  const [lastSyncTime, setLastSyncTime] = useState<string | undefined>(undefined);
+  const [lastSyncTime, setLastSyncTime] = useState<string | undefined>(() => safeInitialCache(
+    () => localStorage.getItem(lastSyncStorageKey) || undefined,
+    undefined,
+    'last successful sync time',
+  ));
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [showSlowStartup, setShowSlowStartup] = useState(false);
   const [startupCountdown, setStartupCountdown] = useState(15);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncInFlight = useRef(false);
-  const revisionRef = useRef<number | undefined>(undefined);
+  const hasCachedOperationalData = students.length > 0 && structures.length > 0 && installments.length > 0;
+  const syncRevisionStorageKey = appLocalKey('sfc_data_revision');
+  const [initialCachedRevision] = useState(() => safeInitialCache(
+    () => getVerifiedCachedRevision(localStorage.getItem(syncRevisionStorageKey), hasCachedOperationalData, lastSyncTime),
+    undefined,
+    'verified data revision',
+  ));
+  const revisionRef = useRef<number | undefined>(initialCachedRevision);
 
   // -------------------------------------------------------------
   // 2. Modals Active State
@@ -320,6 +334,13 @@ function AppWorkspace() {
   useEffect(() => { if (hasLoadedFromBackend) saveCashExpenseHeads(cashExpenseHeads); }, [cashExpenseHeads, hasLoadedFromBackend]);
   useEffect(() => { if (hasLoadedFromBackend) saveCashHandovers(cashHandovers); }, [cashHandovers, hasLoadedFromBackend]);
 
+  // Save the revision only after a complete backend snapshot has been written
+  // to the browser cache. Future opens can then make a small change check.
+  useEffect(() => {
+    if (!hasLoadedFromBackend || !students.length || !structures.length || !installments.length || revisionRef.current === undefined) return;
+    try { localStorage.setItem(syncRevisionStorageKey, String(revisionRef.current)); } catch { /* Full bootstrap remains available when browser storage is unavailable. */ }
+  }, [hasLoadedFromBackend, students, structures, installments, transactions, syncRevisionStorageKey]);
+
   const [isOnline, setIsOnline] = useState<boolean>(false);
 
   const applyBootstrapData = useCallback((data: any) => {
@@ -353,11 +374,14 @@ function AppWorkspace() {
         : await getChangesRepo(scriptUrl, revisionRef.current);
       if (!response.success || !response.data) throw new Error(response.error || 'Google Sheets synchronization failed.');
       if (!response.data.unchanged) applyBootstrapData(response.data);
-      revisionRef.current = Number(response.revision ?? response.data.revision ?? revisionRef.current);
+      const responseRevision = parseBackendRevision(response.revision ?? response.data.revision);
+      if (responseRevision !== undefined) revisionRef.current = responseRevision;
       setIsSheetsConnected(true);
       setIsOnline(true);
       setSyncError(null);
-      setLastSyncTime(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }));
+      const syncedAt = new Date().toISOString();
+      setLastSyncTime(syncedAt);
+      try { localStorage.setItem(lastSyncStorageKey, syncedAt); } catch { /* Keep the live status even when storage is unavailable. */ }
       return true;
     } catch (error: any) {
       setIsSheetsConnected(false);
@@ -369,22 +393,38 @@ function AppWorkspace() {
       setIsInitialLoading(false);
       setIsSyncing(false);
     }
-  }, [applyBootstrapData, scriptUrl]);
+  }, [applyBootstrapData, lastSyncStorageKey, scriptUrl]);
 
   useEffect(() => {
     saveGoogleScriptUrl(DEFAULT_SCRIPT_WEBAPP_URL);
     saveSpreadsheetUrl(TARGET_GOOGLE_SHEET_URL);
     refreshFromSheets(true);
-    // Give a normal startup up to five seconds before showing the slow-load overlay.
-    // If the request stalls, release the overlay after a short countdown.
+    // Let a saved, complete roster remain usable while the central refresh runs.
+    // If there is no usable saved roster, show a brief loading overlay instead.
     const startupFallback = window.setTimeout(() => {
       setIsInitialLoading(false);
-      setSyncError((current) => current || 'Central data is still loading. Cached data is read-only until synchronization completes.');
+      setSyncError((current) => current || 'The latest school data is still loading. Refresh to try again.');
     }, 20000);
     const timer = window.setInterval(() => refreshFromSheets(false), 7000);
     return () => {
       window.clearTimeout(startupFallback);
       window.clearInterval(timer);
+    };
+  }, [refreshFromSheets]);
+
+  useEffect(() => {
+    const markOffline = () => {
+      setIsOnline(false);
+      setIsSheetsConnected(false);
+      setSyncError('No internet connection. Saved student data is available for viewing.');
+    };
+    const checkAgain = () => { void refreshFromSheets(true); };
+    if (!navigator.onLine) markOffline();
+    window.addEventListener('offline', markOffline);
+    window.addEventListener('online', checkAgain);
+    return () => {
+      window.removeEventListener('offline', markOffline);
+      window.removeEventListener('online', checkAgain);
     };
   }, [refreshFromSheets]);
 
@@ -457,6 +497,9 @@ function AppWorkspace() {
 
   // Overall Financial Analytics
   const analytics = useMemo(() => {
+    // Fee analytics are management-only. Do not scan the full payment history
+    // while the staff member is trying to open and search the student ledger.
+    if (currentView !== 'ANALYTICS') return null;
     return computeSystemAnalytics(
       studentsForActiveScreens,
       structures,
@@ -466,7 +509,7 @@ function AppWorkspace() {
       asOfDate,
       feeHeads
     );
-  }, [studentsForActiveScreens, structures, installments, transactions, tolerance, asOfDate, feeHeads]);
+  }, [currentView, studentsForActiveScreens, structures, installments, transactions, tolerance, asOfDate, feeHeads]);
 
   const flaggedReceiptCount = useMemo(
     () => getDuplicateReceiptGroups(transactions).reduce((sum, [, entries]) => sum + entries.length - 1, 0),
@@ -517,9 +560,7 @@ function AppWorkspace() {
       permissionReason?: string;
     }
   ) => {
-    if (!isOnline) {
-      throw new Error('Unable to save to the central database. No changes were recorded. Please check the internet connection and try again.');
-    }
+    assertCurrentSchoolData(isOnline);
     if (partialStatusUpdate && selectedStudentId) {
       const target = students.find((student) => student.id === selectedStudentId);
       if (target) {
@@ -540,11 +581,14 @@ function AppWorkspace() {
     const freshResponse = await getBootstrapDataRepo(scriptUrl);
     if (freshResponse.success && freshResponse.data) {
       applyBootstrapData(freshResponse.data);
-      revisionRef.current = Number(freshResponse.revision ?? freshResponse.data.revision ?? revisionRef.current);
+      const responseRevision = parseBackendRevision(freshResponse.revision ?? freshResponse.data.revision);
+      if (responseRevision !== undefined) revisionRef.current = responseRevision;
       setIsSheetsConnected(true);
       setIsOnline(true);
       setSyncError(null);
-      setLastSyncTime(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }));
+      const syncedAt = new Date().toISOString();
+      setLastSyncTime(syncedAt);
+      try { localStorage.setItem(lastSyncStorageKey, syncedAt); } catch { /* Keep the live status even when storage is unavailable. */ }
 
       const freshStudents = normalizeStudents(freshResponse.data.students);
       const freshStructures = normalizeStructures(freshResponse.data.structures);
@@ -579,6 +623,7 @@ function AppWorkspace() {
   // 6. Void / Cancel Receipt Handler (Firestore Transactional Safety)
   // -------------------------------------------------------------
   const handleCancelReceipt = async (transactionId: string, cancelReason: string) => {
+    assertCurrentSchoolData(isOnline);
     if (!cancelReason.trim()) throw new Error('Cancellation reason is required.');
     const result = await cancelPaymentRepo(scriptUrl, transactionId, cancelReason.trim());
     if (!result.success) throw new Error(result.error || 'Unable to cancel the receipt.');
@@ -594,6 +639,7 @@ function AppWorkspace() {
     permissionReason: string | undefined,
     manualCategoryOverride: 'auto' | 'id_card' | 'permission' | 'action'
   ) => {
+    assertCurrentSchoolData(isOnline);
     const student = students.find((item) => item.id === studentId);
     if (!student) throw new Error('Student not found. Please refresh and try again.');
     const update = await updateStudentRepo(scriptUrl, {
@@ -620,6 +666,7 @@ function AppWorkspace() {
     studentNotes?: string,
     updatedStudent?: Student
   ) => {
+    assertCurrentSchoolData(isOnline);
     const updatedStudents = students.map((s) => {
       if (s.id === studentId) {
         if (updatedStudent) return { ...updatedStudent, updatedAt: new Date().toISOString() };
@@ -695,6 +742,7 @@ function AppWorkspace() {
     newStudent: Student,
     feeStructure?: StudentFeeStructure
   ) => {
+    assertCurrentSchoolData(isOnline);
     const structList = feeStructure ? [feeStructure] : [];
     const instList = feeStructure ? generateInstallments(
       feeStructure.id, newStudent.id, feeStructure.headName,
@@ -712,6 +760,7 @@ function AppWorkspace() {
     autoCommitClassFee: boolean,
     targetClassName: string
   ) => {
+    assertCurrentSchoolData(isOnline);
     const classCfg = classConfigs.find(
       (c) => c.className.toLowerCase() === targetClassName.toLowerCase()
     );
@@ -790,6 +839,7 @@ function AppWorkspace() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      assertCurrentSchoolData(isOnline);
       const restored = await restoreDataFromJson(file);
       if (!restored) return;
       const result = await importChunkRepo(scriptUrl, Date.now(), restored);
@@ -818,6 +868,7 @@ function AppWorkspace() {
     newStructures: StudentFeeStructure[],
     newInstallments: Installment[]
   ) => {
+    assertCurrentSchoolData(isOnline);
     const result = await bulkAddStudentsRepo(scriptUrl, newStudents, newStructures, newInstallments);
     if (!result.success) throw new Error(result.error || 'Unable to import students.');
     await refreshFromSheets(true);
@@ -847,24 +898,28 @@ function AppWorkspace() {
   }, [transactions, asOfDate, studentSummaries]);
 
   const handleUpdateDailyTarget = async (target: number) => {
+    assertCurrentSchoolData(isOnline);
     const result = await callAppsScriptAction(scriptUrl, 'saveDailyTarget', { dailyTarget: target });
     if (!result.success) throw new Error(result.error || 'Unable to update daily target.');
     await refreshFromSheets(true);
   };
 
   const handleCloseDay = async (record: DayCloseRecord) => {
+    assertCurrentSchoolData(isOnline);
     const result = await closeDayRepo(scriptUrl, record);
     if (!result.success) throw new Error(result.error || 'Unable to close day.');
     await refreshFromSheets(true);
   };
 
   const handleReopenDay = async (date: string) => {
+    assertCurrentSchoolData(isOnline);
     const result = await reopenDayRepo(scriptUrl, date);
     if (!result.success) throw new Error(result.error || 'Unable to reopen day.');
     await refreshFromSheets(true);
   };
 
   const handleAddCashExpense = async (expense: Omit<CashExpense, 'voucherNo' | 'createdAt' | 'updatedAt'>) => {
+    assertCurrentSchoolData(isOnline);
     const result = await addCashExpenseRepo(scriptUrl, expense);
     if (!result.success || !result.data?.expense) throw new Error(result.error || 'Unable to save cash expense.');
     setCashExpenses((current) => [result.data!.expense, ...current.filter((item) => item.id !== result.data!.expense.id)]);
@@ -872,24 +927,28 @@ function AppWorkspace() {
   };
 
   const handleCancelCashExpense = async (expenseId: string) => {
+    assertCurrentSchoolData(isOnline);
     const result = await cancelCashExpenseRepo(scriptUrl, expenseId);
     if (!result.success) throw new Error(result.error || 'Unable to cancel cash expense.');
     setCashExpenses((current) => current.map((item) => item.id === expenseId ? { ...item, isCancelled: true, cancelledAt: new Date().toISOString() } : item));
   };
 
   const handleAddCashExpenseHead = async (head: string) => {
+    assertCurrentSchoolData(isOnline);
     const result = await addCashExpenseHeadRepo(scriptUrl, head);
     if (!result.success || !result.data?.heads) throw new Error(result.error || 'Unable to add expense head.');
     setCashExpenseHeads(Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...result.data.heads])));
   };
 
   const handleAddCashHandover = async (handover: Omit<CashHandover, 'createdAt' | 'updatedAt'>) => {
+    assertCurrentSchoolData(isOnline);
     const result = await addCashHandoverRepo(scriptUrl, handover);
     if (!result.success) throw new Error(result.error || 'Unable to save cash handover.');
     await refreshFromSheets(true);
   };
 
   const handleCancelCashHandover = async (handoverId: string) => {
+    assertCurrentSchoolData(isOnline);
     const result = await cancelCashHandoverRepo(scriptUrl, handoverId);
     if (!result.success) throw new Error(result.error || 'Unable to cancel cash handover.');
     await refreshFromSheets(true);
@@ -900,6 +959,7 @@ function AppWorkspace() {
     slipGiven: boolean,
     permissionDate?: string
   ) => {
+    assertCurrentSchoolData(isOnline);
     const result = await updateTransactionSlipRepo(scriptUrl, txId, slipGiven, permissionDate);
     if (!result.success) throw new Error(result.error || 'Unable to update transaction slip.');
     const transaction = transactions.find((item) => item.id === txId);
@@ -980,6 +1040,37 @@ function AppWorkspace() {
 
       {/* Main Workspace Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
+        {currentView === 'LEDGER' && hasCachedOperationalData && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold sm:text-sm ${
+              syncError
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : isSyncing
+                  ? 'border-sky-200 bg-sky-50 text-sky-900'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+            }`}
+          >
+            <span>
+              {syncError
+                ? `Could not check the latest school data. Showing saved data${lastSyncTime ? ` from ${new Date(lastSyncTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })}` : ''}. Saving is paused.`
+                : isSyncing
+                  ? `Showing saved students · Updating recent payments${lastSyncTime ? ` (last checked ${new Date(lastSyncTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })})` : ''}...`
+                  : `School data checked${lastSyncTime ? ` at ${new Date(lastSyncTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })}` : ' just now'}.`}
+            </span>
+            {(syncError || isSyncing) && (
+              <button
+                type="button"
+                onClick={() => void refreshFromSheets(true)}
+                disabled={isSyncing}
+                className="min-h-9 rounded-lg border border-current/20 bg-white/80 px-3 py-1.5 font-bold disabled:opacity-60"
+              >
+                {isSyncing ? 'Checking…' : 'Check again'}
+              </button>
+            )}
+          </div>
+        )}
         {/* Success Toast Banner */}
         {appliedSuccessToast && (
           <div className="bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-lg flex items-center justify-between gap-3 animate-fadeIn">
@@ -1002,7 +1093,13 @@ function AppWorkspace() {
 
 
         {/* View Switch: Cross-Check Room, Dedicated Financial Analytics Page, or Master Student Ledger */}
-        <React.Suspense fallback={<div role="status" className="min-h-48 rounded-2xl border border-slate-200 bg-white p-6 text-sm font-semibold text-slate-600">Opening this page…</div>}>
+        {!isOnline && !hasCachedOperationalData && currentView !== 'SRI_GAYATRI_FINANCE' && currentView !== 'SCHOOL_ACCOUNTS' ? (
+          <section role={isInitialLoading ? 'status' : 'alert'} aria-live="polite" className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="font-bold text-slate-900">{isInitialLoading ? 'Loading student data…' : 'Student and fee data is not available yet'}</h2>
+            <p className="mt-1 text-sm text-slate-600">{isInitialLoading ? 'The saved roster is not available on this device. We are checking the school sheet.' : 'No balances are being shown. Check the connection, then try again.'}</p>
+            {!isInitialLoading && <button type="button" onClick={() => void refreshFromSheets(true)} disabled={isSyncing} className="mt-4 min-h-10 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{isSyncing ? 'Checking…' : 'Try again'}</button>}
+          </section>
+        ) : <React.Suspense fallback={<div role="status" className="min-h-48 rounded-2xl border border-slate-200 bg-white p-6 text-sm font-semibold text-slate-600">Opening this page…</div>}>
         {(currentView === 'SRI_GAYATRI_FINANCE' || currentView === 'SCHOOL_ACCOUNTS') && activeSchoolId === 'SRI_GAYATRI' ? (
           <SriGayatriFinanceApp accessRole={sriGayatriRole || 'MANAGEMENT_EDIT'} loginPin={activeLoginPin} initialSection={currentView === 'SCHOOL_ACCOUNTS' ? 'expenses' : 'accounts'} />
         ) : currentView === 'CASH_EXPENSES' ? (
@@ -1043,7 +1140,7 @@ function AppWorkspace() {
             onBackToLedger={() => handleSetCurrentView('LEDGER')}
           >
             <FinancialDashboard
-              analytics={analytics}
+              analytics={analytics!}
               studentSummaries={Object.values(studentSummaries)}
               schoolProfile={safeSchoolProfile}
               tolerance={tolerance}
@@ -1068,12 +1165,14 @@ function AppWorkspace() {
             {/* Master Student Ledger Table */}
             <MasterStudentTable
               readOnly={isReadOnlyRole}
+              isDataCurrent={isOnline}
               summaries={filteredStudentSummaries}
               schoolProfile={safeSchoolProfile}
               classList={classList}
               tolerance={tolerance}
               asOfDate={asOfDate}
               onEditStudent={isReadOnlyRole ? undefined : async (updatedStudent) => {
+                assertCurrentSchoolData(isOnline);
                 const result = await updateStudentRepo(scriptUrl, updatedStudent);
                 if (!result.success) throw new Error(result.error || 'Unable to update student.');
                 await refreshFromSheets(true);
@@ -1101,6 +1200,7 @@ function AppWorkspace() {
                 setActiveModal('FEE_STRUCTURE');
               }}
               onToggleStudentActive={async (studentId, currentActive) => {
+                assertCurrentSchoolData(isOnline);
                 const result = await setStudentActiveRepo(scriptUrl, studentId, !currentActive);
                 if (!result.success) throw new Error(result.error || 'Unable to change student status.');
                 await refreshFromSheets(true);
@@ -1111,7 +1211,7 @@ function AppWorkspace() {
             />
           </div>
         )}
-        </React.Suspense>
+        </React.Suspense>}
       </main>
 
       {/* 4. Interactive Modals */}
@@ -1319,7 +1419,7 @@ function AppWorkspace() {
         />
       )}
       </React.Suspense>
-      {isInitialLoading && showSlowStartup && (
+      {isInitialLoading && showSlowStartup && !hasCachedOperationalData && (
         <div role="status" aria-live="polite" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/30 px-4 backdrop-blur-[2px]">
           <div className="w-full max-w-sm rounded-2xl border border-white/70 bg-white/95 p-6 text-center shadow-2xl">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
