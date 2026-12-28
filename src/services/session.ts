@@ -1,8 +1,11 @@
+import { EMBEDDED } from './embed';
+
 export type SchoolId = 'KAKATIYA' | 'SRI_GAYATRI';
 export type AccessRole = 'STAFF' | 'MANAGEMENT' | 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL';
 export interface Session { schoolId: SchoolId; role: AccessRole; token: string }
 
-const SESSION_KEY = 'kts_session';
+// Inside Edunidhi only Sri Gayatri opens, with its own sign-in.
+const SESSION_KEY = EMBEDDED ? 'kts_session_edunidhi' : 'kts_session';
 const SCHOOL_KEY = 'sfc_active_school';
 export const SIGN_IN_AGAIN_EVENT = 'kts-sign-in-again';
 
@@ -13,7 +16,7 @@ export function getSession(): Session | null {
   if (current !== undefined) return current;
   try {
     const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
-    current = saved && saved.token && saved.role && saved.schoolId ? saved as Session : null;
+    current = saved && saved.token && saved.role && saved.schoolId && (!EMBEDDED || saved.schoolId === 'SRI_GAYATRI') ? saved as Session : null;
   } catch { current = null; }
   return current;
 }
@@ -21,6 +24,7 @@ export function getSession(): Session | null {
 export function saveSession(session: Session) {
   current = session;
   try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* Memory copy is enough for this page. */ }
+  if (EMBEDDED) return;
   try { localStorage.setItem(SCHOOL_KEY, session.schoolId); } catch { /* Only remembers the last school. */ }
 }
 
@@ -30,6 +34,7 @@ export function clearSession() {
 }
 
 export function getLastSchool(): SchoolId {
+  if (EMBEDDED) return 'SRI_GAYATRI';
   try { return localStorage.getItem(SCHOOL_KEY) === 'SRI_GAYATRI' ? 'SRI_GAYATRI' : 'KAKATIYA'; } catch { return 'KAKATIYA'; }
 }
 

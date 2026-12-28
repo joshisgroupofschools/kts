@@ -23,6 +23,7 @@ import {
 } from './utils/feeCalculator';
 import { computeSystemAnalytics } from './utils/analyticsEngine';
 import { DEFAULT_SCRIPT_WEBAPP_URL } from './config';
+import { EMBEDDED, onEdunidhiRequest, tellEdunidhi, type EmbedRequest } from './services/embed';
 import { canChangeRecords, canSeeReports, clearSession, getLastSchool, getSession, saveSession, SIGN_IN_AGAIN_EVENT, type Session } from './services/session';
 import { getKolkataToday } from './utils/dateUtils';
 import {
@@ -266,6 +267,10 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     nextInstallmentBalance: number;
   } | null>(null);
 
+  // Edunidhi can ask for a page, or for one student to collect fees from. The
+  // request waits until the latest records are open.
+  const [embedRequest, setEmbedRequest] = useState<EmbedRequest | null>(null);
+  useEffect(() => { const stop = onEdunidhiRequest(setEmbedRequest); tellEdunidhi('ready'); return stop; }, []);
   // -------------------------------------------------------------
   // 3. LocalStorage Persistence Sync
   // -------------------------------------------------------------
@@ -389,6 +394,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   // screen is already up to date and no full reload is needed.
   const noteSaved = useCallback((result: { previousRevision?: number; revision?: number }): boolean => {
     saveCount.current += 1;
+    tellEdunidhi('saved');
     const isNext = revisionRef.current !== undefined && result.previousRevision === revisionRef.current && result.revision !== undefined;
     if (isNext) { revisionRef.current = result.revision; markUpdated(); }
     else window.setTimeout(() => { void refreshFromSheets(false); }, 0);
@@ -759,6 +765,24 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     if (studentSaved) noteSaved(studentSaved);
   };
 
+  useEffect(() => {
+    if (!embedRequest || (embedRequest.studentId && !isOnline)) return;
+    // Show the student who was asked for, never the one left open before. Other
+    // half-filled forms are kept until the person closes them.
+    if (!['NONE', 'PAYMENT', 'RECEIPT', 'LEDGER', 'HELP'].includes(activeModal)) {
+      setEmbedRequest(null);
+      window.alert('Please finish or close the open form first.');
+      return;
+    }
+    const { view, studentId } = embedRequest;
+    setEmbedRequest(null);
+    if (view) handleSetCurrentView(view);
+    if (!studentId) return;
+    if (!students.some((item) => item.id === studentId)) { setNotice('This student was not found here. Please search by name.'); return; }
+    setSelectedStudentId(studentId);
+    setActiveModal(canChange ? 'PAYMENT' : 'LEDGER');
+  }, [embedRequest, isOnline, activeModal, students]);
+
   const reportsLocked = activeSchoolId === 'KAKATIYA' && !canSeeReports(role);
   const openReceipt = (transaction: PaymentTransaction) => {
     setActiveReceiptBalanceSnapshot(null);
@@ -901,6 +925,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
       <React.Suspense fallback={activeModal !== 'NONE' ? <div role="status" className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/20 px-4"><div className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-lg">Opening…</div></div> : null}>
       {activeModal === 'PAYMENT' && selectedStudent && selectedSummary && (
         <PaymentModal
+          key={selectedStudent.id}
           student={selectedStudent}
           summary={selectedSummary}
           schoolProfile={safeSchoolProfile}
