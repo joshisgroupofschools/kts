@@ -149,7 +149,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
         </div>
       </header>}
 
-      <main className={`mx-auto w-full max-w-[1600px] pb-10 print:max-w-none print:p-0 ${EMBEDDED ? 'p-0.5' : 'p-3 sm:p-5'}`}>{props.children}</main>
+      <main className={`mx-auto w-full max-w-[1600px] pb-10 print:max-w-none print:p-0 ${EMBEDDED ? 'px-1.5 pt-1.5 sm:px-5 sm:pt-3' : 'p-3 sm:p-5'}`}>{props.children}</main>
     </div>
   );
 };

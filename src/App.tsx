@@ -23,7 +23,7 @@ import {
 } from './utils/feeCalculator';
 import { computeSystemAnalytics } from './utils/analyticsEngine';
 import { DEFAULT_SCRIPT_WEBAPP_URL } from './config';
-import { EMBEDDED, onEdunidhiRequest, tellEdunidhi, type EmbedRequest } from './services/embed';
+import { EMBEDDED, onEdunidhiRequest, tellEdunidhi, watchOpenWindows, type EmbedRequest } from './services/embed';
 import { canChangeRecords, canSeeReports, clearSession, getLastSchool, getSession, saveSession, SIGN_IN_AGAIN_EVENT, type Session } from './services/session';
 import { getKolkataToday } from './utils/dateUtils';
 import {
@@ -550,6 +550,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     return { saved, owes };
   };
   // An online payment also needs the new date when fees are still due.
+  useEffect(() => watchOpenWindows(), []);
   const showOnlineReceipt = (data: { transaction?: PaymentTransaction; installments?: Installment[]; nextReceiptSequence?: number; previousRevision?: number; revision?: number }) => {
     if (!data?.transaction) { noteSaved({}); return; }
     const { saved, owes } = showNewReceipt(data.transaction, data.installments || [], data.nextReceiptSequence, data);
