@@ -180,7 +180,18 @@ const finance = (action: string, payload: any) => post(action, { schoolId: 'SRI_
 assert.equal(finance('addGayatriFinanceEntry', { entry }).success, true);
 assert.equal(finance('addGayatriFinanceEntry', { entry: { ...entry, id: 'x2', entryType: 'INVESTOR_CONTRIBUTION', investor: 'Rajesh' } }).success, false);
 assert.equal(finance('saveGayatriForecast', { forecast: {} }).success, false);
-assert.equal(finance('getGayatriFinanceData', {}).success, true);
+assert.equal(finance('payGayatriForecast', { forecastId: 'x' }).success, false);
+assert.equal(finance('importChunk', {}).success, false, 'the principal cannot restore or import');
+assert.equal(finance('changePasscode', { role: 'PRINCIPAL', newPin: '7777' }).success, false);
+// Investor records stay on the server for the principal; management sees them.
+const manager = login('SRI_GAYATRI', '4201').data.sessionToken;
+assert.equal(post('addGayatriFinanceEntry', { schoolId: 'SRI_GAYATRI', sessionToken: manager, entry: { ...entry, id: 'x3', entryType: 'INVESTOR_CONTRIBUTION', investor: 'Rajesh' } }).success, true);
+const kinds = (sessionToken: string) => post('getGayatriFinanceData', { schoolId: 'SRI_GAYATRI', sessionToken }).data.entries.map((row: any) => row.entryType);
+assert.ok(kinds(manager).includes('INVESTOR_CONTRIBUTION'));
+assert.deepEqual([...new Set(kinds(principal))], ['SCHOOL_EXPENSE']);
+assert.deepEqual([finance('getGayatriFinanceData', {}).data.forecasts.length, finance('getGayatriFinanceData', {}).data.auditHistory.length], [0, 0]);
+assert.equal(finance('cancelGayatriFinanceEntry', { entryId: 'x3', reason: 'Test' }).success, false);
+assert.equal(finance('updateGayatriFinanceEntry', { entry: { ...entry, id: 'x3' } }).success, false, 'an investor record cannot be turned into an expense');
 // Edunidhi's own login opens Sri Gayatri without a second passcode.
 const fromEdunidhi = (payload: any) => post('openEdunidhiSession', { schoolId: 'SRI_GAYATRI', accessToken: exportKey, role: 'MANAGEMENT_EDIT', ...payload });
 for (const refused of [{ accessToken: 'x'.repeat(64) }, { accessToken: '' }, { schoolId: 'KAKATIYA' }, { schoolId: 'KAKATIYA', role: 'MANAGEMENT' }, { role: 'MANAGEMENT_VIEW' }, { role: '' }]) assert.equal(fromEdunidhi(refused).success, false);
@@ -188,7 +199,8 @@ const opened1 = fromEdunidhi({}).data, opened2 = fromEdunidhi({ role: 'PRINCIPAL
 assert.deepEqual([opened1.schoolId, opened1.role, opened2.role], ['SRI_GAYATRI', 'MANAGEMENT_EDIT', 'PRINCIPAL']);
 assert.equal(post('getBootstrapData', { schoolId: 'SRI_GAYATRI', sessionToken: opened1.sessionToken }).success, true);
 assert.equal(post('getBootstrapData', { schoolId: 'KAKATIYA', sessionToken: opened1.sessionToken }).authRequired, true);
-assert.equal(post('recordPayment', { schoolId: 'SRI_GAYATRI', sessionToken: opened2.sessionToken }).success, false, 'the principal cannot collect fees');
+for (const action of ['recordPayment', 'cancelPayment', 'saveFeeStructure', 'addStudent', 'updateStudent']) assert.doesNotMatch(String(post(action, { schoolId: 'SRI_GAYATRI', sessionToken: opened2.sessionToken }).error || ''), /This sign-in/, `the principal may use ${action}`);
+assert.match(post('recordPayment', { schoolId: 'SRI_GAYATRI', sessionToken: viewer }).error, /only view/);
 const management = login('KAKATIYA', '4102').data.sessionToken;
 assert.equal(post('changePasscode', { sessionToken: management, role: 'STAFF', newPin: '4102' }).success, false, 'two sign-ins cannot share a passcode');
 assert.equal(post('changePasscode', { sessionToken: management, role: 'STAFF', newPin: '6101' }).success, true);
