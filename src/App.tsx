@@ -881,7 +881,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
         {(showsSchoolMoney || currentView === 'SCHOOL_ACCOUNTS') && activeSchoolId === 'SRI_GAYATRI' ? (
           <SriGayatriFinanceApp key={currentView} accessRole={role as 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'} initialSection={currentView === 'SCHOOL_ACCOUNTS' ? 'expenses' : reportPart === 'accounts' ? 'accounts' : 'collections'} />
         ) : currentView === 'LINK_PAYMENTS' && activeSchoolId === 'KAKATIYA' ? (
-          <LinkPaymentsPage isManagement={role === 'MANAGEMENT'} onReceiptMade={showOnlineReceipt} onOpenReceipt={(paymentId) => { const made = transactions.find((item) => item.id === `easebuzz_${paymentId}`); if (made) openReceipt(made); return Boolean(made); }} />
+          <LinkPaymentsPage recordsReady={isOnline && students.length > 0} isManagement={role === 'MANAGEMENT'} onReceiptMade={showOnlineReceipt} onOpenReceipt={(paymentId) => { const made = transactions.find((item) => item.id === `easebuzz_${paymentId}`); if (made) openReceipt(made); return Boolean(made); }} />
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}

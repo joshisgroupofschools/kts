@@ -83,7 +83,9 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
   const notNamed = Math.max(0, Number(transaction.amount || 0) - allocations.reduce((sum, item) => sum + Number(item.allocatedAmount || 0), 0));
   const cash = Number(transaction.cashAmount || 0), online = Number(transaction.onlineAmount || 0);
   const reference = String(transaction.referenceNo || ''), digits = /^(Commitment|Rct)/.test(reference) ? '' : reference.replace(/\D/g, '');
-  const paidBy = cash > 0 && online > 0 ? `Cash ${money(cash)} + UPI ${money(online)}` : transaction.paymentMode === 'UPI' ? `UPI${digits.length >= 5 ? ` (ending ${digits.slice(-5)})` : ''}` : transaction.paymentMode === 'Link Payment' && reference ? `Online, Easebuzz ID ${reference}` : transaction.paymentMode;
+  // Older receipts have the ID only in the note.
+  const easebuzzId = (`${reference} ${transaction.remarks || ''}`.toUpperCase().match(/\bE\d[A-Z0-9]{7,}\b/) || [''])[0];
+  const paidBy = cash > 0 && online > 0 ? `Cash ${money(cash)} + UPI ${money(online)}` : transaction.paymentMode === 'UPI' ? `UPI${digits.length >= 5 ? ` (ending ${digits.slice(-5)})` : ''}` : transaction.paymentMode === 'Link Payment' ? `Online${easebuzzId ? `, Easebuzz ID ${easebuzzId}` : ''}` : transaction.paymentMode;
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopImmediatePropagation(); onClose(); } };
@@ -138,7 +140,7 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
       {transaction.isCancelled && <div className="rcpt-void">CANCELLED</div>}
       <div className="rcpt-paid"><b>{money(transaction.amount)}</b><span>{numberToWords(transaction.amount)}</span></div>
       <dl className="rcpt-facts">
-        {[['Student', transaction.studentName], ['Class', [transaction.studentClass, transaction.studentRollNo && `Roll no ${transaction.studentRollNo}`].filter(Boolean).join(' · ')], ['Receipt no', transaction.receiptNo], ['Paid on', formatDate(transaction.date)], ['Paid by', paidBy], ...(transaction.remarks ? [['Note', transaction.remarks]] : [])].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        {[['Student', transaction.studentName], ['Class', [transaction.studentClass, transaction.studentRollNo && `Roll no ${transaction.studentRollNo}`].filter(Boolean).join(' · ')], ['Receipt no', transaction.receiptNo], ['Paid on', formatDate(transaction.date)], ['Paid by', paidBy], ...(transaction.remarks && !(transaction.paymentMode === 'Link Payment' && easebuzzId) ? [['Note', transaction.remarks]] : [])].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
       <table>
         <thead><tr><th>Paid for</th><th>Due date</th><th>Amount</th></tr></thead>
