@@ -31,7 +31,7 @@ const CopyCode: React.FC<{ label: string; code: string; wide?: boolean }> = ({ l
 const WhatsApp: React.FC<{ phone: string; text: string }> = ({ phone, text }) => /^[6-9]\d{9}$/.test(phone || '')
   ? <a className={icon} title="Send on WhatsApp" aria-label="Send on WhatsApp" href={`https://wa.me/91${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4 text-emerald-700" /></a> : null;
 
-const ReadyRow: React.FC<{ p: Payment; run: Run; busy: boolean }> = ({ p, run, busy }) => {
+const ReadyRow: React.FC<{ p: Payment; run: Run; busy: boolean; wait: boolean }> = ({ p, run, busy, wait }) => {
   const [error, setError] = useState(''), [twice, setTwice] = useState(false), [making, setMaking] = useState(false);
   const note = p.state === 'RECEIPT_STARTED' ? 'The last try did not finish. Press again. It will not make a second receipt.' : p.twin ? 'The same amount came twice for this student. Check that both are real.' : p.amount > p.balance ? `Only ${formatINR(p.balance)} is left to pay. Management must decide first.` : p.asked && p.asked !== p.amount ? `The page asked for ${formatINR(p.asked)}.` : '';
   const press = async () => {
@@ -44,7 +44,7 @@ const ReadyRow: React.FC<{ p: Payment; run: Run; busy: boolean }> = ({ p, run, b
       <Who name={p.name} note={`${p.cls}${p.admission ? ` · ${p.admission}` : ''}`} />
       <Money amount={p.amount} note={`${p.mode ? `${p.mode} · ` : ''}${day(p.paidAt)}`} />
       <CopyCode wide label="Easebuzz ID" code={p.easepayid} />
-      <button type="button" className={`${main} col-span-full md:col-span-1`} disabled={busy} onClick={press}>{making ? 'Making receipt…' : twice ? 'Both are real. Make receipt' : 'Make receipt'}</button>
+      <button type="button" className={`${main} col-span-full md:col-span-1`} disabled={busy || wait} onClick={press}>{making ? 'Making receipt…' : wait ? 'Getting fees…' : twice ? 'Both are real. Make receipt' : 'Make receipt'}</button>
       <Warn>{error || note}</Warn>
     </li>
   );
@@ -61,7 +61,7 @@ const answerText = (c: Claim) => {
   if (said === 'failure') return 'Easebuzz says it failed';
   return `Easebuzz says it is not paid (${c.said})`;
 };
-const DisputeRow: React.FC<{ c: Claim; run: Run; busy: boolean }> = ({ c, run, busy }) => {
+const DisputeRow: React.FC<{ c: Claim; run: Run; busy: boolean; wait: boolean }> = ({ c, run, busy, wait }) => {
   const [error, setError] = useState(''), [ask, setAsk] = useState<'' | 'YES' | 'NO'>(''), [twice, setTwice] = useState(false), [id, setId] = useState('');
   const send = async (action: string, body: object, good: (data: any) => string) => { setError(''); const r = await run(action, body, good); if (!r.success) { setError(r.error || ''); if (r.askTwice) setTwice(true); } };
   return (
@@ -72,7 +72,7 @@ const DisputeRow: React.FC<{ c: Claim; run: Run; busy: boolean }> = ({ c, run, b
       {ask === '' && <div className="col-span-full flex gap-2 md:col-span-1"><button type="button" className={`${plain} flex-1`} disabled={busy} onClick={() => setAsk('YES')}>Money received</button><button type="button" className={`${plain} flex-1`} disabled={busy} onClick={() => setAsk('NO')}>Not received</button></div>}
       {ask === 'YES' && <form className="flex flex-wrap items-end gap-2 col-span-full md:justify-end" onSubmit={(e) => { e.preventDefault(); void send('linkReceived', { ref: c.ref, amount: c.amount, easebuzzId: id.trim(), sawSuccess: true, bothReal: twice }, (d) => `Receipt ${d.receiptNo} made for ${c.name}, ${formatINR(c.amount)}.`); }}>
         <label className="min-w-56 flex-1 text-sm font-bold md:max-w-80">Easebuzz ID, shown there as Success<input autoFocus required className={box} maxLength={40} value={id} onChange={(e) => setId(e.target.value)} /></label>
-        <button type="submit" className={main} disabled={busy || !id.trim()}>{twice ? 'Both are real. Make receipt' : 'Make receipt'}</button><button type="button" className={plain} disabled={busy} onClick={() => { setAsk(''); setTwice(false); setError(''); }}>Back</button></form>}
+        <button type="submit" className={main} disabled={busy || wait || !id.trim()}>{wait ? 'Getting fees…' : twice ? 'Both are real. Make receipt' : 'Make receipt'}</button><button type="button" className={plain} disabled={busy} onClick={() => { setAsk(''); setTwice(false); setError(''); }}>Back</button></form>}
       {ask === 'NO' && <div className="flex flex-wrap items-center gap-2 col-span-full md:justify-end"><b className="text-sm">Is this payment not in Easebuzz?</b><button type="button" className={main} disabled={busy} onClick={() => send('linkClose', { ref: c.ref, why: 'Not found on Easebuzz' }, () => 'Marked as not received. The parent can see it on the fees page.')}>Yes, not received</button><button type="button" className={plain} disabled={busy} onClick={() => { setAsk(''); setError(''); }}>Back</button></div>}
       <Warn>{error}</Warn>
     </li>
@@ -130,7 +130,7 @@ const Setup: React.FC<{ lists: Lists; run: Run; busy: boolean }> = ({ lists, run
   );
 };
 
-export const LinkPaymentsPage: React.FC<{ isManagement: boolean; onReceiptMade: (data: any) => void; onOpenReceipt: (paymentId: string) => boolean }> = ({ isManagement, onReceiptMade, onOpenReceipt }) => {
+export const LinkPaymentsPage: React.FC<{ recordsReady: boolean; isManagement: boolean; onReceiptMade: (data: any) => void; onOpenReceipt: (paymentId: string) => boolean }> = ({ recordsReady, isManagement, onReceiptMade, onOpenReceipt }) => {
   const [lists, setLists] = useState<Lists | null>(null), [tab, setTab] = useState<Tab>('todo'), [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ good: boolean; text: string } | null>(null), [problem, setProblem] = useState('');
   const working = useRef(false);
@@ -184,12 +184,12 @@ export const LinkPaymentsPage: React.FC<{ isManagement: boolean; onReceiptMade: 
       {problem && <p role="alert" className="rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-900">{problem}</p>}
       {tab === 'setup' && isManagement ? <Setup lists={lists} run={run} busy={busy} /> : <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         {tab === 'todo' && (waiting ? <><p className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-600">Easebuzz confirmed these. Search the Easebuzz ID in Easebuzz once more. If it shows Success, press <b>Make receipt</b>.</p>
-          <ul className={list}>{lists.ready.map((p) => <ReadyRow key={p.id} p={p} run={run} busy={busy} />)}{lists.unmatched.map((p) => <UnmatchedRow key={p.id} p={p} run={run} busy={busy} />)}</ul></> : none('No receipt to make. New payments come here by themselves.'))}
+          <ul className={list}>{lists.ready.map((p) => <ReadyRow key={p.id} p={p} run={run} busy={busy} wait={!recordsReady} />)}{lists.unmatched.map((p) => <UnmatchedRow key={p.id} p={p} run={run} busy={busy} />)}</ul></> : none('No receipt to make. New payments come here by themselves.'))}
         {tab === 'disputes' && (lists.claims.length ? <><p className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-600">These parents say money left the account. Search the payment code in Easebuzz and answer within 48 hours.</p>
-          <ul className={list}>{lists.claims.map((c) => <DisputeRow key={c.ref} c={c} run={run} busy={busy} />)}</ul></> : none('No disputes.'))}
+          <ul className={list}>{lists.claims.map((c) => <DisputeRow key={c.ref} c={c} run={run} busy={busy} wait={!recordsReady} />)}</ul></> : none('No disputes.'))}
         {tab === 'done' && (lists.done.length || lists.closed.length || lists.missed.length ? <ul className={list}>
           {lists.done.map((p) => <li key={p.id} className={row}><Who name={p.name} note={`${p.cls} · ${p.receiptNo}`} /><Money amount={p.amount} note={local(p.doneAt)} /><CopyCode label="Easebuzz ID" code={p.easepayid} />
-            <div className="flex gap-1.5 md:justify-end"><button type="button" title="Open and print receipt" aria-label="Open and print receipt" className={icon} onClick={() => { if (!onOpenReceipt(p.id)) setSaid({ good: false, text: 'This receipt is not on this page yet. Please press Update and try again.' }); }}><Printer className="h-4 w-4" /></button>{!p.alert && <WhatsApp phone={p.phone || p.payerPhone} text={`Kakatiya Techno School\nReceived ${formatINR(p.amount)} for ${p.name}, ${p.cls}.\nReceipt No. ${p.receiptNo}\nEasebuzz ID ${p.easepayid}\nView the receipt: ${lists.portal}`} />}</div><Warn>{p.alert}</Warn></li>)}
+            <div className="flex gap-1.5 md:justify-end"><button type="button" title={recordsReady ? 'Open and print receipt' : 'Getting the receipts…'} disabled={!recordsReady} aria-label="Open and print receipt" className={icon} onClick={() => { if (!onOpenReceipt(p.id)) setSaid({ good: false, text: 'This receipt is not on this page yet. Please press Update and try again.' }); }}><Printer className="h-4 w-4" /></button>{!p.alert && <WhatsApp phone={p.phone || p.payerPhone} text={`Kakatiya Techno School\nReceived ${formatINR(p.amount)} for ${p.name}, ${p.cls}.\nReceipt No. ${p.receiptNo}\nEasebuzz ID ${p.easepayid}\nView the receipt: ${lists.portal}`} />}</div><Warn>{p.alert}</Warn></li>)}
           {lists.missed.map((c) => <li key={c.ref} className={row}><Who name={c.name} note={c.cls} /><div className="text-right md:text-left"><b className="tabular-nums">{formatINR(c.amount)}</b><div className="text-sm font-bold text-rose-700">Not received</div></div><CopyCode label="Payment code" code={c.ref} /><div className="flex md:justify-end"><WhatsApp phone={c.phone} text={`Kakatiya Techno School\nWe did not receive the ${formatINR(c.amount)} online payment for ${c.name}, ${c.cls}. Payment code ${c.ref}.\nIf money left your account, please call the school office.`} /></div></li>)}
           {lists.closed.map((p) => <li key={p.id} className={row}><Who name={p.payerName || 'No name'} note={`Removed. ${p.reason}`} /><b className="tabular-nums">{formatINR(p.amount)}</b><CopyCode label="Easebuzz ID" code={p.easepayid} /></li>)}
         </ul> : none('No receipts in the last 7 days.'))}
