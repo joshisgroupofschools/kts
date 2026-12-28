@@ -45,8 +45,8 @@ const embedSource = fs.readFileSync(new URL('../src/services/embed.ts', import.m
 const sessionSource = fs.readFileSync(new URL('../src/services/session.ts', import.meta.url), 'utf8');
 assert.match(embedSource, /event\.origin !== window\.location\.origin \|\| event\.source !== window\.parent/);
 assert.doesNotMatch(embedSource, /postMessage\([^;]*'\*'/);
-assert.match(sessionSource, /!EMBEDDED \|\| saved\.schoolId === 'SRI_GAYATRI'/);
-assert.match(sessionSource, /if \(EMBEDDED\) return 'SRI_GAYATRI'/);
+assert.match(sessionSource, /!EMBEDDED \|\| saved\.schoolId === EMBED_SCHOOL/);
+assert.match(sessionSource, /if \(EMBEDDED\) return EMBED_SCHOOL/);
 assert.match(fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8'), /<PaymentModal\s+key=\{selectedStudent\.id\}/);
 assert.match(embedSource, /form: FORMS\.includes\(event\.data\.form\)/);
 console.log('Client checks passed.');

@@ -195,7 +195,11 @@ assert.equal(finance('cancelGayatriFinanceEntry', { entryId: 'x3', reason: 'Test
 assert.equal(finance('updateGayatriFinanceEntry', { entry: { ...entry, id: 'x3' } }).success, false, 'an investor record cannot be turned into an expense');
 // Edunidhi's own login opens Sri Gayatri without a second passcode.
 const fromEdunidhi = (payload: any) => post('openEdunidhiSession', { schoolId: 'SRI_GAYATRI', accessToken: exportKey, role: 'MANAGEMENT_EDIT', ...payload });
-for (const refused of [{ accessToken: 'x'.repeat(64) }, { accessToken: '' }, { schoolId: 'KAKATIYA' }, { schoolId: 'KAKATIYA', role: 'MANAGEMENT' }, { role: 'MANAGEMENT_VIEW' }, { role: '' }]) assert.equal(fromEdunidhi(refused).success, false);
+for (const refused of [{ accessToken: 'x'.repeat(64) }, { accessToken: '' }, { schoolId: 'KAKATIYA' }, { schoolId: 'KAKATIYA', role: 'STAFF' }, { role: 'MANAGEMENT' }, { role: 'MANAGEMENT_VIEW' }, { role: '' }]) assert.equal(fromEdunidhi(refused).success, false);
+const kakatiya = fromEdunidhi({ schoolId: 'KAKATIYA', role: 'MANAGEMENT' }).data;
+assert.deepEqual([kakatiya.schoolId, kakatiya.role], ['KAKATIYA', 'MANAGEMENT']);
+assert.equal(post('getBootstrapData', { sessionToken: kakatiya.sessionToken }).success, true);
+assert.equal(post('getBootstrapData', { schoolId: 'SRI_GAYATRI', sessionToken: kakatiya.sessionToken }).authRequired, true, 'one school never opens the other');
 const opened1 = fromEdunidhi({}).data, opened2 = fromEdunidhi({ role: 'PRINCIPAL' }).data;
 assert.deepEqual([opened1.schoolId, opened1.role, opened2.role], ['SRI_GAYATRI', 'MANAGEMENT_EDIT', 'PRINCIPAL']);
 assert.equal(post('getBootstrapData', { schoolId: 'SRI_GAYATRI', sessionToken: opened1.sessionToken }).success, true);
