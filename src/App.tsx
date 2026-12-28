@@ -186,7 +186,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   const handleSetCurrentView = (view: AppView) => {
     if (activeSchoolId === 'SRI_GAYATRI') {
       const allowedViews: AppView[] = role === 'PRINCIPAL'
-        ? ['LEDGER', 'SCHOOL_ACCOUNTS']
+        ? ['LEDGER', 'RECEIPTS', 'ANALYTICS', 'FLAGGED_RECEIPTS', 'SCHOOL_ACCOUNTS']
         : ['LEDGER', 'RECEIPTS', 'ANALYTICS', 'FLAGGED_RECEIPTS', 'SRI_GAYATRI_FINANCE', 'SCHOOL_ACCOUNTS'];
       if (!allowedViews.includes(view)) return;
     }

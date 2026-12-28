@@ -112,7 +112,7 @@ function handleRead_(action, payload) {
     var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
     if (action === 'getGayatriFinanceData') {
       if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI') return failure_('Sri Gayatri finance actions require the Sri Gayatri workspace.');
-      return gayatriGetFinanceData(ss);
+      return gayatriGetFinanceData(ss, payload.schoolRole_ === 'PRINCIPAL');
     }
     return action === 'verifyMigration' ? verifyMigrationHandler(ss) : getBootstrapData(ss, revision);
   });
@@ -143,7 +143,7 @@ function handleWrite_(action, payload) {
     if (finishPendingMoney_(ss)) bumpRevision();
     var previousRevision = getRevision();
     ensureTabsOnce_(ss);
-    if (payload.schoolRole_ === 'PRINCIPAL' && !principalMayChange_(ss, action, payload)) { changed = false; return failure_('This sign-in can change school expenses and refunds only.'); }
+    if (payload.schoolRole_ === 'PRINCIPAL' && !principalMayChange_(ss, action, payload)) { changed = false; return failure_('This sign-in cannot change the investor accounts.'); }
     var response = handleAction(action, payload, ss);
     var body = JSON.parse(response.getContent());
     changed = body.success === true;
@@ -177,7 +177,10 @@ var ACTIVE_OPERATOR = 'SYSTEM';
 var OWNER_KEY_SHA256 = '3e3cb19347e4b0e58fc0c40cd2f1259d2916ff093fae5d386d8e55415f589d79';
 var EDUNIDHI_EXPORT_KEY_SHA256 = '0a15408880934729fd73e62b3bbe28d15b361f33cee1d6d5da433d198f961c56';
 var SCHOOL_ROLES = { KAKATIYA: ['STAFF', 'MANAGEMENT'], SRI_GAYATRI: ['MANAGEMENT_EDIT', 'MANAGEMENT_VIEW', 'PRINCIPAL'] };
-var PRINCIPAL_ENTRY_TYPES = ['SCHOOL_EXPENSE', 'REFUND'];
+// The principal does everything in Sri Gayatri except the investor accounts.
+var PRINCIPAL_ENTRY_TYPES = ['SCHOOL_EXPENSE', 'REFUND', 'MISC_COLLECTION', 'BOOKS_COLLECTION'];
+var PRINCIPAL_FINANCE_ACTIONS = ['addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry'];
+var PRINCIPAL_ACTIONS = PRINCIPAL_FINANCE_ACTIONS.concat(['addStudent', 'updateStudent', 'setStudentActive', 'savePermission', 'bulkAddStudents', 'saveFeeStructure', 'recordPayment', 'cancelPayment', 'updateTransactionSlip', 'saveClassConfig', 'saveFeeHead', 'saveSettings']);
 var SESSION_HOURS = 16;
 
 function hex_(bytes) { return bytes.map(function(value) { return ('0' + (value & 255).toString(16)).slice(-2); }).join(''); }
@@ -226,12 +229,13 @@ function checkAccess_(action, payload) {
   payload.schoolRole_ = session.role;
   if (READ_ACTIONS.indexOf(action) < 0) {
     if (session.role === 'MANAGEMENT_VIEW') return { error: 'This sign-in can only view records.' };
-    if (session.role === 'PRINCIPAL' && ['addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry'].indexOf(action) < 0) return { error: 'This sign-in can change school expenses and refunds only.' };
+    if (session.role === 'PRINCIPAL' && PRINCIPAL_ACTIONS.indexOf(action) < 0) return { error: 'This sign-in cannot change the investor accounts.' };
   }
   return { role: session.role };
 }
 
 function principalMayChange_(ss, action, payload) {
+  if (PRINCIPAL_FINANCE_ACTIONS.indexOf(action) < 0) return PRINCIPAL_ACTIONS.indexOf(action) >= 0;
   var id = action === 'cancelGayatriFinanceEntry' ? payload.entryId : (payload.entry || {}).id;
   if (action !== 'cancelGayatriFinanceEntry' && PRINCIPAL_ENTRY_TYPES.indexOf(String((payload.entry || {}).entryType || '')) < 0) return false;
   var saved = gayatriFindById(gayatriGetSheetData(ss, 'SG_FinanceEntries'), id);
@@ -1981,7 +1985,8 @@ function gayatriSyncOnlineHandover(ss, source) {
   upsertRows(sheet,1,[entry]);
 }
 
-function gayatriGetFinanceData(ss) {
+// withoutInvestors: investor records never leave the server for the principal.
+function gayatriGetFinanceData(ss, withoutInvestors) {
   var settings = gayatriGetSheetData(ss, 'SG_FinanceSettings');
   var openingAsOf = settings.length && settings[0].openingAsOf ? String(settings[0].openingAsOf) : '2026-12-08';
   var accountingCutoff = settings.length && settings[0].accountingCutoff ? String(settings[0].accountingCutoff) : openingAsOf;
@@ -2012,10 +2017,10 @@ function gayatriGetFinanceData(ss) {
       studentReceiptReferences: gayatriGetSheetData(ss, 'SG_FeeReceiptRefs'),
       feeTransactions: transactions,
       booksCollections: gayatriGetSheetData(ss, 'SG_BooksDressHistory'),
-      entries: gayatriGetSheetData(ss, 'SG_FinanceEntries'),
-      forecasts: gayatriGetSheetData(ss, 'SG_Forecasts'),
-      auditHistory: gayatriGetSheetData(ss, 'SG_FinanceAudit'),
-      importBatches: gayatriGetSheetData(ss, 'SG_FinanceImportBatches'),
+      entries: gayatriGetSheetData(ss, 'SG_FinanceEntries').filter(function(row) { return !withoutInvestors || PRINCIPAL_ENTRY_TYPES.indexOf(String(row.entryType || '')) >= 0; }),
+      forecasts: withoutInvestors ? [] : gayatriGetSheetData(ss, 'SG_Forecasts'),
+      auditHistory: withoutInvestors ? [] : gayatriGetSheetData(ss, 'SG_FinanceAudit'),
+      importBatches: withoutInvestors ? [] : gayatriGetSheetData(ss, 'SG_FinanceImportBatches'),
       hasOpeningData: !!ss.getSheetByName('SG_FeeOpening') && ss.getSheetByName('SG_FeeOpening').getLastRow() > 1,
       serverTime: new Date().toISOString()
     },

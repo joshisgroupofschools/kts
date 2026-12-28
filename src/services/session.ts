@@ -53,6 +53,6 @@ export function saveDeviceToken(school: SchoolId, token: string) {
 }
 
 /** Kakatiya reports open for management only. Sri Gayatri has its own three roles. */
-export function canSeeReports(role: AccessRole) { return role !== 'STAFF' && role !== 'PRINCIPAL'; }
-export function canChangeRecords(role: AccessRole) { return role === 'STAFF' || role === 'MANAGEMENT' || role === 'MANAGEMENT_EDIT'; }
+export function canSeeReports(role: AccessRole) { return role !== 'STAFF'; }
+export function canChangeRecords(role: AccessRole) { return role !== 'MANAGEMENT_VIEW'; }
 export function isManagement(role: AccessRole) { return role === 'MANAGEMENT' || role === 'MANAGEMENT_EDIT'; }

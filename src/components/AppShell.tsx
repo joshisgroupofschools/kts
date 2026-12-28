@@ -43,7 +43,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
 
   const pages: Item[] = [
     { key: 'LEDGER', view: 'LEDGER', label: 'Students', icon: Users },
-    ...(role !== 'PRINCIPAL' ? [{ key: 'RECEIPTS', view: 'RECEIPTS' as AppView, label: 'Receipts', icon: Receipt, badge: props.todaysReceipts }] : []),
+    { key: 'RECEIPTS', view: 'RECEIPTS', label: 'Receipts', icon: Receipt, badge: props.todaysReceipts },
     ...(canSeeReports(role) || role === 'STAFF' ? [{ key: 'ANALYTICS', view: 'ANALYTICS' as AppView, label: 'Reports', icon: BarChart3 }] : []),
     ...(gayatri && role !== 'PRINCIPAL' ? [{ key: 'SRI_GAYATRI_FINANCE', view: 'SRI_GAYATRI_FINANCE' as AppView, label: 'Finance', icon: BookOpen }] : []),
     ...(gayatri ? [{ key: 'SCHOOL_ACCOUNTS', view: 'SCHOOL_ACCOUNTS' as AppView, label: 'School expenses', icon: Wallet }] : [
@@ -57,7 +57,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
       { key: 'bulk', label: 'Add many from Excel', icon: Upload, onClick: props.onBulkUpload },
     ] : []),
     ...(canChange && !gayatri ? [{ key: 'class', label: 'Class fees', icon: Tags, onClick: props.onClassFees }] : []),
-    ...(props.duplicateReceipts > 0 && role !== 'PRINCIPAL' ? [{ key: 'FLAGGED_RECEIPTS', view: 'FLAGGED_RECEIPTS' as AppView, label: 'Shared receipts', icon: CopyCheck, badge: props.duplicateReceipts }] : []),
+    ...(props.duplicateReceipts > 0 ? [{ key: 'FLAGGED_RECEIPTS', view: 'FLAGGED_RECEIPTS' as AppView, label: 'Shared receipts', icon: CopyCheck, badge: props.duplicateReceipts }] : []),
     ...(canChange ? [{ key: 'settings', label: 'Settings', icon: Settings, onClick: props.onSettings }] : []),
     ...(canChange && !gayatri ? [
       { key: 'backup', label: 'Save a backup file', icon: Download, onClick: props.onBackup },
