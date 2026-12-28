@@ -160,7 +160,8 @@ assert.equal(owner('setPasscodes', { passcodes: [
   { school: 'KAKATIYA', role: 'STAFF', pin: '4101' }, { school: 'KAKATIYA', role: 'MANAGEMENT', pin: '4102' },
   { school: 'SRI_GAYATRI', role: 'MANAGEMENT_EDIT', pin: '4201' }, { school: 'SRI_GAYATRI', role: 'MANAGEMENT_VIEW', pin: '4202' }, { school: 'SRI_GAYATRI', role: 'PRINCIPAL', pin: '4203' },
 ] }).success, true);
-assert.ok(![...properties.values()].some((value) => /"pin"|4101/.test(value)), 'passcodes are not stored as text');
+// Salts and hashes are random and can hold any four digits, so leave them out.
+assert.ok(![...properties.values()].some((value) => /"pin"|4101/.test(String(value).replace(/[A-Za-z0-9+/=_-]{24,}/g, ''))), 'passcodes are not stored as text');
 assert.equal(owner('require', { required: true }).data.required, true);
 for (const refused of [post('getBootstrapData'), post('getChanges', { since: revision() }), post('cancelPayment', { transactionId: 't1' }), get({ action: 'getBootstrapData' }), post('getBootstrapData', { sessionToken: 'a.b' })]) assert.equal(refused.authRequired, true);
 assert.equal(post('getEdunidhiFollowupSnapshot', { accessToken: exportKey }).success, true, 'Edunidhi keeps its own key');
