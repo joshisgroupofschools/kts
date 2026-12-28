@@ -32,7 +32,7 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-const timeOf = (value?: string) => value ? new Date(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '';
+const timeOf = (value?: string) => value ? new Date(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }) : '';
 
 export const AppShell: React.FC<AppShellProps> = (props) => {
   const { schoolId, role, activeView, onOpenView, asOfDate, onChangeDate, sync, onUpdate, onLogout } = props;
