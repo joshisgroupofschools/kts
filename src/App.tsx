@@ -831,7 +831,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
         {notice && <div role="status" className="no-print mb-3 flex items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm font-semibold text-sky-900"><span>{notice}</span><button type="button" onClick={() => setNotice('')} className="min-h-9 cursor-pointer rounded-lg px-3 font-bold hover:bg-sky-100">Close</button></div>}
         {syncError && hasCachedOperationalData && (
           <div role="alert" className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900">
-            <span>Showing saved records{lastSyncTime ? ` from ${new Date(lastSyncTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })}` : ''}. New entries are paused until the latest records open.</span>
+            <span>Showing saved records{lastSyncTime ? ` from ${new Date(lastSyncTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Asia/Kolkata' })}` : ''}. New entries are paused until the latest records open.</span>
             <button type="button" onClick={() => void refreshFromSheets(true)} disabled={isSyncing} className="min-h-9 cursor-pointer rounded-lg bg-amber-900 px-4 font-bold text-white disabled:opacity-60">{isSyncing ? 'Trying…' : 'Try again'}</button>
           </div>
         )}
