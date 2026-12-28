@@ -1,12 +1,12 @@
-import { EMBEDDED } from './embed';
+import { EMBEDDED, EMBED_SCHOOL } from './embed';
 
 export type SchoolId = 'KAKATIYA' | 'SRI_GAYATRI';
 export type AccessRole = 'STAFF' | 'MANAGEMENT' | 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL';
 export interface Session { schoolId: SchoolId; role: AccessRole; token: string }
 
-// Inside Edunidhi only Sri Gayatri opens. Edunidhi puts the sign-in here before
-// it opens this page, so nobody types a second passcode.
-const SESSION_KEY = EMBEDDED ? 'kts_session_edunidhi' : 'kts_session';
+// Edunidhi puts the sign-in of the school here before it opens this page, so
+// nobody types a second passcode. Each school has its own.
+const SESSION_KEY = !EMBEDDED ? 'kts_session' : EMBED_SCHOOL === 'KAKATIYA' ? 'kts_session_edunidhi_kakatiya' : 'kts_session_edunidhi';
 const SCHOOL_KEY = 'sfc_active_school';
 export const SIGN_IN_AGAIN_EVENT = 'kts-sign-in-again';
 
@@ -17,7 +17,7 @@ export function getSession(): Session | null {
   if (current !== undefined) return current;
   try {
     const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
-    current = saved && saved.token && saved.role && saved.schoolId && (!EMBEDDED || saved.schoolId === 'SRI_GAYATRI') ? saved as Session : null;
+    current = saved && saved.token && saved.role && saved.schoolId && (!EMBEDDED || saved.schoolId === EMBED_SCHOOL) ? saved as Session : null;
   } catch { current = null; }
   return current;
 }
@@ -35,7 +35,7 @@ export function clearSession() {
 }
 
 export function getLastSchool(): SchoolId {
-  if (EMBEDDED) return 'SRI_GAYATRI';
+  if (EMBEDDED) return EMBED_SCHOOL;
   try { return localStorage.getItem(SCHOOL_KEY) === 'SRI_GAYATRI' ? 'SRI_GAYATRI' : 'KAKATIYA'; } catch { return 'KAKATIYA'; }
 }
 

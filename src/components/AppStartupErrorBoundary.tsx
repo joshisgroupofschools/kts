@@ -22,6 +22,7 @@ export class AppStartupErrorBoundary extends Component<Props, State> {
       localStorage.setItem('sfc_sg_sfc_current_view', 'LEDGER');
       sessionStorage.removeItem('kts_session');
       sessionStorage.removeItem('kts_session_edunidhi');
+      sessionStorage.removeItem('kts_session_edunidhi_kakatiya');
     } catch {
       // Keep the visible recovery action available even if browser storage is blocked.
     }

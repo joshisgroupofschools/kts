@@ -244,12 +244,13 @@ function principalMayChange_(ss, action, payload) {
 
 // Ten wrong passcodes stop new attempts for fifteen minutes. A computer that
 // signed in before has its own count, so a stranger cannot lock the office out.
-// Edunidhi has already checked its own passcode, so its server can open Sri
-// Gayatri for that person. Only these two roles, and never Kakatiya.
+// Edunidhi has already checked its own passcode, so its server can open the
+// school for that person. Kakatiya opens for management only.
+var EDUNIDHI_ROLES = { SRI_GAYATRI: ['MANAGEMENT_EDIT', 'PRINCIPAL'], KAKATIYA: ['MANAGEMENT'] };
 function openEdunidhiSession_(payload) {
   var supplied = String(payload.accessToken || ''), role = String(payload.role || '');
-  if (supplied.length < 32 || !sameText_(sha256_(supplied), EDUNIDHI_EXPORT_KEY_SHA256) || ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI' || ['MANAGEMENT_EDIT', 'PRINCIPAL'].indexOf(role) < 0) return failure_('Edunidhi sign-in denied.');
-  var config = accessConfig_(), user = accessUser_(config, 'SRI_GAYATRI', role);
+  if (supplied.length < 32 || !sameText_(sha256_(supplied), EDUNIDHI_EXPORT_KEY_SHA256) || EDUNIDHI_ROLES[ACTIVE_SCHOOL_ID].indexOf(role) < 0) return failure_('Edunidhi sign-in denied.');
+  var config = accessConfig_(), user = accessUser_(config, ACTIVE_SCHOOL_ID, role);
   if (!config.secret || !user) return failure_('Sign-in is not set up yet.');
   return createJsonResponse({ success: true, data: { schoolId: user.school, role: user.role, sessionToken: sessionToken_(config, user) }, serverTime: new Date().toISOString() });
 }
@@ -540,12 +541,13 @@ function getSheetDataAsJson(sheet) {
 
 function upsertRows(sheet, idColumnIndex, rows) {
   if (!rows || rows.length === 0) return;
-  var data = sheet.getDataRange().getValues();
-  var headers = data[0];
+  // Only the headings and the ID column are read, not the whole tab.
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var ids = sheet.getRange(1, idColumnIndex, sheet.getLastRow(), 1).getValues();
   var idToRowIndex = {};
 
-  for (var r = 1; r < data.length; r++) {
-    var idVal = String(parseRowValue(data[r][idColumnIndex - 1])).trim();
+  for (var r = 1; r < ids.length; r++) {
+    var idVal = String(parseRowValue(ids[r][0])).trim();
     if (idVal) {
       idToRowIndex[idVal] = r + 1; // 1-based row index in sheet
     }
@@ -1976,7 +1978,9 @@ function gayatriFindBySourceKey(rows, sourceKey) {
 
 function gayatriSyncOnlineHandover(ss, source) {
   if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI' || !source || !source.sourceKey) return;
-  ensureGayatriFinanceSheets(ss);
+  // The headings change only with a new version, so they are not checked for every receipt.
+  var cache = CacheService.getScriptCache();
+  if (!ss.getSheetByName('SG_FinanceEntries') || !cache.get('sg_finance_tabs_v43')) { ensureGayatriFinanceSheets(ss); cache.put('sg_finance_tabs_v43', '1', 21600); }
     var sheet=ss.getSheetByName('SG_FinanceEntries'), rows=getSheetDataAsJson(sheet), key=String(source.sourceKey);
   var current=gayatriFindBySourceKey(rows,key), now=new Date().toISOString();
   if ((!Number(source.amount)||Number(source.amount)<=0) && !current) return;
