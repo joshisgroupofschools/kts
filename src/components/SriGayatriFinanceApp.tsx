@@ -151,7 +151,7 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
   };
 }
 
-export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', initialSection = 'accounts' }: { accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'; initialSection?: 'accounts' | 'expenses' }) {
+export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', initialSection = 'accounts' }: { accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'; initialSection?: 'accounts' | 'collections' | 'expenses' }) {
   const [data, setData] = useState<GayatriFinanceData>(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);

@@ -183,10 +183,15 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     }, 'LEDGER', 'saved page');
   });
   const [notice, setNotice] = useState('');
+  // Sri Gayatri has one Reports page with these parts.
+  const [reportPart, setReportPart] = useState<'fees' | 'collections' | 'accounts'>('fees');
   const handleSetCurrentView = (view: AppView) => {
     if (activeSchoolId === 'SRI_GAYATRI') {
       const allowedViews: AppView[] = ['LEDGER', 'RECEIPTS', 'ANALYTICS', 'FLAGGED_RECEIPTS', 'SRI_GAYATRI_FINANCE', 'SCHOOL_ACCOUNTS'];
       if (!allowedViews.includes(view)) return;
+      // Finance is now a part of Reports. An older page may still ask for it.
+      setReportPart(view === 'SRI_GAYATRI_FINANCE' ? 'collections' : 'fees');
+      if (view === 'SRI_GAYATRI_FINANCE') view = 'ANALYTICS';
     }
     setCurrentView(view);
     window.scrollTo(0, 0);
@@ -801,6 +806,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     if (activeModal === 'NONE') { setFormOnly(false); tellEdunidhi('closed'); } else tellEdunidhi('shown');
   }, [formOnly, activeModal]);
 
+  const showsSchoolMoney = activeSchoolId === 'SRI_GAYATRI' && currentView === 'ANALYTICS' && reportPart !== 'fees';
   const reportsLocked = activeSchoolId === 'KAKATIYA' && !canSeeReports(role);
   const openReceipt = (transaction: PaymentTransaction) => {
     setActiveReceiptBalanceSnapshot(null);
@@ -816,6 +822,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
         role={role}
         schoolName={safeSchoolProfile.schoolName}
         activeView={currentView}
+        hideDate={showsSchoolMoney}
         onOpenView={handleSetCurrentView}
         asOfDate={asOfDate}
         onChangeDate={setAsOfDate}
@@ -840,15 +847,22 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
             <button type="button" onClick={() => void refreshFromSheets(true)} disabled={isSyncing} className="min-h-9 cursor-pointer rounded-lg bg-amber-900 px-4 font-bold text-white disabled:opacity-60">{isSyncing ? 'Trying…' : 'Try again'}</button>
           </div>
         )}
-        {!isOnline && !hasCachedOperationalData && currentView !== 'SRI_GAYATRI_FINANCE' && currentView !== 'SCHOOL_ACCOUNTS' ? (
+        {!isOnline && !hasCachedOperationalData && !showsSchoolMoney && currentView !== 'SCHOOL_ACCOUNTS' ? (
           <section role={isInitialLoading || isSyncing ? 'status' : 'alert'} aria-live="polite" className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
             <h2 className="text-lg font-bold text-slate-900">{isInitialLoading || isSyncing ? 'Opening student records…' : 'Student records could not be opened'}</h2>
             <p className="mt-1 text-sm text-slate-600">{isInitialLoading || isSyncing ? 'The first time on a computer takes about 30 seconds. After that it opens at once.' : syncError || 'Check the internet and try again.'}</p>
             {!isInitialLoading && !isSyncing && <button type="button" onClick={() => void refreshFromSheets(true)} className="mt-4 min-h-10 cursor-pointer rounded-lg bg-emerald-700 px-5 text-sm font-bold text-white">Try again</button>}
           </section>
         ) : <React.Suspense fallback={<div role="status" className="min-h-48 rounded-2xl border border-slate-200 bg-white p-6 text-sm font-semibold text-slate-600">Opening this page…</div>}>
-        {(currentView === 'SRI_GAYATRI_FINANCE' || currentView === 'SCHOOL_ACCOUNTS') && activeSchoolId === 'SRI_GAYATRI' ? (
-          <SriGayatriFinanceApp key={currentView} accessRole={role as 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'} initialSection={currentView === 'SCHOOL_ACCOUNTS' ? 'expenses' : 'accounts'} />
+        {currentView === 'ANALYTICS' && activeSchoolId === 'SRI_GAYATRI' && (
+          <nav aria-label="Reports" className="no-print mb-4 flex flex-wrap gap-1.5">
+            {([['fees', 'Student fees'], ['collections', 'Collections'], ...(role === 'PRINCIPAL' ? [] : [['accounts', 'Accounts and investors']])] as [typeof reportPart, string][]).map(([part, label]) => (
+              <button key={part} type="button" aria-current={reportPart === part ? 'page' : undefined} onClick={() => setReportPart(part)} className={`min-h-10 cursor-pointer rounded-lg px-4 text-sm font-bold ${reportPart === part ? 'bg-emerald-700 text-white' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>{label}</button>
+            ))}
+          </nav>
+        )}
+        {(showsSchoolMoney || currentView === 'SCHOOL_ACCOUNTS') && activeSchoolId === 'SRI_GAYATRI' ? (
+          <SriGayatriFinanceApp key={currentView} accessRole={role as 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'} initialSection={currentView === 'SCHOOL_ACCOUNTS' ? 'expenses' : reportPart === 'accounts' ? 'accounts' : 'collections'} />
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}

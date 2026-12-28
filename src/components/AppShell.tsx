@@ -14,6 +14,8 @@ interface AppShellProps {
   role: AccessRole;
   schoolName: string;
   activeView: AppView;
+  /** The page has its own date. */
+  hideDate?: boolean;
   onOpenView: (view: AppView) => void;
   asOfDate: string;
   onChangeDate: (date: string) => void;
@@ -45,7 +47,6 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
     { key: 'LEDGER', view: 'LEDGER', label: 'Students', icon: Users },
     { key: 'RECEIPTS', view: 'RECEIPTS', label: 'Receipts', icon: Receipt, badge: props.todaysReceipts },
     ...(canSeeReports(role) || role === 'STAFF' ? [{ key: 'ANALYTICS', view: 'ANALYTICS' as AppView, label: 'Reports', icon: BarChart3 }] : []),
-    ...(gayatri ? [{ key: 'SRI_GAYATRI_FINANCE', view: 'SRI_GAYATRI_FINANCE' as AppView, label: 'Finance', icon: BookOpen }] : []),
     ...(gayatri ? [{ key: 'SCHOOL_ACCOUNTS', view: 'SCHOOL_ACCOUNTS' as AppView, label: 'School expenses', icon: Wallet }] : [
       { key: 'CASH_EXPENSES', view: 'CASH_EXPENSES' as AppView, label: 'Cash expenses', icon: Wallet },
       { key: 'CASH_CLOSING', view: 'CASH_CLOSING' as AppView, label: 'Accounts closing', icon: BookOpen },
@@ -67,7 +68,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
   ];
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuLeft, setMenuLeft] = useState(0);
-  const showDate = activeView !== 'SRI_GAYATRI_FINANCE' && activeView !== 'SCHOOL_ACCOUNTS';
+  const showDate = !props.hideDate && activeView !== 'SCHOOL_ACCOUNTS';
   const schoolName = gayatri ? 'Sri Gayatri School' : 'Kakatiya School';
 
   useEffect(() => {
