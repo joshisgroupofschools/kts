@@ -39,7 +39,7 @@ export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transacti
   const [fromDate, setFromDate] = useState(startDate);
   const [toDate, setToDate] = useState(startDate);
   const [search, setSearch] = useState('');
-  const [mode, setMode] = useState<'ALL' | 'Cash' | 'UPI' | 'Other'>('ALL');
+  const [mode, setMode] = useState<'ALL' | 'Cash' | 'UPI' | 'Link Payment' | 'Other'>('ALL');
   const [onlyPending, setOnlyPending] = useState(false);
   const [saving, setSaving] = useState('');
   const [error, setError] = useState('');
@@ -81,7 +81,7 @@ export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transacti
 
   const query = search.trim().toLowerCase();
   const shown = rows.filter(({ tx, done }) => (!onlyPending || !done)
-    && (mode === 'ALL' || (mode === 'Other' ? tx.paymentMode !== 'Cash' && tx.paymentMode !== 'UPI' : tx.paymentMode === mode))
+    && (mode === 'ALL' || (mode === 'Other' ? !['Cash', 'UPI', 'Link Payment'].includes(tx.paymentMode) : tx.paymentMode === mode))
     && (!query || [tx.studentName, tx.studentRollNo, tx.studentClass, tx.receiptNo, tx.referenceNo].some((value) => String(value || '').toLowerCase().includes(query))));
 
   const closeKey = oneDay ? start : `${start}_to_${end}`;
@@ -119,7 +119,7 @@ export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transacti
       <section className="rounded-2xl border border-slate-200 bg-white">
         <div className="no-print flex flex-wrap items-center gap-2 border-b border-slate-200 p-3">
           <div className="relative w-full sm:w-64"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input type="search" aria-label="Search receipts" placeholder="Name, class or receipt no" value={search} onChange={(event) => setSearch(event.target.value)} className="field-input" style={{ paddingLeft: '2.25rem' }} /></div>
-          <select aria-label="Payment mode" value={mode} onChange={(event) => setMode(event.target.value as typeof mode)} className="min-h-10 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-700"><option value="ALL">Cash and online</option><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Other">Other</option></select>
+          <select aria-label="Payment mode" value={mode} onChange={(event) => setMode(event.target.value as typeof mode)} className="min-h-10 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-700"><option value="ALL">Cash and online</option><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Link Payment">Link payment</option><option value="Other">Other</option></select>
           {!readOnly && <button type="button" aria-pressed={onlyPending} onClick={() => setOnlyPending((value) => !value)} className={`min-h-10 cursor-pointer rounded-lg border px-3 text-sm font-semibold ${onlyPending ? 'border-amber-600 bg-amber-100 text-amber-950' : 'border-slate-300 bg-white text-slate-700'}`}>Slip or card pending ({pending})</button>}
           {!readOnly && <div className="ml-auto">{closed
             ? <button type="button" disabled={!!saving || !isDataCurrent} onClick={() => run('close', () => onReopenDay(closeKey))} className="min-h-10 cursor-pointer rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 disabled:opacity-50">{saving === 'close' ? 'Opening…' : 'Open this day again'}</button>

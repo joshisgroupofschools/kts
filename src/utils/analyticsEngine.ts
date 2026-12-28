@@ -24,7 +24,7 @@ export const MONTH_WISE_OUTSTANDING_ORDER: Array<{
 
 const isSplit = (p: PaymentTransaction) => Number(p.cashAmount || 0) + Number(p.onlineAmount || 0) > 0;
 export const cashPart = (p: PaymentTransaction): number => isSplit(p) ? Number(p.cashAmount || 0) : p.paymentMode === 'Cash' ? Number(p.amount || 0) : 0;
-export const onlinePart = (p: PaymentTransaction): number => isSplit(p) ? Number(p.onlineAmount || 0) : p.paymentMode === 'UPI' ? Number(p.amount || 0) : 0;
+export const onlinePart = (p: PaymentTransaction): number => isSplit(p) ? Number(p.onlineAmount || 0) : p.paymentMode === 'UPI' || p.paymentMode === 'Link Payment' ? Number(p.amount || 0) : 0;
 
 export function computeSystemAnalytics(
   students: Student[],
