@@ -10,7 +10,7 @@ type EntryDraftKind = GayatriFinanceEntry['entryType'];
 
 interface Props {
   accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL';
-  initialSection?: 'accounts' | 'expenses';
+  initialSection?: 'accounts' | 'collections' | 'expenses';
   data: GayatriFinanceData;
   summary: GayatriFinanceSummary;
   statementDate: string;
@@ -72,16 +72,19 @@ function td(value: React.ReactNode, className = '') {
   return <td className={`border-b border-slate-100 px-3 py-2.5 align-top text-slate-700 ${className}`}>{value}</td>;
 }
 
+// The investor accounts open only for management, whatever was asked for.
+const firstSection = (asked: Props['initialSection'], canSeeAccounts: boolean): Section => asked === 'expenses' ? 'expenses' : asked === 'collections' || !canSeeAccounts ? 'collection-accounts' : 'accounts';
+
 export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialSection, data, summary, statementDate, onStatementDateChange, loading, connected, error, onRefresh, onAddEntry, onUpdateEntry, onCancelEntry, onSaveForecast, onPayForecast, onImport }: Props) {
   const canEdit = accessRole === 'MANAGEMENT_EDIT';
   const canSeeAccounts = accessRole !== 'PRINCIPAL';
   const canEditSchoolAccounts = canEdit || accessRole === 'PRINCIPAL';
   const PRINCIPAL_KINDS = ['SCHOOL_EXPENSE', 'REFUND', 'MISC_COLLECTION', 'BOOKS_COLLECTION'];
-  const [section, setSection] = useState<Section>(initialSection === 'expenses' ? 'expenses' : canSeeAccounts ? 'accounts' : 'collection-accounts');
+  const [section, setSection] = useState<Section>(firstSection(initialSection, canSeeAccounts));
   const [loadingLongerThanExpected, setLoadingLongerThanExpected] = useState(false);
   const waitingForOpeningRecords = loading && !data.studentOpening.length;
   useEffect(() => {
-    setSection(initialSection === 'expenses' ? 'expenses' : canSeeAccounts ? 'accounts' : 'collection-accounts');
+    setSection(firstSection(initialSection, canSeeAccounts));
   }, [initialSection, accessRole]);
   useEffect(() => {
     if (!waitingForOpeningRecords) {
@@ -376,12 +379,6 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
     <TableShell><thead><tr>{['S.No.','Date',handovers ? 'Given to' : 'Particulars', ...(handovers ? ['Payment mode'] : []),'Amount',allowEdit ? 'Actions' : 'Status'].map(th)}</tr></thead><tbody>{rows.map((entry, index) => <tr key={entry.id} className={entry.isCancelled ? 'bg-rose-50/70 text-rose-700' : ''}>{td(index + 1)}{td(displayDate(entry.date))}{td(handovers ? investorDisplay(entry.investor) : rowParticular(entry))}{handovers && td(entry.channel)}{td(rupees(entry.amount),'font-bold tabular-nums')}{td(allowEdit ? entryActions(entry, true) : entry.isCancelled ? 'Cancelled' : 'Active', entry.isCancelled ? 'font-semibold text-rose-700' : 'text-slate-500')}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-bold"><td colSpan={handovers ? 4 : 3} className="px-3 py-2 text-right">{expenseSearch || dateFrom || dateTo || expenseCategoryFilter !== 'ALL' ? 'Filtered total' : 'Total'}</td><td className="px-3 py-2 text-right tabular-nums">{rupees(amountTotal(rows))}</td><td /></tr></tfoot></TableShell>
   </section>;
 
-  // School expenses is a page of its own. The principal's Finance page has the
-  // collections; only management also has the investor accounts.
-  const tabs: Array<{ id: Section; label: string; icon: React.ElementType }> = initialSection === 'expenses' || !canSeeAccounts ? [] : [
-    { id: 'accounts', label: 'Accounts and investors', icon: Landmark },
-    { id: 'collection-accounts', label: 'Collections', icon: BookOpen },
-  ];
   const monthStart = `${cutoffDate.slice(0, 7)}-01`;
   const sumOf = (types: string[], from = '') => cutoffEntries.filter((entry) => types.includes(entry.entryType) && !entry.isCancelled && (!from || String(entry.date || '') >= from)).reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
   const tabCards = (cards: Array<[string, string, string, string]>) => <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 xl:grid-cols-4">{cards.map(([label, value, note, edge]) => <div key={label} className="work-card" style={{ '--edge': edge } as React.CSSProperties}><strong>{label}</strong><b className="block">{value}</b>{note && <small>{note}</small>}</div>)}</div>;
@@ -391,7 +388,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
     <div className="w-full min-w-0 space-y-4">
       <header>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h1 className="text-xl font-extrabold tracking-tight">{initialSection === 'expenses' ? 'School expenses' : 'Finance'}</h1><p className="text-sm text-slate-500">{connected ? `Up to ${formatDateOnly(cutoffDate, 'short')}` : loading ? 'Opening the latest figures…' : 'Not updated'}</p></div>
+          <div><h1 className="text-xl font-extrabold tracking-tight">{section === 'expenses' ? 'School expenses' : section === 'accounts' ? 'Accounts and investors' : 'Collections'}</h1><p className="text-sm text-slate-500">{connected ? `Up to ${formatDateOnly(cutoffDate, 'short')}` : loading ? 'Opening the latest figures…' : 'Not updated'}</p></div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700">Show up to<input type="date" value={cutoffDate} min={data.openingAsOf} onChange={(event) => onStatementDateChange(event.target.value)} className="bg-transparent font-bold text-slate-900 outline-none" /></label>
             <button type="button" onClick={onRefresh} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</button>
@@ -399,11 +396,6 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
         </div>
         {error && <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{error}</div>}
       </header>
-
-      {tabs.length > 0 && <nav aria-label="Finance pages" className="flex flex-wrap gap-1.5">
-        {tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={section === id ? 'page' : undefined} onClick={() => setSection(id)} className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-4 text-sm font-bold ${section === id ? 'bg-emerald-700 text-white' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}><Icon className="h-4 w-4" />{label}</button>)}
-      </nav>}
-
 
       {waitingForOpeningRecords ? (
         <section role="status" className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
