@@ -341,10 +341,22 @@ function getEdunidhiFollowupSnapshot_(payload) {
     var rows = function(tab) { return getSheetDataAsJson(ss.getSheetByName(tab)); };
     var students = pickFields_(rows(TAB_NAMES.STUDENTS), ['id', 'rollNo', 'name', 'classId', 'className', 'section', 'parentName', 'phone', 'altPhone', 'isActive', 'permissionExpiresAt', 'manualCategoryOverride']);
     if (!students.length) return failure_('The source school roster is empty; no snapshot was returned.');
-    var allocated = {};
-    rows(TAB_NAMES.PAYMENT_ALLOCATIONS).forEach(function(row) { allocated[row.transactionId] = (allocated[row.transactionId] || 0) + Number(row.allocatedAmount || 0); });
+    var installmentRows = rows(TAB_NAMES.INSTALLMENTS), feeHeads = {}, feeMonths = {}, allocated = {}, paidFor = {};
+    installmentRows.forEach(function(row) { feeHeads[row.id] = row.headName;
+      var month = /^\d{4}-(\d{2})-\d{2}/.exec(String(row.dueDate || ''));
+      if (month && Number(row.totalInstallments) > 1) feeMonths[row.id] = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(month[1]) - 1];
+    });
+    rows(TAB_NAMES.PAYMENT_ALLOCATIONS).forEach(function(row) {
+      allocated[row.transactionId] = (allocated[row.transactionId] || 0) + Number(row.allocatedAmount || 0);
+      // What the receipt was paid for: "School Tuition Fee (Aug, Sep)".
+      var head = String(row.headName || feeHeads[row.installmentId] || '').trim();
+      if (!(Number(row.allocatedAmount) > 0) || !head) return;
+      var heads = paidFor[row.transactionId] || (paidFor[row.transactionId] = {}), months = heads[head] || (heads[head] = []);
+      if (feeMonths[row.installmentId] && months.indexOf(feeMonths[row.installmentId]) < 0) months.push(feeMonths[row.installmentId]);
+    });
+    var paidForText = function(heads) { return Object.keys(heads || {}).map(function(head) { return head + (heads[head].length ? ' (' + heads[head].join(', ') + ')' : ''); }).join(', '); };
     var transactions = pickFields_(rows(TAB_NAMES.TRANSACTIONS), ['id', 'receiptNo', 'studentId', 'studentName', 'studentRollNo', 'studentClass', 'date', 'amount', 'paymentMode', 'isCancelled', 'status', 'permissionDate', 'slipGiven', 'permissionUpdated']);
-    transactions.forEach(function(row) { row.allocatedAmount = allocated[row.id] || 0; });
+    transactions.forEach(function(row) { row.allocatedAmount = allocated[row.id] || 0; row.paidFor = paidForText(paidFor[row.id]); });
     var settings = rows(TAB_NAMES.SETTINGS), academicYear = '';
     try { academicYear = JSON.parse(settings[0].schoolProfileJson).academicYear || ''; } catch (ignoredProfile) {}
     return createJsonResponse({
@@ -352,7 +364,7 @@ function getEdunidhiFollowupSnapshot_(payload) {
       data: {
         schemaVersion: 1, schoolId: ACTIVE_SCHOOL_ID, revision: revision, syncedAt: new Date().toISOString(), academicYear: academicYear, students: students,
         structures: pickFields_(rows(TAB_NAMES.FEE_STRUCTURES), ['id', 'studentId', 'headName', 'actualFee', 'committedFee', 'concession', 'isSpotFee', 'installmentsCount']),
-        installments: pickFields_(rows(TAB_NAMES.INSTALLMENTS), ['id', 'feeStructureId', 'studentId', 'headName', 'installmentName', 'installmentNumber', 'totalInstallments', 'amount', 'dueDate', 'paidAmount', 'balanceAmount', 'status']),
+        installments: pickFields_(installmentRows, ['id', 'feeStructureId', 'studentId', 'headName', 'installmentName', 'installmentNumber', 'totalInstallments', 'amount', 'dueDate', 'paidAmount', 'balanceAmount', 'status']),
         transactions: transactions
       },
       message: 'Read-only follow-up snapshot.', serverTime: new Date().toISOString()

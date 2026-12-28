@@ -1,4 +1,4 @@
-export type PaymentMode = 'Cash' | 'UPI' | 'Cheque' | 'Bank Transfer' | 'Draft' | 'Other';
+export type PaymentMode = 'Cash' | 'UPI' | 'Link Payment' | 'Cheque' | 'Bank Transfer' | 'Draft' | 'Other';
 
 export type StatusCategory = 'STRONG_GREEN' | 'LIGHT_GREEN' | 'LIGHT_YELLOW' | 'LIGHT_RED' | 'STRONG_RED';
 
