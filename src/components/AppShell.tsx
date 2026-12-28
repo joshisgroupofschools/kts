@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BarChart3, BookOpen, ChevronDown, CopyCheck, Download, HelpCircle, LogOut, Menu, Receipt, RefreshCw, Settings, Tags, Upload, UserPlus, Users, Wallet, X } from 'lucide-react';
+import { BarChart3, BookOpen, ChevronDown, CopyCheck, Download, HelpCircle, Link2, LogOut, Menu, Receipt, RefreshCw, Settings, Tags, Upload, UserPlus, Users, Wallet, X } from 'lucide-react';
 import type { AppView } from '../types';
 import { EMBEDDED } from '../services/embed';
 import type { AccessRole, SchoolId } from '../services/session';
@@ -50,6 +50,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
     ...(gayatri ? [{ key: 'SCHOOL_ACCOUNTS', view: 'SCHOOL_ACCOUNTS' as AppView, label: 'School expenses', icon: Wallet }] : [
       { key: 'CASH_EXPENSES', view: 'CASH_EXPENSES' as AppView, label: 'Cash expenses', icon: Wallet },
       { key: 'CASH_CLOSING', view: 'CASH_CLOSING' as AppView, label: 'Accounts closing', icon: BookOpen },
+      { key: 'LINK_PAYMENTS', view: 'LINK_PAYMENTS' as AppView, label: 'Link payments', icon: Link2 },
     ]),
   ];
   const tools: Item[] = [
@@ -68,7 +69,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
   ];
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuLeft, setMenuLeft] = useState(0);
-  const showDate = !props.hideDate && activeView !== 'SCHOOL_ACCOUNTS';
+  const showDate = !props.hideDate && activeView !== 'SCHOOL_ACCOUNTS' && activeView !== 'LINK_PAYMENTS';
   const schoolName = gayatri ? 'Sri Gayatri School' : 'Kakatiya School';
 
   useEffect(() => {
@@ -114,14 +115,14 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
 
           <nav aria-label="Pages" className="ml-1 hidden items-center lg:flex">
             {pages.map((item) => { const active = item.view === activeView; return (
-              <button key={item.key} type="button" aria-current={active ? 'page' : undefined} onClick={() => open(item)} className={`flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-sm font-bold xl:px-3 ${active ? 'bg-emerald-50 text-emerald-700' : 'text-slate-700 hover:bg-slate-100'}`}>{item.label}{badge(item)}</button>); })}
+              <button key={item.key} type="button" aria-current={active ? 'page' : undefined} onClick={() => open(item)} className={`${item.view === 'LINK_PAYMENTS' ? 'hidden min-[1340px]:flex' : 'flex'} h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-sm font-bold xl:px-3 ${active ? 'bg-emerald-50 text-emerald-700' : 'text-slate-700 hover:bg-slate-100'}`}>{item.label}{badge(item)}</button>); })}
             <button type="button" aria-expanded={showMore} onClick={(event) => { setMenuLeft(event.currentTarget.getBoundingClientRect().left - (menuRef.current?.getBoundingClientRect().left || 0)); setShowMore((value) => !value); }} className={`flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-sm font-bold xl:px-3 ${moreActive ? 'bg-emerald-50 text-emerald-700' : 'text-slate-700 hover:bg-slate-100'}`}>More<ChevronDown className="h-4 w-4" /></button>
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
             {asOfDate !== today && showDate && <button type="button" onClick={() => onChangeDate(today)} className="h-9 cursor-pointer whitespace-nowrap rounded-lg bg-amber-100 px-2.5 text-sm font-bold text-amber-900">Back to today</button>}
             {showDate && <span className="hidden lg:block">{dateField}</span>}
-            <div role="status" className={`hidden items-center gap-2 leading-tight ${showDate ? 'xl:flex' : 'lg:flex'}`}>
+            <div role="status" className={`hidden items-center gap-2 leading-tight xl:flex`}>
               <span className={`h-2 w-2 shrink-0 rounded-full ${sync.state === 'failed' ? 'bg-amber-500' : 'bg-emerald-600'} ${sync.state === 'busy' ? 'animate-pulse' : ''}`} />
               <span><span className="block whitespace-nowrap text-[13px] font-bold">{syncText}</span><span className="block whitespace-nowrap text-xs text-slate-500">{syncNote}</span></span>
             </div>
@@ -133,7 +134,11 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
           {showMore && (
             <div role="menu" aria-label="Menu" style={{ '--menu-left': `${menuLeft}px` } as React.CSSProperties} className="absolute inset-x-0 top-full max-h-[80vh] overflow-y-auto border-t border-slate-200 bg-white p-3 shadow-xl lg:inset-x-auto lg:left-[var(--menu-left)] lg:mt-1 lg:w-64 lg:rounded-xl lg:border lg:p-2">
               <div className="mb-2 grid grid-cols-1 gap-0.5 border-b border-slate-200 pb-2 min-[360px]:grid-cols-2 lg:hidden">{pages.map(renderMenuItem)}</div>
-              <div className="grid grid-cols-1 gap-0.5 min-[360px]:grid-cols-2 lg:grid-cols-1">{tools.map(renderMenuItem)}</div>
+              <div className="grid grid-cols-1 gap-0.5 min-[360px]:grid-cols-2 lg:grid-cols-1">
+                {/* A small laptop has no room for this page in the row above. */}
+                {pages.filter((item) => item.view === 'LINK_PAYMENTS').map((item) => <span key="narrow" className="hidden lg:max-[1339px]:block">{renderMenuItem(item)}</span>)}
+                {tools.map(renderMenuItem)}
+              </div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 lg:hidden">
                 {showDate ? <span className="flex items-center gap-2 text-sm font-semibold text-slate-600">Dues as on {dateField}</span> : <span />}
                 <button type="button" onClick={onLogout} className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-rose-200 px-3 text-sm font-bold text-rose-700"><LogOut className="h-4 w-4" />Log out</button>

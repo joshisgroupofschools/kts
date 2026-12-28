@@ -99,6 +99,14 @@ Use this page to review fees expected, fees collected, balances due, collections
 
 Open **Menu → Fee Receipt** to search receipts by date, review payment mode and amounts, reprint a receipt, send a payment confirmation, or handle a receipt correction if your login allows it. A receipt marked cancelled remains in the record for history and is excluded from active totals.
 
+## Link payments (Kakatiya)
+
+1. Open **Link payments**. Management turns online payment ON or OFF there. It starts OFF.
+2. **Settings** has the link for parents, the two addresses for Easebuzz, and the boxes for the Easebuzz key and salt.
+3. A payment proved by Easebuzz waits under **Make receipt**. Check the student and amount, then press **Acknowledge and make receipt** once.
+4. If a parent says paid but there is no proof, it waits under **Check on Easebuzz**. Open Easebuzz first, then fill its ID, amount and time.
+5. A payment without a clear student waits under **Student not clear**.
+
 ## If something seems wrong
 
 - **WhatsApp/SMS icons missing:** confirm there is an overdue fee and a valid mobile number. Payment confirmation links are in **Fee Receipt** after a payment is recorded.
