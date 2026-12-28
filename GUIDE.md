@@ -99,14 +99,14 @@ Use this page to review fees expected, fees collected, balances due, collections
 
 Open **Menu → Fee Receipt** to search receipts by date, review payment mode and amounts, reprint a receipt, send a payment confirmation, or handle a receipt correction if your login allows it. A receipt marked cancelled remains in the record for history and is excluded from active totals.
 
-## Link payments (Kakatiya)
+## Online payments (Kakatiya)
 
-1. Open **Link payments**. Management turns online payment ON or OFF there. It starts OFF.
-2. **Settings** has the link for parents, the two addresses for Easebuzz, and the boxes for the Easebuzz key and salt.
-3. **To do** has every new payment. If Easebuzz confirmed it, check the student and amount, then press **Make receipt**.
-4. If it says **Search this code on Easebuzz**, open Easebuzz first and search the code. Then press **Money received** or **Not received**.
-5. **Receipts made** has a WhatsApp button for each parent. The parent was told to expect an answer within 48 hours.
-6. After the first confirmed payment the Easebuzz key is locked. To change it, the owner first removes `LINKPAY_PROVED` in the Apps Script project settings.
+1. Open **Online payments**. Management turns it ON or OFF there. **Settings** has the link for parents.
+2. The software asks Easebuzz by itself. **Make receipt** shows only payments that Easebuzz confirmed.
+3. Search the Easebuzz ID in Easebuzz once more. If it shows Success, press **Make receipt** once. The receipt opens, ready to print. If fees are still due, the permission date opens after it.
+4. **Disputes** has parents whose money left the account but Easebuzz did not confirm it. Search the payment code in Easebuzz. If it is there, type the Easebuzz ID and make the receipt. If not, press **Not received**. Answer within 48 hours.
+5. **Receipts made** has Print and WhatsApp for the last 7 days. The parent can also open the receipt on the fees page.
+6. The Easebuzz key is locked after the first confirmed payment. To change it, the owner first removes `LINKPAY_PROVED` in the Apps Script project settings.
 
 ## If something seems wrong
 

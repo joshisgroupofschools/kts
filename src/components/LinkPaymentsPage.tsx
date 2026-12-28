@@ -1,13 +1,13 @@
-import { MessageCircle } from 'lucide-react';
+import { ExternalLink, MessageCircle, Printer } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_SCRIPT_WEBAPP_URL } from '../config';
 import { callAppsScriptAction } from '../services/googleSheetsRepository';
 
 interface Payment { id: string; ref: string; easepayid: string; state: string; verification: string; amount: number; asked: number; paidAt: string; mode: string; payerName: string; payerPhone: string; studentId: string; name: string; cls: string; admission: string; phone: string; balance: number; reason: string; matchedBy: string; twin: boolean; receiptNo: string; doneBy: string; doneAt: string; alert: string }
-interface Claim { ref: string; name: string; cls: string; admission: string; phone: string; amount: number; claimedAt: string; note: string }
+interface Claim { ref: string; name: string; cls: string; admission: string; phone: string; amount: number; claimedAt: string; note: string; said: string; checkedAt: string }
 interface Missed { ref: string; name: string; cls: string; phone: string; amount: number; claimedAt: string }
 interface Lists { on: boolean; keys: boolean; locked: boolean; missed: Missed[]; portal: string; ready: Payment[]; unmatched: Payment[]; claims: Claim[]; done: Payment[]; closed: Payment[] }
-type Tab = 'todo' | 'done' | 'setup';
+type Tab = 'todo' | 'disputes' | 'done' | 'setup';
 type Run = (action: string, body: object, good: (data: any) => string) => Promise<any>;
 
 const formatINR = (amount: number) => `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -17,72 +17,85 @@ const main = 'min-h-11 cursor-pointer rounded-lg bg-emerald-700 px-4 text-[15px]
 const day = (text: string) => { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d:\d\d))?/.exec(text || ''); return m ? `${m[3]}-${m[2]}-${m[1]}${m[4] ? `, ${m[4]}` : ''}` : ''; };
 const local = (iso: string) => iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).replace(/\//g, '-') : '';
 
-const Card: React.FC<{ title: string; tone?: 'good' | 'wait' | 'bad'; children: React.ReactNode }> = ({ title, tone = 'good', children }) => (
-  <article className="rounded-xl border border-slate-200 bg-white p-4">
-    <h3 className={`mb-2 inline-block rounded-md px-2 py-0.5 text-[13px] font-extrabold ${tone === 'good' ? 'bg-emerald-50 text-emerald-900' : tone === 'wait' ? 'bg-amber-50 text-amber-900' : 'bg-rose-50 text-rose-800'}`}>{title}</h3>
-    <div className="grid gap-x-6 gap-y-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">{children}</div>
-  </article>
-);
-const Warn: React.FC<{ children: React.ReactNode }> = ({ children }) => children ? <p role="alert" className="font-bold text-rose-700 md:col-span-2">{children}</p> : null;
-const Fact: React.FC<{ name: string; cls: string; amount: number; asked?: number; code: string; when: string }> = (p) => (
-  <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
-    <div className="min-w-0"><b className="block text-lg leading-tight">{p.name}</b><span className="text-sm text-slate-600">{p.cls}</span></div>
-    <b className="text-2xl font-extrabold tabular-nums">{formatINR(p.amount)}</b>
-    <div className="text-sm text-slate-600">{p.code && <>Code <b className="select-all text-[15px] text-slate-900">{p.code}</b><br /></>}{p.when}{p.asked && p.asked !== p.amount ? <b className="block text-rose-700">Asked {formatINR(p.asked)}</b> : null}</div>
-  </div>
-);
+const row = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 md:gap-x-5 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.6fr)_auto]';
+const icon = 'inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40';
+const Warn: React.FC<{ children: React.ReactNode }> = ({ children }) => children ? <p role="alert" className="text-sm font-bold text-rose-700 col-span-full">{children}</p> : null;
+const Who: React.FC<{ name: string; note: string }> = ({ name, note }) => <div className="min-w-0"><div className="font-bold">{name}</div><div className="text-sm text-slate-500">{note}</div></div>;
+const Money: React.FC<{ amount: number; note: string }> = ({ amount, note }) => <div className="max-w-44 text-right md:max-w-none md:text-left"><b className="text-base font-extrabold tabular-nums text-emerald-800">{formatINR(amount)}</b><div className="text-sm text-slate-500">{note}</div></div>;
+const CopyCode: React.FC<{ label: string; code: string; wide?: boolean }> = ({ label, code, wide }) => {
+  const [copied, setCopied] = useState(false);
+  return <div className={`flex min-w-0 items-center gap-2 ${wide ? 'col-span-full justify-between md:col-span-1 md:justify-start' : ''}`}><div className="min-w-0"><div className="text-xs font-semibold text-slate-500">{label}</div><b className="block select-all text-[15px] [overflow-wrap:anywhere]">{code || 'Not given'}</b></div>
+    {code && <button type="button" className="min-h-9 shrink-0 cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-bold text-slate-700 hover:bg-slate-50" onClick={async () => { try { await navigator.clipboard.writeText(code); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* the code can still be selected by hand */ } }}>{copied ? 'Copied' : 'Copy'}</button>}</div>;
+};
 // Opens WhatsApp with the message ready. The office presses send.
 const WhatsApp: React.FC<{ phone: string; text: string }> = ({ phone, text }) => /^[6-9]\d{9}$/.test(phone || '')
-  ? <a className={`${plain} inline-flex items-center gap-2`} href={`https://wa.me/91${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4 text-emerald-700" />WhatsApp</a> : <span className="text-sm text-slate-600">No mobile number</span>;
+  ? <a className={icon} title="Send on WhatsApp" aria-label="Send on WhatsApp" href={`https://wa.me/91${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4 text-emerald-700" /></a> : null;
 
-const ReadyCard: React.FC<{ p: Payment; run: Run; busy: boolean }> = ({ p, run, busy }) => {
-  const [error, setError] = useState(''), [twice, setTwice] = useState(false);
-  const note = p.state === 'RECEIPT_STARTED' ? 'The last try did not finish. Press again. It will not make a second receipt.' : p.twin ? 'The same amount came twice for this student. Check that both are real.' : p.amount > p.balance ? `Only ${formatINR(p.balance)} is left to pay. Management must decide first.` : '';
+const ReadyRow: React.FC<{ p: Payment; run: Run; busy: boolean }> = ({ p, run, busy }) => {
+  const [error, setError] = useState(''), [twice, setTwice] = useState(false), [making, setMaking] = useState(false);
+  const note = p.state === 'RECEIPT_STARTED' ? 'The last try did not finish. Press again. It will not make a second receipt.' : p.twin ? 'The same amount came twice for this student. Check that both are real.' : p.amount > p.balance ? `Only ${formatINR(p.balance)} is left to pay. Management must decide first.` : p.asked && p.asked !== p.amount ? `The page asked for ${formatINR(p.asked)}.` : '';
   const press = async () => {
-    setError('');
-    const result = await run('linkAcknowledge', { id: p.id, amount: p.amount, studentId: p.studentId, bothReal: twice }, (d) => `Receipt ${d.receiptNo} made for ${p.name}, ${formatINR(p.amount)}. Send it from Receipts made.`);
-    if (!result.success) { setError(result.error || ''); if (result.askTwice) setTwice(true); }
+    setError(''); setMaking(true);
+    const result = await run('linkAcknowledge', { id: p.id, amount: p.amount, studentId: p.studentId, bothReal: twice }, (d) => `Receipt ${d.receiptNo} made for ${p.name}, ${formatINR(p.amount)}.`);
+    if (!result.success) { setMaking(false); setError(result.error || ''); if (result.askTwice) setTwice(true); }
   };
   return (
-    <Card title={p.verification === 'EASEBUZZ' ? 'Money received. Easebuzz confirmed it' : 'Money received. The office confirmed it'}>
-      <Fact name={p.name} cls={p.cls} amount={p.amount} asked={p.asked} code={p.ref || p.easepayid} when={day(p.paidAt)} />
-      <button type="button" className={main} disabled={busy} onClick={press}>{twice ? 'Both are real. Make receipt' : 'Make receipt'}</button>
+    <li className={row}>
+      <Who name={p.name} note={`${p.cls}${p.admission ? ` · ${p.admission}` : ''}`} />
+      <Money amount={p.amount} note={`${p.mode ? `${p.mode} · ` : ''}${day(p.paidAt)}`} />
+      <CopyCode wide label="Easebuzz ID" code={p.easepayid} />
+      <button type="button" className={`${main} col-span-full md:col-span-1`} disabled={busy} onClick={press}>{making ? 'Making receipt…' : twice ? 'Both are real. Make receipt' : 'Make receipt'}</button>
       <Warn>{error || note}</Warn>
-    </Card>
+    </li>
   );
 };
 
-const ClaimCard: React.FC<{ c: Claim; run: Run; busy: boolean }> = ({ c, run, busy }) => {
-  const [error, setError] = useState(''), [ask, setAsk] = useState<'' | 'YES' | 'NO'>(''), [twice, setTwice] = useState(false);
+// What Easebuzz itself answered, in plain words.
+const answerText = (c: Claim) => {
+  const said = String(c.said || '').toLowerCase();
+  if (!said) return 'Easebuzz has not answered yet';
+  if (said === 'not found') return 'Easebuzz has no such payment';
+  if (said === 'usercancelled') return 'Easebuzz says it was cancelled';
+  if (said === 'dropped' || said === 'bounced') return 'Easebuzz says it was not completed';
+  if (said === 'pending') return 'Easebuzz says it is still pending';
+  if (said === 'failure') return 'Easebuzz says it failed';
+  return `Easebuzz says it is not paid (${c.said})`;
+};
+const DisputeRow: React.FC<{ c: Claim; run: Run; busy: boolean }> = ({ c, run, busy }) => {
+  const [error, setError] = useState(''), [ask, setAsk] = useState<'' | 'YES' | 'NO'>(''), [twice, setTwice] = useState(false), [id, setId] = useState('');
   const send = async (action: string, body: object, good: (data: any) => string) => { setError(''); const r = await run(action, body, good); if (!r.success) { setError(r.error || ''); if (r.askTwice) setTwice(true); } };
   return (
-    <Card title="Parent paid. Search this code on Easebuzz" tone="wait">
-      <Fact name={c.name} cls={c.cls} amount={c.amount} code={c.ref} when={local(c.claimedAt)} />
-      {ask === '' ? <div className="flex flex-wrap gap-2"><button type="button" className={main} disabled={busy} onClick={() => setAsk('YES')}>Money received</button><button type="button" className={plain} disabled={busy} onClick={() => setAsk('NO')}>Not received</button></div>
-        : <div className="flex flex-wrap items-center gap-2"><b className="basis-full text-sm md:text-right">{ask === 'YES' ? twice ? 'The same amount came twice. Are both real?' : `Does Easebuzz show ${formatINR(c.amount)} as Success?` : 'Is this payment not on Easebuzz?'}</b>
-          {ask === 'YES' ? <button type="button" className={main} disabled={busy} onClick={() => send('linkReceived', { ref: c.ref, amount: c.amount, sawSuccess: true, bothReal: twice }, (d) => `Receipt ${d.receiptNo} made for ${c.name}, ${formatINR(c.amount)}. Send it from Receipts made.`)}>Yes, make receipt</button>
-            : <button type="button" className={main} disabled={busy} onClick={() => send('linkClose', { ref: c.ref, why: 'Not found on Easebuzz' }, () => 'Marked as not received. Tell the parent from Receipts made.')}>Yes, not received</button>}
-          <button type="button" className={plain} disabled={busy} onClick={() => { setAsk(''); setTwice(false); setError(''); }}>Back</button></div>}
+    <li className={row}>
+      <Who name={c.name} note={`${c.cls} · asked ${local(c.claimedAt)}`} />
+      <Money amount={c.amount} note={answerText(c)} />
+      <CopyCode wide label={c.note ? `Payment code · bank reference ${c.note}` : 'Payment code'} code={c.ref} />
+      {ask === '' && <div className="col-span-full flex gap-2 md:col-span-1"><button type="button" className={`${plain} flex-1`} disabled={busy} onClick={() => setAsk('YES')}>Money received</button><button type="button" className={`${plain} flex-1`} disabled={busy} onClick={() => setAsk('NO')}>Not received</button></div>}
+      {ask === 'YES' && <form className="flex flex-wrap items-end gap-2 col-span-full md:justify-end" onSubmit={(e) => { e.preventDefault(); void send('linkReceived', { ref: c.ref, amount: c.amount, easebuzzId: id.trim(), sawSuccess: true, bothReal: twice }, (d) => `Receipt ${d.receiptNo} made for ${c.name}, ${formatINR(c.amount)}.`); }}>
+        <label className="min-w-56 flex-1 text-sm font-bold md:max-w-80">Easebuzz ID, shown there as Success<input autoFocus required className={box} maxLength={40} value={id} onChange={(e) => setId(e.target.value)} /></label>
+        <button type="submit" className={main} disabled={busy || !id.trim()}>{twice ? 'Both are real. Make receipt' : 'Make receipt'}</button><button type="button" className={plain} disabled={busy} onClick={() => { setAsk(''); setTwice(false); setError(''); }}>Back</button></form>}
+      {ask === 'NO' && <div className="flex flex-wrap items-center gap-2 col-span-full md:justify-end"><b className="text-sm">Is this payment not in Easebuzz?</b><button type="button" className={main} disabled={busy} onClick={() => send('linkClose', { ref: c.ref, why: 'Not found on Easebuzz' }, () => 'Marked as not received. The parent can see it on the fees page.')}>Yes, not received</button><button type="button" className={plain} disabled={busy} onClick={() => { setAsk(''); setError(''); }}>Back</button></div>}
       <Warn>{error}</Warn>
-    </Card>
+    </li>
   );
 };
 
-const UnmatchedCard: React.FC<{ p: Payment; run: Run; busy: boolean }> = ({ p, run, busy }) => {
-  const [error, setError] = useState(''), [admission, setAdmission] = useState(''), [found, setFound] = useState<{ id: string; name: string; cls: string; admission: string } | null>(null), [why, setWhy] = useState('');
+const UnmatchedRow: React.FC<{ p: Payment; run: Run; busy: boolean }> = ({ p, run, busy }) => {
+  const [error, setError] = useState(''), [admission, setAdmission] = useState(''), [found, setFound] = useState<{ id: string; name: string; cls: string; admission: string } | null>(null), [why, setWhy] = useState(''), [ask, setAsk] = useState<'' | 'STUDENT' | 'REMOVE'>('');
   const send = async (action: string, body: object, good: string) => { setError(''); const r = await run(action, body, () => good); if (!r.success) setError(r.error || ''); return r; };
   return (
-    <Card title="Money received. Choose the student" tone="bad">
-      <Fact name={p.payerName || 'No name'} cls={`Paid from ${p.payerPhone || 'unknown'}${p.name ? `. Maybe ${p.name}, ${p.cls}` : ''}`} amount={p.amount} code={p.easepayid} when={day(p.paidAt)} />
-      <div>{found && <div className="flex flex-col gap-2"><span><b className="block">{found.name}</b>{found.cls} · Admission No. {found.admission}</span><button type="button" className={main} disabled={busy} onClick={() => send('linkAssign', { id: p.id, studentId: found.id }, 'Student chosen. Now make the receipt.')}>Yes, this student</button></div>}</div>
-      <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_1.4fr_auto] md:col-span-2">
-        <label className="text-sm font-bold">Admission number<input className={box} maxLength={12} value={admission} onChange={(e) => { setAdmission(e.target.value); setFound(null); }} /></label>
-        <button type="button" className={plain} disabled={busy} onClick={async () => { const r = await send('linkStudent', { admission }, ''); if (r.success) setFound(r.data); }}>Find student</button>
-        <label className="text-sm font-bold">Not a Kakatiya payment? Write why<input className={box} maxLength={100} value={why} onChange={(e) => setWhy(e.target.value)} /></label>
-        <button type="button" className={plain} disabled={busy} onClick={() => send('linkClose', { id: p.id, why }, 'Removed. No receipt was made.')}>Remove</button>
-      </div>
+    <li className={`${row} bg-amber-50/60`}>
+      <Who name={p.payerName || 'No name'} note={`Student not known. Paid from ${p.payerPhone || 'unknown'}${p.name ? `. Maybe ${p.name}, ${p.cls}` : ''}`} />
+      <Money amount={p.amount} note={day(p.paidAt)} />
+      <CopyCode wide label="Easebuzz ID" code={p.easepayid} />
+      {ask === '' && <div className="col-span-full flex gap-2 md:col-span-1"><button type="button" className={`${main} flex-1`} disabled={busy} onClick={() => setAsk('STUDENT')}>Choose student</button><button type="button" className={plain} disabled={busy} onClick={() => setAsk('REMOVE')}>Remove</button></div>}
+      {ask === 'STUDENT' && <form className="flex flex-wrap items-end gap-2 col-span-full md:justify-end" onSubmit={(e) => { e.preventDefault(); if (found) void send('linkAssign', { id: p.id, studentId: found.id }, 'Student chosen. Now make the receipt.'); else void send('linkStudent', { admission }, '').then((r) => { if (r.success) setFound(r.data); }); }}>
+        {found ? <span className="mr-auto md:mr-3"><b className="block">{found.name}</b><span className="text-sm text-slate-600">{found.cls} · {found.admission}</span></span> : <label className="text-sm font-bold">Admission number<input autoFocus required className={box} maxLength={12} value={admission} onChange={(e) => setAdmission(e.target.value)} /></label>}
+        <button type="submit" className={main} disabled={busy}>{found ? 'Yes, this student' : 'Find student'}</button><button type="button" className={plain} disabled={busy} onClick={() => { if (found) setFound(null); else setAsk(''); setError(''); }}>Back</button></form>}
+      {ask === 'REMOVE' && <form className="flex flex-wrap items-end gap-2 col-span-full md:justify-end" onSubmit={(e) => { e.preventDefault(); void send('linkClose', { id: p.id, why }, 'Removed. No receipt was made.'); }}>
+        <label className="min-w-56 flex-1 text-sm font-bold md:max-w-96">Why is this not a Kakatiya payment?<input autoFocus required className={box} maxLength={100} value={why} onChange={(e) => setWhy(e.target.value)} /></label>
+        <button type="submit" className={main} disabled={busy}>Remove</button><button type="button" className={plain} disabled={busy} onClick={() => { setAsk(''); setError(''); }}>Back</button></form>}
       <Warn>{error}</Warn>
-    </Card>
+    </li>
   );
 };
 
@@ -97,7 +110,7 @@ const Setup: React.FC<{ lists: Lists; run: Run; busy: boolean }> = ({ lists, run
   const save = async () => { setError(''); const r = await run('linkSettings', { key, salt }, () => 'Easebuzz key saved.'); if (r.success) { setKey(''); setSalt(''); } else setError(r.error || ''); };
   return (
     <div className="grid gap-3 lg:grid-cols-2">
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
         <h3 className="text-base font-extrabold">Easebuzz key</h3>
         <p className="text-sm text-slate-600">{lists.locked ? 'Saved, working and locked. Nobody can see it or change it from here.' : lists.keys ? 'Saved. Nobody can see it. It locks by itself after the first payment.' : 'Not saved yet. Until then the office checks each payment on Easebuzz by hand.'}</p>
         {!lists.locked && <form className="space-y-3" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -105,9 +118,9 @@ const Setup: React.FC<{ lists: Lists; run: Run; busy: boolean }> = ({ lists, run
           <label className="block text-sm font-bold">Salt<input className={box} type="password" autoComplete="new-password" value={salt} onChange={(e) => setSalt(e.target.value)} /></label>
           <button type="submit" className={main} disabled={busy || !key || !salt}>Save key</button>
         </form>}
-        <Warn>{error}</Warn>
+        {error && <p role="alert" className="font-bold text-rose-700">{error}</p>}
       </section>
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
         <h3 className="text-base font-extrabold">Links</h3>
         <CopyLine label="For parents" text={lists.portal} />
         <CopyLine label="Success URL for Easebuzz" text={`${DEFAULT_SCRIPT_WEBAPP_URL}?r=success`} />
@@ -117,7 +130,7 @@ const Setup: React.FC<{ lists: Lists; run: Run; busy: boolean }> = ({ lists, run
   );
 };
 
-export const LinkPaymentsPage: React.FC<{ isManagement: boolean; onReceiptMade: () => void }> = ({ isManagement, onReceiptMade }) => {
+export const LinkPaymentsPage: React.FC<{ isManagement: boolean; onReceiptMade: (data: any) => void; onOpenReceipt: (paymentId: string) => boolean }> = ({ isManagement, onReceiptMade, onOpenReceipt }) => {
   const [lists, setLists] = useState<Lists | null>(null), [tab, setTab] = useState<Tab>('todo'), [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ good: boolean; text: string } | null>(null), [problem, setProblem] = useState('');
   const working = useRef(false);
@@ -138,40 +151,49 @@ export const LinkPaymentsPage: React.FC<{ isManagement: boolean; onReceiptMade: 
       const result: any = await callAppsScriptAction(DEFAULT_SCRIPT_WEBAPP_URL, action, body);
       if (result.success) {
         const text = good(result.data);
-        if (action === 'linkAcknowledge' || action === 'linkReceived') onReceiptMade();
-        if (action !== 'linkStudent') await load();
+        // The receipt opens at once. The list is read again behind it.
+        if (action === 'linkAcknowledge' || action === 'linkReceived') {
+          const { id, ref } = body as { id?: string; ref?: string };
+          setLists((now) => now && { ...now, ready: now.ready.filter((p) => p.id !== id), claims: now.claims.filter((c) => c.ref !== ref) });
+          onReceiptMade(result.data); void load();
+        } else if (action !== 'linkStudent') await load();
         if (text) setSaid({ good: true, text });
       } else if (result.refresh) { setSaid({ good: false, text: result.error }); await load(); }
       return result;
     } finally { working.current = false; setBusy(false); }
   };
 
-  if (!lists) return <section role="status" className="rounded-xl border border-slate-200 bg-white p-6 font-semibold text-slate-700">{problem ? <>{problem} <button type="button" className={`${plain} ml-2`} onClick={() => { setProblem(''); void load(); }}>Try again</button></> : 'Opening link payments…'}</section>;
-  const tabs: [Tab, string, number | null][] = [['todo', 'To do', lists.ready.length + lists.claims.length + lists.unmatched.length], ['done', 'Receipts made', lists.done.length], ...(isManagement ? [['setup', 'Settings', null] as [Tab, string, null]] : [])];
-  const none = (text: string) => <p className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center font-semibold text-slate-600">{text}</p>;
+  if (!lists) return <section role="status" className="rounded-2xl border border-slate-200 bg-white p-6 text-sm font-semibold text-slate-700">{problem ? <>{problem} <button type="button" className={`${plain} ml-2`} onClick={() => { setProblem(''); void load(); }}>Try again</button></> : 'Opening online payments…'}</section>;
+  const waiting = lists.ready.length + lists.unmatched.length, total = (list: { amount: number }[]) => formatINR(list.reduce((sum, item) => sum + Number(item.amount), 0));
+  const cards: [Tab, string, number, string][] = [['todo', 'Make receipt', waiting, waiting ? total([...lists.ready, ...lists.unmatched]) : 'Nothing waiting'], ['disputes', 'Disputes', lists.claims.length, lists.claims.length ? 'Check in Easebuzz' : 'None'], ['done', 'Receipts made', lists.done.length, lists.done.length ? `${total(lists.done)} in 7 days` : 'Last 7 days']];
+  const none = (text: string) => <p className="px-4 py-10 text-center text-sm text-slate-500">{text}</p>, list = 'divide-y divide-slate-200';
   return (
-    <div className="space-y-3">
-      <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 ${lists.on ? 'border-emerald-300' : 'border-slate-200'}`}>
-        <div><h2 className="text-lg font-extrabold leading-tight">Online payment is {lists.on ? 'ON' : 'OFF'}</h2><p className="text-sm text-slate-600">{lists.on ? 'Parents can pay from the link.' : 'Parents who open the link are asked to pay at the school office.'}</p></div>
-        {isManagement && <button type="button" role="switch" aria-checked={lists.on} aria-label="Online payment" disabled={busy} onClick={() => void run('linkSettings', { on: !lists.on }, () => '').then((r) => { if (!r.success) setSaid({ good: false, text: r.error }); })} className={`relative h-9 w-[72px] shrink-0 cursor-pointer rounded-full transition-colors disabled:opacity-60 ${lists.on ? 'bg-emerald-700' : 'bg-slate-400'}`}><span className={`absolute top-1 h-7 w-7 rounded-full bg-white transition-[left] ${lists.on ? 'left-[41px]' : 'left-1'}`} /></button>}
-      </section>
-      <nav aria-label="Link payments" className="flex flex-wrap gap-1.5 sm:flex sm:flex-wrap">
-        {tabs.map(([key, label, count]) => <button key={key} type="button" aria-current={tab === key ? 'page' : undefined} onClick={() => { setTab(key); setSaid(null); }} className={`min-h-10 cursor-pointer rounded-lg px-3 text-sm font-bold sm:px-4 ${tab === key ? 'bg-emerald-700 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>{label}{count === null ? '' : ` (${count})`}</button>)}
-        <button type="button" className={`${plain} min-h-10 sm:ml-auto`} disabled={busy} onClick={() => { working.current = true; setBusy(true); void load().finally(() => { working.current = false; setBusy(false); }); }}>{busy ? 'Please wait' : 'Check now'}</button>
-      </nav>
-      {said && <p role="status" className={`rounded-lg px-4 py-2.5 font-bold ${said.good ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-800'}`}>{said.text}</p>}
-      {problem && <p role="alert" className="rounded-lg bg-amber-50 px-4 py-2.5 font-bold text-amber-900">{problem}</p>}
-      {tab === 'todo' && (tabs[0][2] ? <>
-        {lists.ready.map((p) => <ReadyCard key={p.id} p={p} run={run} busy={busy} />)}
-        {lists.claims.map((c) => <ClaimCard key={c.ref} c={c} run={run} busy={busy} />)}
-        {lists.unmatched.map((p) => <UnmatchedCard key={p.id} p={p} run={run} busy={busy} />)}
-      </> : none('Nothing to do. New payments come here by themselves.'))}
-      {tab === 'done' && (lists.done.length || lists.closed.length || lists.missed.length ? <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-        {lists.done.map((p) => <li key={p.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5"><span className="min-w-0 flex-1 basis-52"><b className="block">{p.name}</b><span className="text-sm text-slate-600">{p.cls} · {p.receiptNo} · {local(p.doneAt)}</span>{p.alert && <b className="block text-rose-700">{p.alert}</b>}</span><b className="tabular-nums">{formatINR(p.amount)}</b>{!p.alert && <WhatsApp phone={p.phone || p.payerPhone} text={`Kakatiya Techno School\nReceived ${formatINR(p.amount)} for ${p.name}, ${p.cls}.\nReceipt No. ${p.receiptNo}`} />}</li>)}
-        {lists.missed.map((c) => <li key={c.ref} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5"><span className="min-w-0 flex-1 basis-52"><b className="block">{c.name}</b><span className="text-sm text-slate-600">{c.cls} · {c.ref}</span><b className="block text-rose-700">Not received</b></span><b className="tabular-nums">{formatINR(c.amount)}</b><WhatsApp phone={c.phone} text={`Kakatiya Techno School\nWe did not receive the ${formatINR(c.amount)} online payment for ${c.name}, ${c.cls}. Payment code ${c.ref}.\nIf money left your account, please call the school office.`} /></li>)}
-        {lists.closed.map((p) => <li key={p.id} className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5"><span className="min-w-0 flex-1 basis-52"><b className="block">{p.payerName || 'No name'}</b><span className="text-sm text-slate-600">Removed. {p.reason}</span></span><b className="tabular-nums">{formatINR(p.amount)}</b></li>)}
-      </ul> : none('No receipts in the last 7 days.'))}
-      {tab === 'setup' && isManagement && <Setup lists={lists} run={run} busy={busy} />}
+    <div id="page-online-payments" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h1 className="text-xl font-extrabold tracking-tight">Online payments</h1><p className="text-sm text-slate-500">{lists.on ? 'Parents can pay from the link.' : 'Closed. Parents are asked to pay at the school office.'}</p></div>
+        <div className="flex items-center gap-2">
+          <a className={`${plain} inline-flex min-h-10 items-center gap-2`} href="https://dashboard.easebuzz.in/" target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" />Open Easebuzz</a>
+          {isManagement && <button type="button" aria-pressed={tab === 'setup'} className={`${plain} min-h-10`} onClick={() => { setTab(tab === 'setup' ? 'todo' : 'setup'); setSaid(null); }}>Settings</button>}
+          {isManagement && <button type="button" role="switch" aria-checked={lists.on} aria-label="Online payment" title={lists.on ? 'Online payment is ON' : 'Online payment is OFF'} disabled={busy} onClick={() => void run('linkSettings', { on: !lists.on }, () => '').then((r) => { if (!r.success) setSaid({ good: false, text: r.error }); })} className={`relative h-10 w-[74px] shrink-0 cursor-pointer rounded-full text-[13px] font-extrabold text-white transition-colors disabled:opacity-60 ${lists.on ? 'bg-emerald-700 pr-8' : 'bg-slate-500 pl-8'}`}>{lists.on ? 'ON' : 'OFF'}<span className={`absolute top-1 h-8 w-8 rounded-full bg-white transition-[left] ${lists.on ? 'left-[38px]' : 'left-1'}`} /></button>}
+        </div>
+      </div>
+      <div role="tablist" aria-label="Online payments" className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-white p-2.5">
+        {cards.map(([key, label, count, note], index) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setSaid(null); }} className="work-card text-left" style={{ '--edge': ['#009b68', '#c8323f', '#2f6fc0'][index] } as React.CSSProperties}><strong>{label}</strong><b className="block">{count}</b><small>{note}</small></button>)}
+      </div>
+      {said && <p role="status" className={`rounded-xl px-4 py-2.5 text-sm font-bold ${said.good ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-800'}`}>{said.text}</p>}
+      {problem && <p role="alert" className="rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-900">{problem}</p>}
+      {tab === 'setup' && isManagement ? <Setup lists={lists} run={run} busy={busy} /> : <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        {tab === 'todo' && (waiting ? <><p className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-600">Easebuzz confirmed these. Search the Easebuzz ID in Easebuzz once more. If it shows Success, press <b>Make receipt</b>.</p>
+          <ul className={list}>{lists.ready.map((p) => <ReadyRow key={p.id} p={p} run={run} busy={busy} />)}{lists.unmatched.map((p) => <UnmatchedRow key={p.id} p={p} run={run} busy={busy} />)}</ul></> : none('No receipt to make. New payments come here by themselves.'))}
+        {tab === 'disputes' && (lists.claims.length ? <><p className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-600">These parents say money left the account. Search the payment code in Easebuzz and answer within 48 hours.</p>
+          <ul className={list}>{lists.claims.map((c) => <DisputeRow key={c.ref} c={c} run={run} busy={busy} />)}</ul></> : none('No disputes.'))}
+        {tab === 'done' && (lists.done.length || lists.closed.length || lists.missed.length ? <ul className={list}>
+          {lists.done.map((p) => <li key={p.id} className={row}><Who name={p.name} note={`${p.cls} · ${p.receiptNo}`} /><Money amount={p.amount} note={local(p.doneAt)} /><CopyCode label="Easebuzz ID" code={p.easepayid} />
+            <div className="flex gap-1.5 md:justify-end"><button type="button" title="Open and print receipt" aria-label="Open and print receipt" className={icon} onClick={() => { if (!onOpenReceipt(p.id)) setSaid({ good: false, text: 'This receipt is not on this page yet. Please press Update and try again.' }); }}><Printer className="h-4 w-4" /></button>{!p.alert && <WhatsApp phone={p.phone || p.payerPhone} text={`Kakatiya Techno School\nReceived ${formatINR(p.amount)} for ${p.name}, ${p.cls}.\nReceipt No. ${p.receiptNo}\nEasebuzz ID ${p.easepayid}\nView the receipt: ${lists.portal}`} />}</div><Warn>{p.alert}</Warn></li>)}
+          {lists.missed.map((c) => <li key={c.ref} className={row}><Who name={c.name} note={c.cls} /><div className="text-right md:text-left"><b className="tabular-nums">{formatINR(c.amount)}</b><div className="text-sm font-bold text-rose-700">Not received</div></div><CopyCode label="Payment code" code={c.ref} /><div className="flex md:justify-end"><WhatsApp phone={c.phone} text={`Kakatiya Techno School\nWe did not receive the ${formatINR(c.amount)} online payment for ${c.name}, ${c.cls}. Payment code ${c.ref}.\nIf money left your account, please call the school office.`} /></div></li>)}
+          {lists.closed.map((p) => <li key={p.id} className={row}><Who name={p.payerName || 'No name'} note={`Removed. ${p.reason}`} /><b className="tabular-nums">{formatINR(p.amount)}</b><CopyCode label="Easebuzz ID" code={p.easepayid} /></li>)}
+        </ul> : none('No receipts in the last 7 days.'))}
+      </section>}
     </div>
   );
 };

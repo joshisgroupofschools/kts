@@ -19,6 +19,8 @@ interface ReceiptsPageProps {
   onOpenReceipt: (transaction: PaymentTransaction) => void;
   onCancelReceipt: (transactionId: string, reason: string) => Promise<void>;
   readOnly: boolean;
+  /** False for a school that keeps no slip or card record. */
+  givesSlips: boolean;
   isDataCurrent: boolean;
 }
 
@@ -34,7 +36,7 @@ function confirmationText(tx: PaymentTransaction, balance: number, balanceDate: 
 
 const iconButton = 'inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40';
 
-export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transactions, students, studentSummaries, schoolProfile, dayCloseRecords, onCloseDay, onReopenDay, onUpdateSlip, onOpenReceipt, onCancelReceipt, readOnly, isDataCurrent }) => {
+export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transactions, students, studentSummaries, schoolProfile, dayCloseRecords, onCloseDay, onReopenDay, onUpdateSlip, onOpenReceipt, onCancelReceipt, readOnly, givesSlips, isDataCurrent }) => {
   const symbol = schoolProfile?.currencySymbol || '₹';
   const [fromDate, setFromDate] = useState(startDate);
   const [toDate, setToDate] = useState(startDate);
@@ -58,9 +60,9 @@ export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transacti
     .filter((tx) => { const day = String(tx.date || '').slice(0, 10); return !tx.isCancelled && day >= start && day <= end; })
     .map((tx) => {
       const dueNow = (studentSummaries[tx.studentId]?.installments || []).reduce((sum, item) => sum + (item.dueDate <= end ? Math.max(0, item.balanceAmount) : 0), 0);
-      return { tx, dueNow, student: studentById.get(tx.studentId), needsDate: dueNow > ID_CARD_LIMIT, done: dueNow <= 0.01 || tx.permissionUpdated === true || (dueNow <= ID_CARD_LIMIT && tx.slipGiven === true) };
+      return { tx, dueNow, student: studentById.get(tx.studentId), needsDate: dueNow > ID_CARD_LIMIT, done: !givesSlips || dueNow <= 0.01 || tx.permissionUpdated === true || (dueNow <= ID_CARD_LIMIT && tx.slipGiven === true) };
     })
-    .sort((a, b) => b.tx.date.localeCompare(a.tx.date) || String(b.tx.receiptNo).localeCompare(String(a.tx.receiptNo), undefined, { numeric: true })), [transactions, start, end, studentSummaries, studentById]);
+    .sort((a, b) => b.tx.date.localeCompare(a.tx.date) || String(b.tx.receiptNo).localeCompare(String(a.tx.receiptNo), undefined, { numeric: true })), [transactions, start, end, studentSummaries, studentById, givesSlips]);
 
   const pending = rows.filter((row) => !row.done).length;
   const totals = rows.reduce((sum, { tx }) => ({ all: sum.all + Number(tx.amount || 0), cash: sum.cash + cashPart(tx), online: sum.online + onlinePart(tx) }), { all: 0, cash: 0, online: 0 });
@@ -120,7 +122,7 @@ export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transacti
         <div className="no-print flex flex-wrap items-center gap-2 border-b border-slate-200 p-3">
           <div className="relative w-full sm:w-64"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input type="search" aria-label="Search receipts" placeholder="Name, class or receipt no" value={search} onChange={(event) => setSearch(event.target.value)} className="field-input" style={{ paddingLeft: '2.25rem' }} /></div>
           <select aria-label="Payment mode" value={mode} onChange={(event) => setMode(event.target.value as typeof mode)} className="min-h-10 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-700"><option value="ALL">Cash and online</option><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Link Payment">Link payment</option><option value="Other">Other</option></select>
-          {!readOnly && <button type="button" aria-pressed={onlyPending} onClick={() => setOnlyPending((value) => !value)} className={`min-h-10 cursor-pointer rounded-lg border px-3 text-sm font-semibold ${onlyPending ? 'border-amber-600 bg-amber-100 text-amber-950' : 'border-slate-300 bg-white text-slate-700'}`}>Slip or card pending ({pending})</button>}
+          {!readOnly && givesSlips && <button type="button" aria-pressed={onlyPending} onClick={() => setOnlyPending((value) => !value)} className={`min-h-10 cursor-pointer rounded-lg border px-3 text-sm font-semibold ${onlyPending ? 'border-amber-600 bg-amber-100 text-amber-950' : 'border-slate-300 bg-white text-slate-700'}`}>Slip or card pending ({pending})</button>}
           {!readOnly && <div className="ml-auto">{closed
             ? <button type="button" disabled={!!saving || !isDataCurrent} onClick={() => run('close', () => onReopenDay(closeKey))} className="min-h-10 cursor-pointer rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 disabled:opacity-50">{saving === 'close' ? 'Opening…' : 'Open this day again'}</button>
             : <button type="button" disabled={!!saving || !isDataCurrent || !rows.length || pending > 0} title={pending > 0 ? 'Mark every slip or card first' : undefined} onClick={() => void closeDay()} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:cursor-default disabled:bg-slate-200 disabled:text-slate-500"><Lock className="h-4 w-4" />{saving === 'close' ? 'Closing…' : oneDay ? 'Close the day' : 'Close these days'}</button>}</div>}
@@ -150,7 +152,7 @@ export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transacti
                   <div className="text-sm"><div className={dueNow > 0 ? 'font-semibold text-rose-800' : 'font-semibold text-emerald-800'}>{dueNow > 0 ? `${money(dueNow)} still due` : 'Nothing due now'}</div>
                     {!readOnly && dueNow > 0.01 && <div className="no-print mt-1.5 flex flex-wrap items-center gap-2">
                       {needsDate && <input type="date" aria-label="Permission till" disabled={locked} value={permissionDate} onChange={(event) => { const next = event.target.value; if (next) void run(tx.id, () => onUpdateSlip(tx.id, tx.slipGiven === true, next)); }} className="min-h-10 w-[140px] rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold" />}
-                      {choice(true, needsDate ? 'Slip given' : 'ID card given')}{choice(false, 'Not given')}{busy && <span className="text-slate-500">Saving…</span>}
+                      {givesSlips && <>{choice(true, needsDate ? 'Slip given' : 'ID card given')}{choice(false, 'Not given')}</>}{busy && <span className="text-slate-500">Saving…</span>}
                     </div>}
                   </div>
                   <div className="no-print flex gap-1.5 md:justify-end">

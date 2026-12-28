@@ -265,6 +265,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
 
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [activeReceiptTransaction, setActiveReceiptTransaction] = useState<PaymentTransaction | null>(null);
+  const [askDateFor, setAskDateFor] = useState('');
   const [activeReceiptBalanceSnapshot, setActiveReceiptBalanceSnapshot] = useState<{
     totalBalance: number;
     nextDueDate: string | null;
@@ -528,16 +529,31 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     const result = await recordPaymentRepo(scriptUrl, { ...transactionData, allocations }, transactionData.id);
     if (!result.success || !result.data?.transaction) throw new Error(result.error || 'The payment was not saved.');
 
-    const { saved, nextInstallments, nextTransactions } = applyMoneyChange({ allocations, ...result.data.transaction }, result.data.installments || []);
+    showNewReceipt({ allocations, ...result.data.transaction }, result.data.installments || [], result.data.nextReceiptSequence, result);
+  };
+
+  // Counter and online payments end the same way: the receipt opens, ready to print.
+  // It gives back what the student still owes till today.
+  const showNewReceipt = (made: PaymentTransaction, changed: Installment[], nextReceiptSequence: number | undefined, result: { previousRevision?: number; revision?: number }) => {
+    const { saved, nextInstallments, nextTransactions } = applyMoneyChange(made, changed);
+    let owes = 0;
     const student = students.find((item) => item.id === saved.studentId);
     if (student) {
       const fresh = computeStudentFinancialSummary(student, structures, nextInstallments, nextTransactions, tolerance, asOfDate);
+      owes = fresh.dueTillDate;
       setActiveReceiptBalanceSnapshot({ totalBalance: fresh.totalDue, nextDueDate: fresh.nextDueDate, nextInstallmentBalance: fresh.nextInstallmentBalance || 0 });
     } else setActiveReceiptBalanceSnapshot(null);
-    if (result.data.nextReceiptSequence) setSchoolProfile((current) => ({ ...current, nextReceiptSequence: result.data!.nextReceiptSequence }));
+    if (nextReceiptSequence) setSchoolProfile((current) => ({ ...current, nextReceiptSequence }));
     noteSaved(result);
     setActiveReceiptTransaction(saved);
     setActiveModal('RECEIPT');
+    return { saved, owes };
+  };
+  // An online payment also needs the new date when fees are still due.
+  const showOnlineReceipt = (data: { transaction?: PaymentTransaction; installments?: Installment[]; nextReceiptSequence?: number; previousRevision?: number; revision?: number }) => {
+    if (!data?.transaction) { noteSaved({}); return; }
+    const { saved, owes } = showNewReceipt(data.transaction, data.installments || [], data.nextReceiptSequence, data);
+    setAskDateFor(owes > 0.01 ? saved.studentId : '');
   };
 
   // -------------------------------------------------------------
@@ -865,7 +881,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
         {(showsSchoolMoney || currentView === 'SCHOOL_ACCOUNTS') && activeSchoolId === 'SRI_GAYATRI' ? (
           <SriGayatriFinanceApp key={currentView} accessRole={role as 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'} initialSection={currentView === 'SCHOOL_ACCOUNTS' ? 'expenses' : reportPart === 'accounts' ? 'accounts' : 'collections'} />
         ) : currentView === 'LINK_PAYMENTS' && activeSchoolId === 'KAKATIYA' ? (
-          <LinkPaymentsPage isManagement={role === 'MANAGEMENT'} onReceiptMade={() => { noteSaved({}); }} />
+          <LinkPaymentsPage isManagement={role === 'MANAGEMENT'} onReceiptMade={showOnlineReceipt} onOpenReceipt={(paymentId) => { const made = transactions.find((item) => item.id === `easebuzz_${paymentId}`); if (made) openReceipt(made); return Boolean(made); }} />
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}
@@ -906,6 +922,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
         ) : currentView === 'RECEIPTS' ? (
           <ReceiptsPage
             readOnly={isReadOnlyRole}
+            givesSlips={activeSchoolId === 'KAKATIYA'}
             isDataCurrent={isOnline}
             startDate={asOfDate}
             transactions={transactions}
@@ -999,6 +1016,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
             setActiveModal('NONE');
             setActiveReceiptTransaction(null);
             setActiveReceiptBalanceSnapshot(null);
+            if (askDateFor) { setSelectedStudentId(askDateFor); setAskDateFor(''); setActiveModal('PERMISSION'); }
           }}
         />
       )}

@@ -50,7 +50,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
     ...(gayatri ? [{ key: 'SCHOOL_ACCOUNTS', view: 'SCHOOL_ACCOUNTS' as AppView, label: 'School expenses', icon: Wallet }] : [
       { key: 'CASH_EXPENSES', view: 'CASH_EXPENSES' as AppView, label: 'Cash expenses', icon: Wallet },
       { key: 'CASH_CLOSING', view: 'CASH_CLOSING' as AppView, label: 'Accounts closing', icon: BookOpen },
-      { key: 'LINK_PAYMENTS', view: 'LINK_PAYMENTS' as AppView, label: 'Link payments', icon: Link2 },
+      { key: 'LINK_PAYMENTS', view: 'LINK_PAYMENTS' as AppView, label: 'Online payments', icon: Link2 },
     ]),
   ];
   const tools: Item[] = [
