@@ -102,13 +102,18 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
   const moreActive = tools.some((item) => item.view === activeView);
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
-      <header id="app-navbar" className={`no-print sticky top-0 z-40 ${EMBEDDED ? '' : 'border-t-4 border-[#dc0032]'} bg-white shadow-[0_1px_4px_rgba(24,59,98,0.10)]`}>
+    <div id="app-shell" className="min-h-screen bg-slate-100 text-slate-900">
+      {/* Inside Edunidhi the pages are in its header; only Reports still needs its date here. */}
+      {EMBEDDED && activeView === 'ANALYTICS' && <div className="no-print mx-auto flex max-w-[1600px] items-center justify-end gap-2 px-3 pt-3 text-sm font-semibold text-slate-600 sm:px-5">
+        {asOfDate !== today && <button type="button" onClick={() => onChangeDate(today)} className="h-9 cursor-pointer whitespace-nowrap rounded-lg bg-amber-100 px-2.5 text-sm font-bold text-amber-900">Back to today</button>}
+        Dues as on {dateField}
+      </div>}
+      {!EMBEDDED && <header id="app-navbar" className={`no-print sticky top-0 z-40 border-t-4 border-[#dc0032] bg-white shadow-[0_1px_4px_rgba(24,59,98,0.10)]`}>
         <div ref={menuRef} className="relative mx-auto flex min-h-14 max-w-[1600px] items-center gap-2 px-3 sm:px-5">
-          {!EMBEDDED && <div className="min-w-0 shrink-0 rounded-[9px] border border-slate-200 bg-slate-50 px-3 py-1 leading-tight">
+          <div className="min-w-0 shrink-0 rounded-[9px] border border-slate-200 bg-slate-50 px-3 py-1 leading-tight">
             <div className="truncate text-sm font-extrabold">{schoolName}</div>
             <div className="truncate text-[11px] font-semibold text-slate-500">{ROLE_NAMES[role]}</div>
-          </div>}
+          </div>
 
           <nav aria-label="Pages" className="ml-1 hidden items-center lg:flex">
             {pages.map((item) => { const active = item.view === activeView; return (
@@ -124,8 +129,8 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
               <span><span className="block whitespace-nowrap text-[13px] font-bold">{syncText}</span><span className="block whitespace-nowrap text-xs text-slate-500">{syncNote}</span></span>
             </div>
             <button type="button" onClick={onUpdate} disabled={sync.state === 'busy'} title={`${syncText} ${syncNote}. Press to update now.`} aria-label={`${syncText}. Update now`} className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-white disabled:cursor-default ${sync.state === 'failed' ? 'bg-amber-600' : 'bg-emerald-600'}`}><RefreshCw className={`h-[18px] w-[18px] ${sync.state === 'busy' ? 'animate-spin' : ''}`} /></button>
-            {!EMBEDDED && <button type="button" onClick={onLogout} className="hidden h-9 cursor-pointer whitespace-nowrap rounded-lg border border-rose-200 bg-white px-3 text-sm font-bold text-rose-700 hover:bg-rose-50 lg:block">Log out</button>}
-            <button type="button" aria-expanded={showMore} onClick={() => setShowMore((value) => !value)} className="flex h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-sm font-extrabold text-white lg:hidden">{showMore ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}{EMBEDDED ? 'PAGES' : 'MENU'}</button>
+            <button type="button" onClick={onLogout} className="hidden h-9 cursor-pointer whitespace-nowrap rounded-lg border border-rose-200 bg-white px-3 text-sm font-bold text-rose-700 hover:bg-rose-50 lg:block">Log out</button>
+            <button type="button" aria-expanded={showMore} onClick={() => setShowMore((value) => !value)} className="flex h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-sm font-extrabold text-white lg:hidden">{showMore ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}MENU</button>
           </div>
 
           {showMore && (
@@ -134,15 +139,15 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
               <div className="grid grid-cols-1 gap-0.5 min-[360px]:grid-cols-2 lg:grid-cols-1">{tools.map(renderMenuItem)}</div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 lg:hidden">
                 {showDate ? <span className="flex items-center gap-2 text-sm font-semibold text-slate-600">Dues as on {dateField}</span> : <span />}
-                {!EMBEDDED && <button type="button" onClick={onLogout} className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-rose-200 px-3 text-sm font-bold text-rose-700"><LogOut className="h-4 w-4" />Log out</button>}
+                <button type="button" onClick={onLogout} className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-rose-200 px-3 text-sm font-bold text-rose-700"><LogOut className="h-4 w-4" />Log out</button>
                 <p className="w-full text-xs text-slate-500">{syncText} {syncNote}</p>
               </div>
             </div>
           )}
         </div>
-      </header>
+      </header>}
 
-      <main className="mx-auto w-full max-w-[1600px] p-3 pb-10 sm:p-5 print:max-w-none print:p-0">{props.children}</main>
+      <main className={`mx-auto w-full max-w-[1600px] pb-10 print:max-w-none print:p-0 ${EMBEDDED ? 'p-0.5' : 'p-3 sm:p-5'}`}>{props.children}</main>
     </div>
   );
 };

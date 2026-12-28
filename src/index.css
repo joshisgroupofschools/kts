@@ -57,6 +57,10 @@
     color: #14243c;
   }
 
+  /* Inside Edunidhi: one open form over its list. */
+  html.form-only, html.form-only body { background: transparent !important; }
+  html.form-only #app-shell { visibility: hidden; height: 0; min-height: 0; overflow: hidden; }
+
   .dark body {
     background-color: #020617;
     color: #f8fafc;

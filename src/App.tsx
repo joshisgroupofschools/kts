@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import React, { useLayoutEffect, useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import {
   AppView,
   ClassFeeConfig,
@@ -267,9 +267,10 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     nextInstallmentBalance: number;
   } | null>(null);
 
-  // Edunidhi can ask for a page, or for one student to collect fees from. The
-  // request waits until the latest records are open.
+  // Edunidhi can ask for a page, or for one form over its own list. A form
+  // waits until the latest records are open.
   const [embedRequest, setEmbedRequest] = useState<EmbedRequest | null>(null);
+  const [formOnly, setFormOnly] = useState(false);
   useEffect(() => { const stop = onEdunidhiRequest(setEmbedRequest); tellEdunidhi('ready'); return stop; }, []);
   // -------------------------------------------------------------
   // 3. LocalStorage Persistence Sync
@@ -766,22 +767,37 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   };
 
   useEffect(() => {
-    if (!embedRequest || (embedRequest.studentId && !isOnline)) return;
-    // Show the student who was asked for, never the one left open before. Other
-    // half-filled forms are kept until the person closes them.
+    if (!embedRequest) return;
+    const { view, form, studentId, retry } = embedRequest;
+    if (form && !isOnline) {
+      if (retry) { setEmbedRequest({ ...embedRequest, retry: false }); void refreshFromSheets(true); }
+      else if (!isSyncing && !isInitialLoading) { setEmbedRequest(null); tellEdunidhi('failed', 'The latest fees could not be opened. Please check the internet and try again.'); }
+      return;
+    }
+    setEmbedRequest(null);
+    // Half-filled forms are kept until the person closes them.
     if (!['NONE', 'PAYMENT', 'RECEIPT', 'LEDGER', 'HELP'].includes(activeModal)) {
-      setEmbedRequest(null);
+      if (form) setFormOnly(true);
       window.alert('Please finish or close the open form first.');
       return;
     }
-    const { view, studentId } = embedRequest;
-    setEmbedRequest(null);
-    if (view) handleSetCurrentView(view);
-    if (!studentId) return;
-    if (!students.some((item) => item.id === studentId)) { setNotice('This student was not found here. Please search by name.'); return; }
-    setSelectedStudentId(studentId);
-    setActiveModal(canChange ? 'PAYMENT' : 'LEDGER');
-  }, [embedRequest, isOnline, activeModal, students]);
+    if (view) { setFormOnly(false); setActiveModal('NONE'); handleSetCurrentView(view); }
+    if (!form) return;
+    if (form !== 'LEDGER' && !canChange) { tellEdunidhi('closed', 'This login cannot change fees.'); return; }
+    if (['PAYMENT', 'LEDGER', 'FEE_STRUCTURE'].includes(form)) {
+      if (!studentId || !students.some((item) => item.id === studentId)) { tellEdunidhi('closed', 'This student was not found in the fee records. Please update and try again.'); return; }
+      setSelectedStudentId(studentId);
+    }
+    setFormOnly(true);
+    setActiveModal(form);
+  }, [embedRequest, isOnline, isSyncing, isInitialLoading, activeModal, students]);
+  // Only the form is drawn, on a clear background, so Edunidhi's list stays
+  // behind it. Closing the form gives the page back to Edunidhi.
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('form-only', formOnly);
+    if (!formOnly) return;
+    if (activeModal === 'NONE') { setFormOnly(false); tellEdunidhi('closed'); } else tellEdunidhi('shown');
+  }, [formOnly, activeModal]);
 
   const reportsLocked = activeSchoolId === 'KAKATIYA' && !canSeeReports(role);
   const openReceipt = (transaction: PaymentTransaction) => {
