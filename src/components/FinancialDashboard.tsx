@@ -80,26 +80,26 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({ analytic
   const target = analytics.dailyTargetRunRate;
   const cash = analytics.totalCashCollected, online = analytics.totalUpiCollected, other = Math.max(0, analytics.totalCollectedTillDate - cash - online);
   const share = (value: number) => analytics.totalCollectedTillDate > 0 ? Math.round((value / analytics.totalCollectedTillDate) * 100) : 0;
-  const cards: [string, string, string, string?][] = [
-    ['Received so far', money(analytics.totalCollectedTillDate), `${share(cash)}% cash · ${share(online)}% online${share(other) ? ` · ${share(other)}% other` : ''}`, 'text-emerald-800'],
-    ['Due now', money(analytics.totalOverdueDeficitTillDate), `Should have come by now: ${money(analytics.totalExpectedTillDate)}`, 'text-rose-800'],
-    ['Full balance', money(total.balance), 'Includes months not due yet'],
-    ['Collect each day', money(target.targetDailyAmount), `To clear dues by ${target.collectionDeadline ? formatDateOnly(target.collectionDeadline, 'short') : 'the 10th'} · ${target.daysRemainingInCycle} working days`],
+  const cards: [string, string, string, string][] = [
+    ['Received so far', money(analytics.totalCollectedTillDate), `${share(cash)}% cash · ${share(online)}% online${share(other) ? ` · ${share(other)}% other` : ''}`, '#009b68'],
+    ['Due now', money(analytics.totalOverdueDeficitTillDate), `Should have come by now: ${money(analytics.totalExpectedTillDate)}`, '#c8323f'],
+    ['Full balance', money(total.balance), 'Includes months not due yet', '#2f6fc0'],
+    ['Collect each day', money(target.targetDailyAmount), `To clear dues by ${target.collectionDeadline ? formatDateOnly(target.collectionDeadline, 'short') : 'the 10th'} · ${target.daysRemainingInCycle} working days`, '#e0912d'],
   ];
   const cell = 'px-4 py-2.5 text-right tabular-nums sm:px-5';
 
   return (
     <div id="financial-dashboard" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="lg:hidden text-xl font-extrabold tracking-tight">Reports</h1><p className="text-sm text-slate-500">{analytics.activeStudents} students · {schoolProfile.academicYear}</p></div>
+        <div><h1 className="text-xl font-extrabold tracking-tight">Reports</h1><p className="text-sm text-slate-500">{analytics.activeStudents} students · {schoolProfile.academicYear}</p></div>
         <button type="button" onClick={() => setHidden((value) => { try { localStorage.setItem(HIDE_KEY, value ? 'no' : 'yes'); } catch { /* Not remembered. */ } return !value; })} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
           {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}{hidden ? 'Show amounts' : 'Hide amounts'}
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(([label, value, note, tone]) => (
-          <div key={label} className="bg-white p-4 sm:p-5"><div className="text-sm font-semibold text-slate-600">{label}</div><div className={`mt-1 text-2xl font-extrabold tabular-nums tracking-tight ${tone || 'text-slate-900'}`}>{value}</div><div className="mt-1 text-sm text-slate-500">{note}</div></div>
+      <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map(([label, value, note, edge]) => (
+          <div key={label} className="work-card" style={{ '--edge': edge } as React.CSSProperties}><strong>{label}</strong><b className="block">{value}</b><small>{note}</small></div>
         ))}
       </div>
 
