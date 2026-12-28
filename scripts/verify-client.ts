@@ -39,4 +39,13 @@ assert.match(readStudentList('7,First,ukg', [], classes).problem, /headings/);
 // No passcode may ever be written into the public website again.
 const walk = (folder: URL): string[] => fs.readdirSync(folder, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? walk(new URL(`${entry.name}/`, folder)) : [fs.readFileSync(new URL(entry.name, folder), 'utf8')]);
 assert.ok(!walk(new URL('../src/', import.meta.url)).some((text) => /(pin|passcode)\w*\s*[:=]+\s*['"]\d{4}['"]/i.test(text)));
+// Inside Edunidhi: only Sri Gayatri, its own sign-in, and only messages from
+// the page that holds this one.
+const embedSource = fs.readFileSync(new URL('../src/services/embed.ts', import.meta.url), 'utf8');
+const sessionSource = fs.readFileSync(new URL('../src/services/session.ts', import.meta.url), 'utf8');
+assert.match(embedSource, /event\.origin !== window\.location\.origin \|\| event\.source !== window\.parent/);
+assert.doesNotMatch(embedSource, /postMessage\([^;]*'\*'/);
+assert.match(sessionSource, /!EMBEDDED \|\| saved\.schoolId === 'SRI_GAYATRI'/);
+assert.match(sessionSource, /if \(EMBEDDED\) return 'SRI_GAYATRI'/);
+assert.match(fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8'), /<PaymentModal\s+key=\{selectedStudent\.id\}/);
 console.log('Client checks passed.');
