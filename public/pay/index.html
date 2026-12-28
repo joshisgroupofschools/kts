@@ -22,7 +22,7 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #58b5
 .opt{display:flex;gap:12px;align-items:center;border:2px solid var(--line);border-radius:12px;padding:14px;margin-top:10px;cursor:pointer;min-height:72px;font-weight:400}.opt:has(input:checked){border-color:var(--green);background:var(--tint)}.opt input{width:22px;height:22px;accent-color:var(--green);flex:none}.opt span{flex:1}.opt b{display:block;font-size:17px}.opt strong{font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tag{display:inline-block;background:var(--green);color:#fff;border-radius:5px;font-size:13px;font-weight:600;padding:1px 7px;margin-top:3px}
 .big{font-size:44px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--deep);margin:4px 0 12px}
-.note{background:var(--amberbg);color:var(--amber);border-radius:10px;padding:12px 14px;margin:12px 0;font-size:16px}.note b{display:block}.ok{background:var(--tint);color:var(--deep)}
+.note{background:var(--amberbg);color:var(--amber);border-radius:10px;padding:12px 14px;margin:12px 0;font-size:16px}.note b{display:block}.te{display:block;margin-top:8px}.clock{display:block;font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:10px;line-height:1.1}.clock small{display:block;font-size:14px;font-weight:600}.ok{background:var(--tint);color:var(--deep)}
 ol{padding-left:22px;margin:0 0 6px}li{margin:6px 0}
 </style>
 </head>
@@ -32,10 +32,21 @@ ol{padding-left:22px;margin:0 0 6px}li{margin:6px 0}
 <script>
 (function () {
   var SERVER = 'https://script.google.com/macros/s/AKfycbyfTRHWZeRICKBlwHt__49kbsdz6pw8nG16eBdboMClcT5U3NwoS8Gsb6Bgt2j2KAD5fw/exec';
-  var app = document.getElementById('app'), data = null, phone = '', kid = null;
+  var app = document.getElementById('app'), data = null, phone = '', kid = null, skew = 0;
   var store = { get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: function (k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} } };
   function rs(n) { return '\u20b9' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
   function el(tag, props, kids) { var n = document.createElement(tag); Object.keys(props || {}).forEach(function (k) { k in n ? n[k] = props[k] : n.setAttribute(k, props[k]); }); [].concat(kids || []).forEach(function (c) { if (c !== null && c !== undefined && c !== false) n.append(c); }); return n; }
+  // English and Telugu together, with the time left for the office to answer.
+  var clockTimer = 0;
+  function waitNote(amount, since, received) {
+    var end = (Date.parse(since) || Date.now()) + 172800000 + skew, time = el('span', { className: 'clock' }), small = el('small', {}, 'Time left / \u0c2e\u0c3f\u0c17\u0c3f\u0c32\u0c3f\u0c28 \u0c38\u0c2e\u0c2f\u0c02'), digits = el('span', { role: 'timer', 'aria-live': 'off' }), two = function (n) { return ('0' + n).slice(-2); };
+    time.append(digits, small);
+    var tick = function () { var s = Math.max(0, Math.floor((end - Date.now()) / 1000)); if (!s) { clearInterval(clockTimer); time.className = 'te'; time.textContent = 'Please call the school office. / \u0c26\u0c2f\u0c1a\u0c47\u0c38\u0c3f \u0c2a\u0c3e\u0c20\u0c36\u0c3e\u0c32 \u0c15\u0c3e\u0c30\u0c4d\u0c2f\u0c3e\u0c32\u0c2f\u0c3e\u0c28\u0c3f\u0c15\u0c3f \u0c2b\u0c4b\u0c28\u0c4d \u0c1a\u0c47\u0c2f\u0c02\u0c21\u0c3f.'; return; } digits.textContent = two(Math.floor(s / 3600)) + ':' + two(Math.floor(s / 60) % 60) + ':' + two(s % 60); };
+    clearInterval(clockTimer); clockTimer = setInterval(tick, 1000); tick();
+    return el('div', { className: received ? 'note ok' : 'note' }, [el('b', {}, 'Please do not pay again.'),
+      received ? 'We received your ' + rs(amount) + ' payment. The school office will send the receipt on WhatsApp within 48 hours.' : 'The school office is checking your ' + rs(amount) + ' payment. We will update you on WhatsApp within 48 hours.',
+      el('span', { className: 'te', lang: 'te' }, received ? 'దయచేసి మళ్లీ చెల్లించవద్దు. మీ ' + rs(amount) + ' చెల్లింపు అందింది. పాఠశాల కార్యాలయం 48 గంటల్లో WhatsApp లో రసీదు పంపుతుంది.' : 'దయచేసి మళ్లీ చెల్లించవద్దు. పాఠశాల కార్యాలయం మీ ' + rs(amount) + ' చెల్లింపును పరిశీలిస్తోంది. 48 గంటల్లో WhatsApp లో మీకు తెలియజేస్తాము.'), time]);
+  }
   function show(nodes) { app.replaceChildren.apply(app, [].concat(nodes)); window.scrollTo(0, 0); var h = app.querySelector('h1'); if (h) { h.tabIndex = -1; h.style.outline = 'none'; h.focus({ preventScroll: true }); } }
   function call(body) {
     return fetch(SERVER, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(Object.assign({ schoolId: 'KAKATIYA' }, body)) })
@@ -46,14 +57,14 @@ ol{padding-left:22px;margin:0 0 6px}li{margin:6px 0}
     var old = button.textContent, err = app.querySelector('.err'); button.disabled = true; button.textContent = text; if (err) err.textContent = '';
     return work().catch(function (e) { button.disabled = false; button.textContent = old; if (e.closed) return closed(e.error); if (e.again) return askPhone(e.error); if (e.refresh) return reload(e.error); if (err) err.textContent = e.error || 'Please try again.'; return Promise.reject(e); }).catch(function () {});
   }
-  function find(admission) {
-    return call({ action: 'findChildren', phone: phone, admission: admission || '', device: store.get('kfees_device') }).then(function (d) {
-      data = d; store.set('kfees_device', d.device); store.set('kfees_phone', phone);
+  function find() {
+    return call({ action: 'findChildren', phone: phone }).then(function (d) {
+      data = d; skew = Date.parse(d.now) ? Date.now() - Date.parse(d.now) : 0; store.set('kfees_phone', phone);
       if (kid) kid = d.children.filter(function (c) { return c.id === kid.id; })[0] || null;
       if (kid || d.children.length === 1) askAmount(kid || d.children[0]); else askChild();
     });
   }
-  function reload(message) { return find('').then(function () { if (message) app.prepend(el('div', { className: 'note', role: 'alert' }, message)); }, function (e) { e.closed ? closed(e.error) : askPhone(e.error); }); }
+  function reload(message) { return find().then(function () { if (message) app.prepend(el('div', { className: 'note', role: 'alert' }, message)); }, function (e) { e.closed ? closed(e.error) : askPhone(e.error); }); }
   function closed(text) { show(el('section', { className: 'card' }, [el('h1', {}, 'Online payment is closed'), el('p', { className: 'soft' }, text), el('button', { className: 'link', type: 'button', onclick: function () { askPhone(); } }, 'Try again')])); }
 
   function askPhone(message) {
@@ -61,29 +72,22 @@ ol{padding-left:22px;margin:0 0 6px}li{margin:6px 0}
     var input = el('input', { id: 'phone', inputMode: 'numeric', autocomplete: 'tel-national', maxLength: 10, value: phone || store.get('kfees_phone') }), go = el('button', { className: 'go', type: 'submit' }, 'Continue');
     input.setAttribute('inputmode', 'numeric'); input.oninput = function () { input.value = input.value.replace(/\D/g, ''); };
     var form = el('form', { className: 'card', noValidate: true }, [el('h1', {}, 'Your mobile number'), el('p', { className: 'soft' }, 'The number you gave to the school.'), el('label', { htmlFor: 'phone' }, '10 digit mobile number'), input, el('p', { className: 'err', role: 'alert' }, message || ''), go]);
-    form.onsubmit = function (e) { e.preventDefault(); phone = input.value; busy(go, 'Please wait', function () { return find('').catch(function (r) { if (r.needAdmission) return askAdmission(r.error); throw r; }); }); };
+    form.onsubmit = function (e) { e.preventDefault(); phone = input.value; busy(go, 'Please wait', function () { return find(); }); };
     show(form); if (!input.value) input.focus();
-  }
-  function askAdmission(message) {
-    var input = el('input', { id: 'adm', autocomplete: 'off', maxLength: 12 }), go = el('button', { className: 'go', type: 'submit' }, 'Show fees'), back = el('button', { className: 'link', type: 'button', onclick: function () { askPhone(); } }, 'Change mobile number');
-    input.setAttribute('inputmode', 'text');
-    var form = el('form', { className: 'card', noValidate: true }, [el('h1', {}, 'One child\u2019s admission number'), el('p', { className: 'soft' }, 'This keeps your fees private. It is on the fee receipt as Admission No. We ask only the first time on this phone.'), el('label', { htmlFor: 'adm' }, 'Admission number'), input, el('p', { className: 'err', role: 'alert' }, message || ''), go, back]);
-    form.onsubmit = function (e) { e.preventDefault(); if (!input.value.trim()) return input.focus(); busy(go, 'Please wait', function () { return find(input.value.trim()); }); };
-    show(form); input.focus();
   }
   function askChild() {
     kid = null;
     show(el('section', { className: 'card' }, [el('h1', {}, 'Choose your child')].concat(data.children.map(function (c) {
       return el('button', { className: 'kid', type: 'button', onclick: function () { askAmount(c); } }, [el('span', {}, [el('b', {}, c.name), el('span', { className: 'soft' }, c.cls)]), el('strong', {}, c.fees.due > 0 ? rs(c.fees.due) + ' due' : 'Nothing due')]);
-    }), el('button', { className: 'link', type: 'button', onclick: function () { store.set('kfees_device', ''); phone = ''; store.set('kfees_phone', ''); askPhone(); } }, 'Not your children? Change number'))));
+    }), el('button', { className: 'link', type: 'button', onclick: function () { phone = ''; store.set('kfees_phone', ''); askPhone(); } }, 'Not your children? Change number'))));
   }
   function askAmount(c) {
     kid = c; var f = c.fees, card = el('form', { className: 'card' }), choice = f.due > 0 ? 'DUE' : 'YEAR', go = el('button', { className: 'go', type: 'submit' });
-    var top = [el('h1', {}, c.name), el('p', { className: 'soft' }, c.cls + '  |  Admission No. ' + c.admission)];
-    if (f.waiting > 0) top.push(el('div', { className: 'note ok' }, [el('b', {}, rs(f.waiting) + ' received online'), 'The office is making the receipt. It is already taken off below.']));
+    var top = [el('h1', {}, c.name), el('p', { className: 'soft' }, c.cls)];
+    if (f.waiting > 0) top.push(waitNote(f.waiting, c.waitingSince, true));
     var o = c.open, blocked = false;
     if (o && !blocked) {
-      if (o.claimed) { blocked = true; top.push(el('div', { className: 'note' }, [el('b', {}, 'The office is checking your payment of ' + rs(o.amount)), 'Please do not pay again. Call the school office if it takes more than a day.'])); }
+      if (o.claimed) { blocked = true; top.push(waitNote(o.amount, o.claimedAt, false)); }
       else return finish(c, o);
     }
     if (!blocked) {
@@ -91,6 +95,7 @@ ol{padding-left:22px;margin:0 0 6px}li{margin:6px 0}
       var label = function () { go.textContent = 'Pay ' + rs(choice === 'DUE' ? f.due : f.year); };
       if (f.year <= 0) top.push(el('div', { className: 'note ok' }, [el('b', {}, 'All fees are paid'), 'Nothing is left for this year.']));
       else {
+        if (f.waiting > 0) top.push(el('p', { className: 'soft' }, 'The amount below is without this payment.'));
         if (f.due > 0) top.push(opt('DUE', 'Due till today', f.due, 'Pay this now')); else top.push(el('div', { className: 'note ok' }, [el('b', {}, 'Nothing is due today'), 'You can still pay the rest of the year.']));
         if (f.year !== f.due) top.push(opt('YEAR', 'Full balance for the year', f.year));
         label(); top.push(el('p', { className: 'err', role: 'alert' }), go);
@@ -99,23 +104,29 @@ ol{padding-left:22px;margin:0 0 6px}li{margin:6px 0}
     card.onsubmit = function (e) { e.preventDefault(); busy(go, 'Please wait', function () { return call({ action: 'startPayment', session: data.session, studentId: c.id, kind: choice, amount: choice === 'DUE' ? f.due : f.year }).then(function (p) { openPay(c, p); }); }); };
     card.append.apply(card, top.concat(other())); show(card);
   }
-  function other() { return data.children.length > 1 ? [el('button', { className: 'link', type: 'button', onclick: function () { kid = null; reload(); } }, 'Choose another child')] : [el('button', { className: 'link', type: 'button', onclick: function () { store.set('kfees_device', ''); store.set('kfees_phone', ''); phone = ''; askPhone(); } }, 'Change mobile number')]; }
+  function other() { return data.children.length > 1 ? [el('button', { className: 'link', type: 'button', onclick: function () { kid = null; reload(); } }, 'Choose another child')] : [el('button', { className: 'link', type: 'button', onclick: function () { store.set('kfees_phone', ''); phone = ''; askPhone(); } }, 'Change mobile number')]; }
 
+  // The locked form: the amount and name are signed by the school's server, so
+  // nobody can change them on the payment page.
   function openPay(c, p) {
+    if (p.form) {
+      var f = el('form', { method: 'post', action: p.form.action, hidden: true }, Object.keys(p.form.fields).map(function (k) { return el('input', { type: 'hidden', name: k, value: p.form.fields[k] }); }));
+      f.querySelectorAll('input').forEach(function (i) { i.removeAttribute('inputmode'); }); document.body.append(f); f.submit(); return;
+    }
     var link = el('a', { className: 'go', href: p.url, target: '_blank', rel: 'noopener' }, 'Open payment page'); link.onclick = function () { setTimeout(function () { finish(c, { ref: p.ref, amount: p.amount }); }, 600); };
-    show(el('section', { className: 'card' }, [el('h1', {}, 'Pay exactly this amount'), el('div', { className: 'big' }, rs(p.amount)), el('p', {}, 'For ' + c.name + ', ' + c.cls), el('ol', {}, [el('li', {}, 'On the next page, check that Fee amount is ' + rs(p.amount) + '. If it is empty, type it.'), el('li', {}, 'Do not change Student Name. It has a code that tells us whose fees these are.'), el('li', {}, 'Press Pay Now and finish the payment.')]), link, el('button', { className: 'link', type: 'button', onclick: function () { call({ action: 'notPaid', session: data.session, ref: p.ref }).then(function () { reload(); }, function () { reload(); }); } }, 'Go back')]));
+    show(el('section', { className: 'card' }, [el('h1', {}, 'Pay exactly this amount'), el('div', { className: 'big' }, rs(p.amount)), el('p', {}, 'For ' + c.name + ', ' + c.cls), el('p', {}, 'Do not change the amount or the name on the next page.'), link, el('button', { className: 'link', type: 'button', onclick: function () { call({ action: 'notPaid', session: data.session, ref: p.ref }).then(function () { reload(); }, function () { reload(); }); } }, 'Go back')]));
   }
   function finish(c, o) {
     var yes = el('button', { className: 'go', type: 'button' }, 'Yes, I paid'), no = el('button', { className: 'link', type: 'button' }, 'No, I did not pay');
-    yes.onclick = function () { busy(yes, 'Please wait', function () { return call({ action: 'claimPaid', session: data.session, ref: o.ref }).then(function () { return find(''); }); }); };
-    no.onclick = function () { busy(no, 'Please wait', function () { return call({ action: 'notPaid', session: data.session, ref: o.ref }).then(function () { return find(''); }); }); };
-    show(el('section', { className: 'card', id: 'asked' }, [el('h1', {}, 'Did you pay ' + rs(o.amount) + '?'), el('p', {}, 'For ' + c.name + ', ' + c.cls), el('p', { className: 'soft' }, 'If money left your account, press Yes. Do not pay again. The office checks it before making the receipt.'), el('p', { className: 'err', role: 'alert' }), yes, no]));
+    yes.onclick = function () { busy(yes, 'Please wait', function () { return call({ action: 'claimPaid', session: data.session, ref: o.ref }).then(function () { return find(); }); }); };
+    no.onclick = function () { busy(no, 'Please wait', function () { return call({ action: 'notPaid', session: data.session, ref: o.ref }).then(function () { return find(); }); }); };
+    show(el('section', { className: 'card', id: 'asked' }, [el('h1', {}, 'Did you pay ' + rs(o.amount) + '?'), el('p', {}, 'For ' + c.name + ', ' + c.cls), el('p', { className: 'soft' }, 'If money left your account, press Yes. Do not pay again.'), el('p', { className: 'soft', lang: 'te' }, 'మీ ఖాతా నుండి డబ్బు వెళ్లి ఉంటే Yes నొక్కండి. మళ్లీ చెల్లించవద్దు.'), el('p', { className: 'err', role: 'alert' }), yes, no]));
   }
   // Coming back from the payment page: look again, the payment may already be confirmed.
   document.addEventListener('visibilitychange', function () { if (!document.hidden && document.getElementById('asked')) reload(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted && phone) reload(); });
   phone = store.get('kfees_phone');
-  if (phone && store.get('kfees_device')) { show(el('section', { className: 'card' }, el('p', { className: 'soft' }, 'Getting your fees'))); find('').catch(function (e) { e.closed ? closed(e.error) : askPhone(e.needAdmission ? '' : e.error); }); } else askPhone();
+  if (phone) { show(el('section', { className: 'card' }, el('p', { className: 'soft' }, 'Getting your fees'))); find().catch(function (e) { e.closed ? closed(e.error) : askPhone(e.error); }); } else askPhone();
 })();
 </script>
 </body>
