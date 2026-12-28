@@ -173,7 +173,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   const [currentView, setCurrentView] = useState<AppView>(() => {
     // Sri Gayatri always starts at the student ledger after login; navigation
     // choices are session-only so staff do not reopen on an admin page.
-    if (activeSchoolId === 'SRI_GAYATRI') return 'LEDGER';
+    if (activeSchoolId === 'SRI_GAYATRI' || EMBEDDED) return 'LEDGER';
     return safeInitialCache(() => {
       const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
       if (saved === 'ANALYTICS' || saved === 'RECEIPTS') return saved;
@@ -190,7 +190,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     }
     setCurrentView(view);
     window.scrollTo(0, 0);
-    saveScreenPreference(appLocalKey('sfc_current_view'), view);
+    if (!EMBEDDED) saveScreenPreference(appLocalKey('sfc_current_view'), view);
   };
 
   useEffect(() => { document.documentElement.classList.remove('dark'); }, []);
@@ -265,8 +265,9 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     nextInstallmentBalance: number;
   } | null>(null);
 
-  // Edunidhi can ask for a page, or for one form over its own list. A form
-  // waits until the latest records are open.
+  // Edunidhi can ask for a page, or for one form over its own list. Collect fees
+  // and the ledger open at once from the records saved on this computer; Save
+  // waits for the latest ones. Other forms wait before they open.
   const [embedRequest, setEmbedRequest] = useState<EmbedRequest | null>(null);
   const [formOnly, setFormOnly] = useState(false);
   useEffect(() => { const stop = onEdunidhiRequest(setEmbedRequest); tellEdunidhi('ready'); return stop; }, []);
@@ -767,7 +768,8 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   useEffect(() => {
     if (!embedRequest) return;
     const { view, form, studentId, retry } = embedRequest;
-    if (form && !isOnline) {
+    const fromSaved = (form === 'PAYMENT' || form === 'LEDGER') && hasCachedOperationalData && students.some((item) => item.id === studentId) && !retry;
+    if (form && !isOnline && !fromSaved) {
       if (retry) { setEmbedRequest({ ...embedRequest, retry: false }); void refreshFromSheets(true); }
       else if (!isSyncing && !isInitialLoading) { setEmbedRequest(null); tellEdunidhi('failed', 'The latest fees could not be opened. Please check the internet and try again.'); }
       return;
@@ -783,12 +785,12 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     if (!form) return;
     if (form !== 'LEDGER' && form !== 'HELP' && !canChange) { tellEdunidhi('closed', 'This login cannot change fees.'); return; }
     if (['PAYMENT', 'LEDGER', 'FEE_STRUCTURE'].includes(form)) {
-      if (!studentId || !students.some((item) => item.id === studentId)) { tellEdunidhi('closed', 'This student was not found in the fee records. Please update and try again.'); return; }
+      if (!studentId || !studentSummaries[studentId]) { tellEdunidhi('closed', 'This student was not found in the fee records. Please update and try again.'); return; }
       setSelectedStudentId(studentId);
     }
     setFormOnly(true);
     setActiveModal(form);
-  }, [embedRequest, isOnline, isSyncing, isInitialLoading, activeModal, students]);
+  }, [embedRequest, isOnline, isSyncing, isInitialLoading, activeModal, students, studentSummaries]);
   // Only the form is drawn, on a clear background, so Edunidhi's list stays
   // behind it. Closing the form gives the page back to Edunidhi.
   useLayoutEffect(() => {
@@ -828,7 +830,8 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
         onBackup={handleExportBackup}
         onRestore={handleImportBackup}
       >
-        {notice && <div role="status" className="no-print mb-3 flex items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm font-semibold text-sky-900"><span>{notice}</span><button type="button" onClick={() => setNotice('')} className="min-h-9 cursor-pointer rounded-lg px-3 font-bold hover:bg-sky-100">Close</button></div>}
+        {/* While one form is open over Edunidhi's list, the page behind it is not drawn. */}
+        {formOnly ? null : <>{notice && <div role="status" className="no-print mb-3 flex items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm font-semibold text-sky-900"><span>{notice}</span><button type="button" onClick={() => setNotice('')} className="min-h-9 cursor-pointer rounded-lg px-3 font-bold hover:bg-sky-100">Close</button></div>}
         {syncError && hasCachedOperationalData && (
           <div role="alert" className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900">
             <span>Showing saved records{lastSyncTime ? ` from ${new Date(lastSyncTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Asia/Kolkata' })}` : ''}. New entries are paused until the latest records open.</span>
@@ -933,7 +936,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
             />
           </div>
         )}
-        </React.Suspense>}
+        </React.Suspense>}</>}
       </AppShell>
 
       {/* 4. Interactive Modals */}
@@ -947,6 +950,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
           currentDate={asOfDate}
           onClose={() => setActiveModal('NONE')}
           onSavePayment={handleSavePayment}
+          waiting={isOnline ? undefined : isInitialLoading || isSyncing ? 'Checking the latest fees…' : 'No internet. Trying again…'}
         />
       )}
 

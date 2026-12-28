@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import type { PaymentAllocation, PaymentMode, PaymentTransaction, SchoolProfile, Student, StudentFinancialSummary } from '../types';
 import { getKolkataToday } from '../utils/dateUtils';
@@ -14,11 +14,13 @@ interface PaymentModalProps {
   currentDate?: string;
   onClose: () => void;
   onSavePayment: (transaction: PaymentTransaction, allocations: PaymentAllocation[]) => Promise<void>;
+  /** Why Save is not open yet: the latest fees are still being checked. */
+  waiting?: string;
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-export const PaymentModal: React.FC<PaymentModalProps> = ({ student, summary, schoolProfile, currentDate, onClose, onSavePayment }) => {
+export const PaymentModal: React.FC<PaymentModalProps> = ({ student, summary, schoolProfile, currentDate, onClose, onSavePayment, waiting }) => {
   const today = getKolkataToday();
   const money = (value: number) => formatCurrency(value, schoolProfile.currencySymbol);
   const unpaid = useMemo(() => summary.installments.filter((item) => item.balanceAmount > 0).sort(compareOfficialInstallmentOrder), [summary.installments]);
@@ -26,6 +28,10 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ student, summary, sc
   const dueNow = round(unpaid.reduce((sum, item) => sum + (item.dueDate <= (currentDate || today) ? item.balanceAmount : 0), 0));
 
   const [amountText, setAmountText] = useState(dueNow > 0 ? String(dueNow) : '');
+  // The amount filled in by itself follows the latest fees until someone types.
+  const amountTouched = useRef(false);
+  const setAmount = (value: string) => { amountTouched.current = true; setAmountText(value); setError(null); };
+  useEffect(() => { if (!amountTouched.current) setAmountText(dueNow > 0 ? String(dueNow) : ''); }, [dueNow]);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
   const [referenceNo, setReferenceNo] = useState('');
   const [remarks, setRemarks] = useState('');
@@ -40,7 +46,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ student, summary, sc
   const paidNow = new Map(allocations.map((item) => [item.installmentId, item.allocatedAmount]));
 
   const save = async () => {
-    if (isSaving) return;
+    if (isSaving || waiting) return;
     if (amount <= 0) return setError('Enter the amount received.');
     if (amount > fullBalance) return setError(`The full balance is ${money(fullBalance)}. Enter that amount or less.`);
     if (!paymentDate || paymentDate > today) return setError('Choose today or an earlier payment date.');
@@ -64,18 +70,18 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ student, summary, sc
   };
 
   const quick = (label: string, value: number) => value > 0 && (
-    <button type="button" aria-pressed={amount === value} onClick={() => { setAmountText(String(value)); setError(null); }} className={`min-h-10 flex-1 cursor-pointer rounded-lg border px-3 text-sm font-semibold ${amount === value ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>{label} <span className="tabular-nums">{money(value)}</span></button>
+    <button type="button" aria-pressed={amount === value} onClick={() => setAmount(String(value))} className={`min-h-10 flex-1 cursor-pointer rounded-lg border px-3 text-sm font-semibold ${amount === value ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>{label} <span className="tabular-nums">{money(value)}</span></button>
   );
 
   return (
     <Dialog id="modal-collect-fees" title="Collect fees" width="max-w-3xl" busy={isSaving} error={error} onClose={onClose}
       note={`${student.name} · ${student.className}${student.rollNo ? ` · ${student.rollNo}` : ''}${student.phone ? ` · ${student.phone}` : ''}`}
-      actions={<><button type="button" onClick={onClose} disabled={isSaving} className={plainButton}>Close</button><button id="btn-confirm-payment" type="button" onClick={() => void save()} disabled={isSaving || amount <= 0} className={primaryButton}>{isSaving ? 'Saving…' : `Save ${amount > 0 ? money(amount) : ''} and open receipt`}</button></>}>
+      actions={<><button type="button" onClick={onClose} disabled={isSaving} className={plainButton}>Close</button><button id="btn-confirm-payment" type="button" onClick={() => void save()} disabled={isSaving || Boolean(waiting) || amount <= 0} className={primaryButton}>{isSaving ? 'Saving…' : waiting || `Save ${amount > 0 ? money(amount) : ''} and open receipt`}</button></>}>
       <div className="grid gap-6 md:grid-cols-2">
         <div className="space-y-4">
           <label className="field-label">Amount received
             <div className="relative"><span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xl font-bold text-slate-400">{schoolProfile.currencySymbol}</span>
-              <input id="input-payment-amount" type="number" inputMode="decimal" min="1" autoFocus value={amountText} placeholder="0" onWheel={(event) => event.currentTarget.blur()} onChange={(event) => { setAmountText(event.target.value); setError(null); }} className="field-input tabular-nums" style={{ paddingLeft: '2.25rem', fontSize: '1.5rem', fontWeight: 800, minHeight: '3.25rem' }} />
+              <input id="input-payment-amount" type="number" inputMode="decimal" min="1" autoFocus value={amountText} placeholder="0" onWheel={(event) => event.currentTarget.blur()} onChange={(event) => setAmount(event.target.value)} className="field-input tabular-nums" style={{ paddingLeft: '2.25rem', fontSize: '1.5rem', fontWeight: 800, minHeight: '3.25rem' }} />
             </div>
           </label>
           <div className="flex flex-wrap gap-2">{quick('Due now', dueNow)}{fullBalance !== dueNow && quick('Full year', fullBalance)}</div>
