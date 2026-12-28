@@ -83,9 +83,15 @@ const normalizeAllocation = (row: any): PaymentAllocation => ({
   allocatedAmount: asNumber(row.allocatedAmount),
 });
 
+// Ten Sri Gayatri payments (168 to 177) are in the sheet twice: inside the
+// student's opening receipt, and on their own for the Finance statement, which
+// counts them once. Finance reads them separately, so the records stay as they
+// are and only the student lists leave out the second copy.
+const COUNTED_IN_OPENING_RECEIPT = /^SG-15DEC-FEE-\d+$/;
+
 export const normalizeTransactions = (rows: any[], installments: Installment[] = []): PaymentTransaction[] => {
  const byId = new Map(installments.map(inst => [inst.id, inst]));
- return (Array.isArray(rows) ? rows : []).map((row) => ({
+ return (Array.isArray(rows) ? rows : []).filter((row) => !COUNTED_IN_OPENING_RECEIPT.test(asString(row?.id))).map((row) => ({
   ...row,
   id: asString(row.id), receiptNo: asString(row.receiptNo), studentId: asString(row.studentId),
   studentName: asString(row.studentName), studentRollNo: asString(row.studentRollNo), studentClass: asString(row.studentClass),

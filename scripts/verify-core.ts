@@ -246,3 +246,5 @@ console.log('Cached revision fast-check is enabled only with a complete, previou
   assert.equal(left(paid([20000, 20000])), 7000);
   assert.equal(left(paid([20000, 20000], [1000, 1000])), 6000, 'a receipt with months always counts');
 }
+
+assert.deepEqual(normalizeTransactions([{ id: 'sgopening_022', amount: 20000 }, { id: 'SG-15DEC-FEE-168', amount: 5000 }, { id: 'pay_1', amount: 5000 }]).map((row) => row.id), ['sgopening_022', 'pay_1'], 'a payment already inside the opening receipt is listed once');
