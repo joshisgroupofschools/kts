@@ -259,7 +259,13 @@ export function computeStudentFinancials(
   const regularPaid = totalPaid;
 
   // If student is inactive: whatever paid shows, unpaid future dues disappear
-  let totalDue = totalPayable - regularPaid;
+  // Some old receipts do not say which months they paid, and a few of them are
+  // recorded twice (once inside an opening receipt). For those students the
+  // instalments say what is left; taking the receipts away would go too low.
+  const monthsNotNamed = studentTransactions.some((t) => (t.allocations || []).reduce((sum, item) => sum + Number(item.allocatedAmount || 0), 0) < Number(t.amount || 0) - 0.01);
+  let totalDue = monthsNotNamed && studentInstallments.length
+    ? studentInstallments.reduce((sum, inst) => sum + Number(inst.balanceAmount || 0), 0)
+    : totalPayable - regularPaid;
   if (!isActive) {
     totalDue = 0;
   }

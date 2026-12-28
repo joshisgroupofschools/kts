@@ -6,7 +6,7 @@ assert.deepEqual(parseDateOnly('2024-02-29'), { year: 2024, month: 2, day: 29 })
 assert.equal(parseDateOnly('2026-02-29'), null);
 assert.equal(parseDateOnly('2026-02-31'), null);
 import { compareOfficialInstallmentOrder, formatWhatsAppReminderMessage, getSmsHref, normalizePhoneNumber, getInstallmentDisplayName } from '../src/utils/installmentFormatter';
-import { calculateFifoAllocations, generateInstallments } from '../src/utils/feeCalculator';
+import { calculateFifoAllocations, computeStudentFinancials, generateInstallments } from '../src/utils/feeCalculator';
 import { normalizeInstallments, normalizeTransactions } from '../src/utils/normalizeCloudData';
 import { computeSystemAnalytics, MONTH_WISE_OUTSTANDING_ORDER } from '../src/utils/analyticsEngine';
 import { lookupStandardClassFee } from '../src/data/trialSpreadsheetData';
@@ -235,3 +235,14 @@ assert.equal(parseBackendRevision('2872'), 2872);
 assert.equal(parseBackendRevision('NaN'), undefined);
 console.log('Cached revision fast-check is enabled only with a complete, previously verified roster.');
 
+// What is left for the year. An old receipt without months can be a repeat of
+// an opening receipt, so there the instalments decide.
+{
+  const fee = [{ studentId: 'a', headName: 'School Fees', committedFee: 27000, actualFee: 27000, concession: 0 }] as any;
+  const months = [{ studentId: 'a', headName: 'School Fees', dueDate: '2026-12-10', amount: 27000, paidAmount: 20000, balanceAmount: 7000 }] as any;
+  const paid = (...rows: [number, number][]) => rows.map(([amount, named], index) => ({ id: String(index), studentId: 'a', amount, allocations: named ? [{ allocatedAmount: named }] : [] })) as any;
+  const left = (rows: any) => computeStudentFinancials('a', true, fee, months, rows, '2026-12-28').totalDue;
+  assert.equal(left(paid([20000, 0], [5000, 0])), 7000, 'a repeated old receipt does not lower the balance');
+  assert.equal(left(paid([20000, 20000])), 7000);
+  assert.equal(left(paid([20000, 20000], [1000, 1000])), 6000, 'a receipt with months always counts');
+}

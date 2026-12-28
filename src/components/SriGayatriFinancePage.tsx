@@ -50,22 +50,22 @@ function Card({ title, value, sub, tone = 'blue', icon: Icon }: { title: string;
     violet: 'border-violet-200 bg-violet-50 text-violet-700', slate: 'border-slate-200 bg-white text-slate-800',
   };
   return <div className={`rounded-xl border p-4 shadow-sm ${tones[tone] || tones.blue}`}>
-    <div className="flex items-start justify-between gap-3"><div className="text-xs font-bold uppercase tracking-wide opacity-75">{title}</div><span className="rounded-lg bg-white/80 p-2"><Icon className="h-4 w-4" /></span></div>
+    <div className="flex items-start justify-between gap-3"><div className="text-sm font-bold uppercase tracking-wide opacity-75">{title}</div><span className="rounded-lg bg-white/80 p-2"><Icon className="h-4 w-4" /></span></div>
     <div className="mt-2 text-2xl font-extrabold tracking-tight">{value}</div>
-    {sub && <div className="mt-1 text-xs opacity-75">{sub}</div>}
+    {sub && <div className="mt-1 text-sm opacity-75">{sub}</div>}
   </div>;
 }
 
 function SectionHeading({ title, detail, action }: { title: string; detail?: string; action?: React.ReactNode }) {
-  return <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900">{title}</h2>{detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}</div>{action}</div>;
+  return <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-base font-bold text-slate-900">{title}</h2>{detail && <p className="text-sm text-slate-500">{detail}</p>}</div>{action}</div>;
 }
 
 function TableShell({ children }: { children: React.ReactNode }) {
-  return <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="min-w-full border-collapse text-left text-xs">{children}</table></div>;
+  return <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="min-w-full border-collapse text-left text-sm">{children}</table></div>;
 }
 
 function th(label: string) {
-  return <th key={label} className="whitespace-nowrap border-b border-slate-200 bg-slate-50 px-3 py-2.5 font-bold text-slate-600">{label}</th>;
+  return <th key={label} className="whitespace-nowrap border-b border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-600">{label}</th>;
 }
 
 function td(value: React.ReactNode, className = '') {
@@ -77,11 +77,11 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
   const canSeeAccounts = accessRole !== 'PRINCIPAL';
   const canEditSchoolAccounts = canEdit || accessRole === 'PRINCIPAL';
   const PRINCIPAL_KINDS = ['SCHOOL_EXPENSE', 'REFUND', 'MISC_COLLECTION', 'BOOKS_COLLECTION'];
-  const [section, setSection] = useState<Section>(initialSection || (canSeeAccounts ? 'accounts' : 'expenses'));
+  const [section, setSection] = useState<Section>(initialSection === 'expenses' ? 'expenses' : canSeeAccounts ? 'accounts' : 'collection-accounts');
   const [loadingLongerThanExpected, setLoadingLongerThanExpected] = useState(false);
   const waitingForOpeningRecords = loading && !data.studentOpening.length;
   useEffect(() => {
-    setSection(initialSection || (accessRole === 'PRINCIPAL' ? 'expenses' : 'accounts'));
+    setSection(initialSection === 'expenses' ? 'expenses' : canSeeAccounts ? 'accounts' : 'collection-accounts');
   }, [initialSection, accessRole]);
   useEffect(() => {
     if (!waitingForOpeningRecords) {
@@ -216,8 +216,8 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
     if (entry.isCancelled) return <span className="text-rose-600">Cancelled</span>;
     if (!allowEdit) return <span className="text-slate-400">View only</span>;
     return <div className="flex flex-wrap gap-1">
-      <button type="button" onClick={() => beginEditEntry(entry)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50">Edit</button>
-      <button type="button" disabled={saving} onClick={() => { if (window.confirm('Cancel this record? It will remain visible in the history and be excluded from totals.')) void onCancelEntry(entry.id).catch((err) => setActionError(err?.message || 'Could not cancel the record.')); }} className="rounded-lg border border-rose-200 px-2 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Cancel</button>
+      <button type="button" onClick={() => beginEditEntry(entry)} className="rounded-lg border border-slate-200 px-2 py-1 text-sm font-bold text-slate-700 hover:bg-slate-50">Edit</button>
+      <button type="button" disabled={saving} onClick={() => { if (window.confirm('Cancel this record? It will remain visible in the history and be excluded from totals.')) void onCancelEntry(entry.id).catch((err) => setActionError(err?.message || 'Could not cancel the record.')); }} className="rounded-lg border border-rose-200 px-2 py-1 text-sm font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Cancel</button>
     </div>;
   };
 
@@ -351,7 +351,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
       { label: 'Fees already collected from active students', amount: summary.activeFeesCollected },
       { label: 'Fees still to collect', amount: summary.activeFeesPending },
     ] },
-    { key: 'shortfall', label: 'Shortfall (expenses − collections)', amount: summary.netInvestmentRequired, note: 'Expected expenses minus expected collections.', detail: [
+    { key: 'shortfall', label: 'Shortfall', amount: summary.netInvestmentRequired, note: 'Expected expenses minus expected collections.', detail: [
       { label: 'Total expected expenses', amount: summary.projectedProjectExpenditure },
       { label: 'Total expected collections', amount: summary.expectedGrossCollections },
     ] },
@@ -371,37 +371,38 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
   const rowParticular = (entry: GayatriFinanceEntry) => entry.entryType === 'INVESTOR_TRANSFER'
     ? `Internal funding transfer to ${investorDisplay(entry.transferTo)}`
     : `${entry.category}${entry.remarks ? ` · ${entry.remarks}` : ''}`;
-  const renderExpenseTable = (title: string, note: string, rows: GayatriFinanceEntry[], addKind: EntryDraftKind, investor?: GayatriInvestor, handovers = false, allowEdit = canEdit) => <section key={title} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold text-slate-900">{title}</h3><p className="text-xs text-slate-500">{note}</p></div>{allowEdit && <div className="flex gap-2">{investor && investor !== 'Rajesh' && <button type="button" onClick={() => openEntry('INVESTOR_TRANSFER', investor)} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-800">Add transfer</button>}<button type="button" onClick={() => openEntry(addKind, investor)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">Add record</button></div>}</div>
+  const renderExpenseTable = (title: string, note: string, rows: GayatriFinanceEntry[], addKind: EntryDraftKind, investor?: GayatriInvestor, handovers = false, allowEdit = canEdit) => <section key={title} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold text-slate-900">{title}</h3><p className="text-sm text-slate-500">{note}</p></div>{allowEdit && <div className="flex gap-2">{investor && investor !== 'Rajesh' && <button type="button" onClick={() => openEntry('INVESTOR_TRANSFER', investor)} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-sm font-bold text-emerald-800">Add transfer</button>}<button type="button" onClick={() => openEntry(addKind, investor)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-bold text-white">Add record</button></div>}</div>
     <TableShell><thead><tr>{['S.No.','Date',handovers ? 'Given to' : 'Particulars', ...(handovers ? ['Payment mode'] : []),'Amount',allowEdit ? 'Actions' : 'Status'].map(th)}</tr></thead><tbody>{rows.map((entry, index) => <tr key={entry.id} className={entry.isCancelled ? 'bg-rose-50/70 text-rose-700' : ''}>{td(index + 1)}{td(displayDate(entry.date))}{td(handovers ? investorDisplay(entry.investor) : rowParticular(entry))}{handovers && td(entry.channel)}{td(rupees(entry.amount),'font-bold tabular-nums')}{td(allowEdit ? entryActions(entry, true) : entry.isCancelled ? 'Cancelled' : 'Active', entry.isCancelled ? 'font-semibold text-rose-700' : 'text-slate-500')}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-bold"><td colSpan={handovers ? 4 : 3} className="px-3 py-2 text-right">{expenseSearch || dateFrom || dateTo || expenseCategoryFilter !== 'ALL' ? 'Filtered total' : 'Total'}</td><td className="px-3 py-2 text-right tabular-nums">{rupees(amountTotal(rows))}</td><td /></tr></tfoot></TableShell>
   </section>;
 
-  const allTabs: Array<{ id: Section; label: string; icon: React.ElementType }> = [
-    { id: 'accounts', label: 'Accounts', icon: Landmark },
-    { id: 'expenses', label: accessRole === 'PRINCIPAL' ? 'School Accounts' : 'Expenses', icon: TrendingDown },
-    { id: 'collection-accounts', label: 'Collection Accounts', icon: BookOpen },
+  // School expenses is a page of its own. The principal's Finance page has the
+  // collections; only management also has the investor accounts.
+  const tabs: Array<{ id: Section; label: string; icon: React.ElementType }> = initialSection === 'expenses' || !canSeeAccounts ? [] : [
+    { id: 'accounts', label: 'Accounts and investors', icon: Landmark },
+    { id: 'collection-accounts', label: 'Collections', icon: BookOpen },
   ];
-  const tabs = allTabs.filter((tab) => tab.id !== 'accounts' || canSeeAccounts);
+  const monthStart = `${cutoffDate.slice(0, 7)}-01`;
+  const sumOf = (types: string[], from = '') => cutoffEntries.filter((entry) => types.includes(entry.entryType) && !entry.isCancelled && (!from || String(entry.date || '') >= from)).reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
+  const tabCards = (cards: Array<[string, string, string, string]>) => <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 xl:grid-cols-4">{cards.map(([label, value, note, edge]) => <div key={label} className="work-card" style={{ '--edge': edge } as React.CSSProperties}><strong>{label}</strong><b className="block">{value}</b>{note && <small>{note}</small>}</div>)}</div>;
+  const openSummaryRow = accountSummaryRows.find((row) => expandedAccountRows.has(row.key));
 
   return <div className="w-full min-w-0 text-slate-900">
     <div className="w-full min-w-0 space-y-4">
       <header>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div><h1 className="text-xl font-bold">{accessRole === 'PRINCIPAL' ? 'School Accounts' : 'Finance & Accounts'}</h1><p className="mt-1 text-xs text-slate-500">Starts from the figures of {formatDateOnly(data.openingAsOf)}. Everything after that is added on its own date.</p></div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{connected ? 'Up to date' : loading ? 'Loading accounts…' : 'Not connected'}</span>
-            <button type="button" onClick={onRefresh} disabled={loading} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</button>
-            {canEdit && <button type="button" onClick={() => openEntry('SCHOOL_EXPENSE')} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"><Plus className="h-4 w-4" />Add record</button>}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h1 className="text-xl font-extrabold tracking-tight">{initialSection === 'expenses' ? 'School expenses' : 'Finance'}</h1><p className="text-sm text-slate-500">{connected ? `Up to ${formatDateOnly(cutoffDate, 'short')}` : loading ? 'Opening the latest figures…' : 'Not updated'}</p></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700">Show up to<input type="date" value={cutoffDate} min={data.openingAsOf} onChange={(event) => onStatementDateChange(event.target.value)} className="bg-transparent font-bold text-slate-900 outline-none" /></label>
+            <button type="button" onClick={onRefresh} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</button>
           </div>
         </div>
-        {error && <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</div>}
+        {error && <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{error}</div>}
       </header>
 
-      <nav className="flex w-full min-w-0 max-w-full flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm md:flex-nowrap md:overflow-x-auto">
-        {tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => setSection(id)} className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-2 py-2.5 text-xs font-bold transition sm:px-3 sm:text-xs ${section === id ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}><Icon className="h-4 w-4" />{label}</button>)}
-      </nav>
+      {tabs.length > 0 && <nav aria-label="Finance pages" className="flex flex-wrap gap-1.5">
+        {tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={section === id ? 'page' : undefined} onClick={() => setSection(id)} className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-4 text-sm font-bold ${section === id ? 'bg-emerald-700 text-white' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}><Icon className="h-4 w-4" />{label}</button>)}
+      </nav>}
 
 
       {waitingForOpeningRecords ? (
@@ -421,37 +422,20 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
           <button type="button" onClick={onRefresh} className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white">Try again</button>
         </section>
       ) : <div className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
-          <div><h2 className="text-base font-extrabold">Accounts up to {formatDateOnly(cutoffDate, 'short')}</h2><p className="mt-1 text-xs text-slate-500">Pick an earlier date to see how the accounts stood on that day.</p></div>
-          <div className="flex flex-wrap items-end gap-3"><label className="field-label">Show up to<input type="date" value={cutoffDate} min={data.openingAsOf} onChange={(event) => onStatementDateChange(event.target.value)} className="field-input" /></label></div>
-        </div>
         {section === 'accounts' && <div className="space-y-4">
-          <section className="rounded-xl border border-slate-200 bg-white p-3">
-            <SectionHeading title="Financial summary" detail="Select a row to see how its amount is made up." action={canEdit ? <button type="button" onClick={() => { setForecastDraft({ id: '', month: '2026-12', category: '', description: '', amount: 0, status: 'PENDING' }); setShowForecastForm(true); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add future expense</button> : undefined} />
-            <TableShell><thead><tr>{['Summary','Amount'].map(th)}</tr></thead><tbody>{accountSummaryRows.map((row) => {
-              const expanded = expandedAccountRows.has(row.key);
-              return <React.Fragment key={row.key}>
-                <tr className="bg-white hover:bg-slate-50">
-                  <td className="border-b border-slate-100 px-3 py-3 align-middle">
-                    <button type="button" aria-expanded={expanded} onClick={() => setExpandedAccountRows((previous) => { const next = new Set(previous); if (next.has(row.key)) next.delete(row.key); else next.add(row.key); return next; })} className="flex w-full items-center gap-2 text-left font-bold text-slate-800">
-                      {expanded ? <ChevronDown className="h-4 w-4 shrink-0 text-emerald-700" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />}
-                      <span>{row.label}{row.note && <span className="mt-0.5 block text-xs font-normal text-slate-500">{row.note}</span>}</span>
-                    </button>
-                  </td>
-                  <td className="border-b border-slate-100 px-3 py-3 text-right align-middle font-extrabold tabular-nums text-slate-900">{rupees(row.amount)}</td>
-                </tr>
-                {expanded && (row.detail.length ? row.detail.map((detail) => <tr key={`${row.key}-${detail.label}`} className="bg-slate-50/70">
-                  {td(<span className="pl-6">{detail.label}</span>)}
-                  {td(canEdit && detail.forecast ? <button type="button" onClick={() => { setForecastDraft({ ...detail.forecast! }); setShowForecastForm(true); }} className="rounded px-1 py-0.5 underline decoration-dotted hover:bg-emerald-50">{rupees(detail.amount)}</button> : rupees(detail.amount), 'text-right font-semibold tabular-nums')}
-                </tr>) : <tr key={`${row.key}-empty`} className="bg-slate-50/70">{td(<span className="pl-6 text-slate-500">No future expenses listed.</span>)}{td('—', 'text-right')}</tr>)}
-              </React.Fragment>;
-            })}</tbody></TableShell>
+          <section className="rounded-2xl border border-slate-200 bg-white p-2.5">
+            <div role="tablist" aria-label="Financial summary" className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">{accountSummaryRows.map((row, index) => <button key={row.key} type="button" role="tab" aria-selected={openSummaryRow?.key === row.key} onClick={() => setExpandedAccountRows(new Set(openSummaryRow?.key === row.key ? [] : [row.key]))} className="work-card text-left" style={{ '--edge': ['#c8323f', '#e0912d', '#009b68', '#2f6fc0', '#7a5bb8'][index] } as React.CSSProperties}><strong>{row.label}</strong><b className="block">{rupees(row.amount)}</b><small>{openSummaryRow?.key === row.key ? 'Tap to close' : row.key === 'shortfall' ? 'Expenses minus collections' : 'Tap to see the parts'}</small></button>)}</div>
+            {openSummaryRow && <div className="mt-2.5"><TableShell><tbody>{openSummaryRow.detail.length ? openSummaryRow.detail.map((detail) => <tr key={detail.label}>
+              {td(detail.label)}
+              {td(canEdit && detail.forecast ? <button type="button" onClick={() => { setForecastDraft({ ...detail.forecast! }); setShowForecastForm(true); }} className="rounded px-1 py-0.5 underline decoration-dotted hover:bg-emerald-50">{rupees(detail.amount)}</button> : rupees(detail.amount), 'text-right font-semibold tabular-nums')}
+            </tr>) : <tr>{td('No future expenses listed.')}</tr>}</tbody></TableShell></div>}
+            {canEdit && <div className="mt-2.5 flex justify-end"><button type="button" onClick={() => { setForecastDraft({ id: '', month: '2026-12', category: '', description: '', amount: 0, status: 'PENDING' }); setShowForecastForm(true); }} className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Plus className="mr-1 h-4 w-4" />Add future expense</button></div>}
           </section>
 
-          <section className="rounded-xl border border-slate-200 bg-white p-3">
+          <section className="rounded-2xl border border-slate-200 bg-white p-4">
             <SectionHeading title="Investor status" detail="Investment targets, school collections taken, and the remaining amount for each investor." />
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[900px] border-collapse text-left text-xs">
+              <table className="w-full min-w-[900px] border-collapse text-left text-sm">
                 <thead><tr>{['Investor (ownership)','Supposed to invest','Gross invested','School collection taken','Net invested','Investment completed','Yet to invest','Monthly average'].map((label) => <th key={label} className="whitespace-normal border-b border-slate-200 bg-slate-50 px-2 py-2.5 font-bold text-slate-600">{label}</th>)}</tr></thead>
                 <tbody>
                   {summary.investors.map((investor) => <tr key={investor.name}>
@@ -479,18 +463,23 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
             </div>
           </section>
         </div>}
-        {section === 'expenses' && <div className="space-y-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title={accessRole === 'PRINCIPAL' ? 'School expenses' : 'Expenses and handovers'} detail={accessRole === 'PRINCIPAL' ? 'Expenses and refunds paid by the school.' : 'Five separate ledgers. Internal transfers are not counted as additional project expenses.'} action={canEditSchoolAccounts ? <button type="button" onClick={() => openEntry('SCHOOL_EXPENSE')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add expense</button> : undefined} />
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><input value={expenseSearch} onChange={(e) => setExpenseSearch(e.target.value)} placeholder="Search records" className="h-9 rounded-lg border border-slate-200 px-3 text-xs" /><DateFilter label="From" value={dateFrom} onChange={setDateFrom} /><DateFilter label="To" value={dateTo} onChange={setDateTo} /><label className="text-xs font-bold uppercase text-slate-500">Expense category<select value={expenseCategoryFilter} onChange={(e) => setExpenseCategoryFilter(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"><option value="ALL">All categories</option>{expenseCategories.map((category) => <option key={category}>{category}</option>)}</select></label></div>
+        {section === 'expenses' && <div className="space-y-4">
+          {tabCards([
+            ['Spent by the school', rupees(sumOf(['SCHOOL_EXPENSE', 'REFUND'])), 'Expenses and refunds', '#c8323f'],
+            ['This month', rupees(sumOf(['SCHOOL_EXPENSE', 'REFUND'], monthStart)), `From ${formatDateOnly(monthStart, 'short')}`, '#e0912d'],
+            ...(canSeeAccounts ? [['Given to investors', rupees(sumOf(['SCHOOL_HANDOVER'])), 'Not an expense', '#2f6fc0'], ['Spent by investors', rupees(summary.investorFundedExpenses), 'From their own money', '#7a5bb8']] as Array<[string, string, string, string]> : []),
+          ])}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4"><SectionHeading title="Find a record" detail="Search by name, reason or date. The lists below follow it." />
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><input value={expenseSearch} onChange={(e) => setExpenseSearch(e.target.value)} placeholder="Search records" className="h-9 rounded-lg border border-slate-200 px-3 text-sm" /><DateFilter label="From" value={dateFrom} onChange={setDateFrom} /><DateFilter label="To" value={dateTo} onChange={setDateTo} /><label className="text-sm font-bold uppercase text-slate-500">Expense category<select value={expenseCategoryFilter} onChange={(e) => setExpenseCategoryFilter(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm"><option value="ALL">All categories</option>{expenseCategories.map((category) => <option key={category}>{category}</option>)}</select></label></div>
           </div>
-          {renderExpenseTable(canSeeAccounts ? '1. Expenses done by school' : 'Expenses done by school', 'Includes school-funded expenses and refunds.', expenseLedgerRows, 'SCHOOL_EXPENSE', undefined, false, canEditSchoolAccounts)}
+          {renderExpenseTable('Spent by the school', 'Expenses and refunds.', expenseLedgerRows, 'SCHOOL_EXPENSE', undefined, false, canEditSchoolAccounts)}
           {canSeeAccounts && <>
-          {renderExpenseTable('2. Handovers to investors', 'Handovers are not project expenses.', handoverLedgerRows, 'SCHOOL_HANDOVER', undefined, true)}
-          {renderExpenseTable('3. Mr. Jagadish’s expenses', 'Expenses attributed to Mr. Jagadish, including his share of shared historical costs.', jagadishLedgerRows, 'INVESTOR_EXPENSE', 'Jagadish')}
-          {renderExpenseTable('4. Expenses handled by Mr. Rajesh', 'Itemized expenses he handled; funding is attributed to the investors in the summary below.', rajeshLedgerRows, 'INVESTOR_EXPENSE', 'Rajesh')}
-          <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"><b>Mr. Rajesh handled {rupees(rajeshLedgerRows.filter((row) => !row.isCancelled).reduce((sum, row) => sum + row.amount, 0))} in itemized expenses.</b> This includes a shared historical pool of {rupees(summary.investorExpensePools.find((row) => row.holder === 'Rajesh')?.amount || 0)}; it is not all Mr. Rajesh’s personal contribution. The summary attributes the shared costs to the investors who funded them.</div>
-          {renderExpenseTable('5. Mr. Jaipal’s expenses', 'Includes his direct expenses and funds supplied to Mr. Rajesh.', jaipalLedgerRows, 'INVESTOR_EXPENSE', 'Jaipal')}
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Expenses page summary" /><TableShell><thead><tr>{['Particulars','Amount'].map(th)}</tr></thead><tbody>{[
+          {renderExpenseTable('Given to investors', 'Money handed over. Not counted as an expense.', handoverLedgerRows, 'SCHOOL_HANDOVER', undefined, true)}
+          {renderExpenseTable('Mr. Jagadish’s expenses', 'Expenses attributed to Mr. Jagadish, including his share of shared historical costs.', jagadishLedgerRows, 'INVESTOR_EXPENSE', 'Jagadish')}
+          {renderExpenseTable('Expenses handled by Mr. Rajesh', 'Itemized expenses he handled; funding is attributed to the investors in the summary below.', rajeshLedgerRows, 'INVESTOR_EXPENSE', 'Rajesh')}
+          <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><b>Mr. Rajesh handled {rupees(rajeshLedgerRows.filter((row) => !row.isCancelled).reduce((sum, row) => sum + row.amount, 0))} in itemized expenses.</b> This includes a shared historical pool of {rupees(summary.investorExpensePools.find((row) => row.holder === 'Rajesh')?.amount || 0)}; it is not all Mr. Rajesh’s personal contribution. The summary attributes the shared costs to the investors who funded them.</div>
+          {renderExpenseTable('Mr. Jaipal’s expenses', 'Includes his direct expenses and funds supplied to Mr. Rajesh.', jaipalLedgerRows, 'INVESTOR_EXPENSE', 'Jaipal')}
+          <section className="rounded-2xl border border-slate-200 bg-white p-4"><SectionHeading title="Expenses page summary" /><TableShell><thead><tr>{['Particulars','Amount'].map(th)}</tr></thead><tbody>{[
             ['Expenses attributed to Mr. Jagadish', summary.investorExpenseAttribution.Jagadish],
             ['Expenses attributed to Mr. Rajesh', summary.investorExpenseAttribution.Rajesh],
             ['Expenses attributed to Mr. Jaipal', summary.investorExpenseAttribution.Jaipal],
@@ -499,22 +488,27 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
           </>}
         </div>}
         {section === 'collection-accounts' && <div className="space-y-4">
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Collection accounts" detail={`Up to ${formatDateOnly(cutoffDate)}.`} action={canEditSchoolAccounts ? <div className="flex flex-wrap gap-2"><button type="button" onClick={() => openEntry('BOOKS_COLLECTION')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"><Plus className="mr-1 inline h-4 w-4" />Add books / dress</button><button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add other collection</button></div> : undefined} />
-            <TableShell><thead><tr>{['Particulars','Amount'].map(th)}</tr></thead><tbody>{[['Cash received', summary.cashCollected], ['Online received', summary.onlineCollected], ['Total collections received', summary.totalCollectionsReceived]].map(([label, amount], index) => <tr key={String(label)} className={index === 2 ? 'bg-emerald-50 font-extrabold' : ''}>{td(String(label))}{td(rupees(Number(amount)), 'text-right font-bold tabular-nums')}</tr>)}</tbody></TableShell>
+          {tabCards([
+            ['Total received', rupees(summary.totalCollectionsReceived), 'Fees, books and others', '#009b68'],
+            ['Cash', rupees(summary.cashCollected), '', '#7a5bb8'],
+            ['Online', rupees(summary.onlineCollected), '', '#2f6fc0'],
+            ['Books and dress', rupees(summary.booksAndDress), 'Part of the total', '#e0912d'],
+          ])}
+          <section className="rounded-2xl border border-slate-200 bg-white p-4"><SectionHeading title="Add money received" detail="School fees are added from the Students page." action={canEditSchoolAccounts ? <div className="flex flex-wrap gap-2"><button type="button" onClick={() => openEntry('BOOKS_COLLECTION')} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold"><Plus className="mr-1 inline h-4 w-4" />Add books / dress</button><button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add other collection</button></div> : undefined} />
           </section>
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="School fee collections by student" detail="Cancelled students appear separately. Receipt details come from the source workbook." />
-            <div className="mb-2 grid gap-2 sm:grid-cols-3"><input value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} placeholder="Search student" className="h-9 rounded-lg border border-slate-200 px-3 text-xs" /><select value={studentClassFilter} onChange={(e) => setStudentClassFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 px-2 text-xs"><option value="ALL">All classes</option>{studentClasses.map((name) => <option key={name}>{name}</option>)}</select><select value={studentStatusFilter} onChange={(e) => setStudentStatusFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 px-2 text-xs"><option value="ALL">Active and cancelled</option><option value="ACTIVE">Active only</option><option value="CANCELLED">Cancelled only</option></select></div>
+          <section className="rounded-2xl border border-slate-200 bg-white p-4"><SectionHeading title="School fee collections by student" detail="Cancelled students appear separately. Receipt details come from the source workbook." />
+            <div className="mb-2 grid gap-2 sm:grid-cols-3"><input value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} placeholder="Search student" className="h-9 rounded-lg border border-slate-200 px-3 text-sm" /><select value={studentClassFilter} onChange={(e) => setStudentClassFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 px-2 text-sm"><option value="ALL">All classes</option>{studentClasses.map((name) => <option key={name}>{name}</option>)}</select><select value={studentStatusFilter} onChange={(e) => setStudentStatusFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 px-2 text-sm"><option value="ALL">Active and cancelled</option><option value="ACTIVE">Active only</option><option value="CANCELLED">Cancelled only</option></select></div>
             <TableShell><thead><tr>{['Student name','Class','Admission status','Committed fees','Collected fees','Pending fees','Receipt numbers','Payment dates'].map(th)}</tr></thead><tbody>{visibleStudents.filter((row) => row.isActive).map((row) => { const refs = receiptReferences.get(row.id); return <tr key={row.id}>{td(row.studentName,'font-semibold')}{td(row.className)}{td('Active','text-emerald-700')}{td(rupees(row.committedFees),'text-right')}{td(rupees(row.totalPaid),'text-right font-semibold')}{td(rupees(Math.max(0, row.committedFees - row.totalPaid)),'text-right')}{td(refs?.receiptNumbers || 'Not recorded')}{td(refs?.paymentDates || 'Not recorded')}</tr>; })}</tbody></TableShell>
           </section>
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Cancelled admissions and their collections" detail="Amounts remain visible here and are not counted again against active student dues." />
+          <section className="rounded-2xl border border-slate-200 bg-white p-4"><SectionHeading title="Cancelled admissions and their collections" detail="Amounts remain visible here and are not counted again against active student dues." />
             <TableShell><thead><tr>{['Student name','Class','Status','Collected fees','Pending fees','Receipt numbers','Payment dates'].map(th)}</tr></thead><tbody>{visibleStudents.filter((row) => !row.isActive).map((row) => { const refs = receiptReferences.get(row.id); return <tr key={row.id} className="bg-rose-50/60">{td(row.studentName,'font-semibold')}{td(row.className)}{td('Cancelled','text-rose-700')}{td(rupees(row.totalPaid),'text-right font-semibold')}{td(rupees(0),'text-right')}{td(refs?.receiptNumbers || 'Not recorded')}{td(refs?.paymentDates || 'Not recorded')}</tr>; })}</tbody></TableShell>
           </section>
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Books and dress collections" detail={`Total up to ${formatDateOnly(cutoffDate)}: ${rupees(bookCashTotal + bookOnlineTotal)}. Undated receipts remain undated in the ledger.`} />
+          <section className="rounded-2xl border border-slate-200 bg-white p-4"><SectionHeading title="Books and dress collections" detail={`Total up to ${formatDateOnly(cutoffDate)}: ${rupees(bookCashTotal + bookOnlineTotal)}. Undated receipts remain undated in the ledger.`} />
             <TableShell><thead><tr>{['Date','Receipt reference','Cash','Online','Total','Remarks / verification'].map(th)}</tr></thead><tbody>{cutoffBooks.map((row) => <tr key={row.id} className={row.needsVerification ? 'bg-amber-50 text-amber-900' : ''}>{td(displayDate(row.date || ''))}{td(row.receiptReference || '—')}{td(rupees(row.cashPaid),'text-right')}{td(rupees(row.onlinePaid),'text-right')}{td(rupees(row.cashPaid + row.onlinePaid),'text-right font-semibold')}{td(row.needsVerification ? 'Date needs verification; excluded from totals' : row.remarks || 'Approved opening record')}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-extrabold">{td('Approved total')}{td('')}{td(rupees(bookCashTotal),'text-right')}{td(rupees(bookOnlineTotal),'text-right')}{td(rupees(bookCashTotal + bookOnlineTotal),'text-right')}{td('Undated ₹580 included as approved on 15 Dec')}</tr></tfoot></TableShell>
           </section>
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Miscellaneous collections" detail="Other money received, such as field trips." action={canEditSchoolAccounts ? <button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add collection</button> : undefined} />
+          <section className="rounded-2xl border border-slate-200 bg-white p-4"><SectionHeading title="Miscellaneous collections" detail="Other money received, such as field trips." action={canEditSchoolAccounts ? <button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add collection</button> : undefined} />
             <TableShell><thead><tr>{['Date','Particulars','Received from','Amount',canEditSchoolAccounts ? 'Actions' : 'Status'].map(th)}</tr></thead><tbody>{cutoffEntries.filter((row) => row.entryType === 'MISC_COLLECTION').map((row) => <tr key={row.id} className={row.isCancelled ? 'bg-rose-50/70' : ''}>{td(displayDate(row.date))}{td(row.category)}{td(row.paidTo || row.receivedFrom || '—')}{td(rupees(row.amount),'font-bold')}{td(canEditSchoolAccounts ? entryActions(row, true) : row.isCancelled ? 'Cancelled' : 'Active', row.isCancelled ? 'font-semibold text-rose-700' : 'text-slate-500')}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-extrabold"><td colSpan={3} className="px-3 py-2 text-right">Total</td>{td(rupees(amountTotal(cutoffEntries.filter((row) => row.entryType === 'MISC_COLLECTION'))),'text-right')}{td('')}</tr></tfoot></TableShell>
-            {!cutoffEntries.some((row) => row.entryType === 'MISC_COLLECTION') && <p className="mt-2 text-xs text-slate-500">No miscellaneous collection records up to this date.</p>}
+            {!cutoffEntries.some((row) => row.entryType === 'MISC_COLLECTION') && <p className="mt-2 text-sm text-slate-500">No miscellaneous collection records up to this date.</p>}
           </section>
         </div>}
       </div>}
@@ -532,11 +526,11 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
         {(draftKind === 'INVESTOR_EXPENSE' || draftKind === 'INVESTOR_CONTRIBUTION' || draftKind === 'INVESTOR_TRANSFER') && <label className="field-label">Original funding investor<select value={draftInvestor} onChange={(e) => setDraftInvestor(e.target.value as GayatriInvestor)} className="field-input">{INVESTORS.map((i) => <option key={i} value={i}>{investorDisplay(i)}</option>)}</select></label>}
         {(draftKind === 'INVESTOR_EXPENSE' || draftKind === 'INVESTOR_TRANSFER') && <label className="field-label">Money currently held / paid by<select value={draftHolder} onChange={(e) => setDraftHolder(e.target.value as GayatriInvestor)} className="field-input">{INVESTORS.map((i) => <option key={i} value={i}>{investorDisplay(i)}</option>)}</select></label>}
         {draftKind === 'INVESTOR_TRANSFER' && <label className="field-label">Transfer to<select value={draftTransferTo} onChange={(e) => setDraftTransferTo(e.target.value as GayatriInvestor)} className="field-input">{INVESTORS.filter((i) => i !== draftInvestor).map((i) => <option key={i} value={i}>{investorDisplay(i)}</option>)}</select></label>}
-        {draftKind === 'INVESTOR_EXPENSE' && <label className="flex items-center gap-2 self-end pb-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={contributionAlreadyRecorded} onChange={(e) => setContributionAlreadyRecorded(e.target.checked)} />Paid from a contribution already recorded</label>}
+        {draftKind === 'INVESTOR_EXPENSE' && <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium text-slate-600"><input type="checkbox" checked={contributionAlreadyRecorded} onChange={(e) => setContributionAlreadyRecorded(e.target.checked)} />Paid from a contribution already recorded</label>}
         {draftKind === 'SCHOOL_HANDOVER' && <label className="field-label">Against date<input type="date" value={draftAgainstDate} onChange={(e) => setDraftAgainstDate(e.target.value)} className="field-input" /></label>}
         <label className="field-label sm:col-span-2">Remarks<textarea value={draftRemarks} onChange={(e) => setDraftRemarks(e.target.value)} className="field-input min-h-20" required /></label>
-        {actionError && <div className="sm:col-span-2 rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{actionError}</div>}
-        <div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => { setShowEntryForm(false); setEditingEntry(null); }} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Cancel</button><button disabled={saving} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : editingEntry ? 'Save changes' : 'Save record'}</button></div>
+        {actionError && <div className="sm:col-span-2 rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{actionError}</div>}
+        <div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => { setShowEntryForm(false); setEditingEntry(null); }} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold">Cancel</button><button disabled={saving} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : editingEntry ? 'Save changes' : 'Save record'}</button></div>
       </form>
     </Modal>}
 
@@ -545,11 +539,11 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
       <label className="field-label">Amount<input type="number" min="0.01" step="0.01" value={forecastDraft.amount || ''} onChange={(e) => setForecastDraft({ ...forecastDraft, amount: Number(e.target.value) })} className="field-input" required /></label>
       <label className="field-label">Category<input value={forecastDraft.category} onChange={(e) => setForecastDraft({ ...forecastDraft, category: e.target.value })} className="field-input" required /></label>
       <label className="field-label">Description<input value={forecastDraft.description} onChange={(e) => setForecastDraft({ ...forecastDraft, description: e.target.value })} className="field-input" required /></label>
-      {actionError && <div className="sm:col-span-2 rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{actionError}</div>}<div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => setShowForecastForm(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Cancel</button><button disabled={saving} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white">{saving ? 'Saving…' : 'Save forecast'}</button></div>
+      {actionError && <div className="sm:col-span-2 rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{actionError}</div>}<div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => setShowForecastForm(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold">Cancel</button><button disabled={saving} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white">{saving ? 'Saving…' : 'Save forecast'}</button></div>
     </form></Modal>}
 
     {payingForecast && <Modal title={`Record payment: ${payingForecast.description}`} onClose={() => setPayingForecast(null)}><form onSubmit={(e) => { e.preventDefault(); void onPayForecast(payingForecast.id, payDate, 'Cash', payTo, `Paid against forecast: ${payingForecast.description}`).then(() => setPayingForecast(null)).catch((err) => setActionError(err?.message || 'Could not record payment.')); }} className="grid gap-3 sm:grid-cols-2">
-      <div className="rounded-lg bg-amber-50 p-3 text-sm font-bold sm:col-span-2">{rupees(payingForecast.amount)} will move from pending forecast to actual expense.</div><label className="field-label">Paid on<input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="field-input" required /></label><label className="field-label sm:col-span-2">Paid to<input value={payTo} onChange={(e) => setPayTo(e.target.value)} className="field-input" required /></label>{actionError && <div className="sm:col-span-2 text-xs text-rose-700">{actionError}</div>}<div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => setPayingForecast(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Cancel</button><button className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white">Confirm paid</button></div>
+      <div className="rounded-lg bg-amber-50 p-3 text-sm font-bold sm:col-span-2">{rupees(payingForecast.amount)} will move from pending forecast to actual expense.</div><label className="field-label">Paid on<input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="field-input" required /></label><label className="field-label sm:col-span-2">Paid to<input value={payTo} onChange={(e) => setPayTo(e.target.value)} className="field-input" required /></label>{actionError && <div className="sm:col-span-2 text-sm text-rose-700">{actionError}</div>}<div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => setPayingForecast(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold">Cancel</button><button className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white">Confirm paid</button></div>
     </form></Modal>}
   </div>;
 }
@@ -564,11 +558,11 @@ function SummaryLine({ label, value, bold = false }: { label: string; value: num
 }
 
 function PreviewValue({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-lg bg-slate-50 p-2"><div className="text-xs text-slate-500">{label}</div><div className="mt-0.5 font-extrabold text-slate-900">{value}</div></div>;
+  return <div className="rounded-lg bg-slate-50 p-2"><div className="text-sm text-slate-500">{label}</div><div className="mt-0.5 font-extrabold text-slate-900">{value}</div></div>;
 }
 
 function DateFilter({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return <label className="text-xs font-bold uppercase text-slate-500">{label}<input type="date" value={value} onChange={(e) => onChange(e.target.value)} className="mt-1 block h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800" /></label>;
+  return <label className="text-sm font-bold uppercase text-slate-500">{label}<input type="date" value={value} onChange={(e) => onChange(e.target.value)} className="mt-1 block h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-800" /></label>;
 }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {

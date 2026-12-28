@@ -185,9 +185,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   const [notice, setNotice] = useState('');
   const handleSetCurrentView = (view: AppView) => {
     if (activeSchoolId === 'SRI_GAYATRI') {
-      const allowedViews: AppView[] = role === 'PRINCIPAL'
-        ? ['LEDGER', 'RECEIPTS', 'ANALYTICS', 'FLAGGED_RECEIPTS', 'SCHOOL_ACCOUNTS']
-        : ['LEDGER', 'RECEIPTS', 'ANALYTICS', 'FLAGGED_RECEIPTS', 'SRI_GAYATRI_FINANCE', 'SCHOOL_ACCOUNTS'];
+      const allowedViews: AppView[] = ['LEDGER', 'RECEIPTS', 'ANALYTICS', 'FLAGGED_RECEIPTS', 'SRI_GAYATRI_FINANCE', 'SCHOOL_ACCOUNTS'];
       if (!allowedViews.includes(view)) return;
     }
     setCurrentView(view);
@@ -783,7 +781,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     }
     if (view) { setFormOnly(false); setActiveModal('NONE'); handleSetCurrentView(view); }
     if (!form) return;
-    if (form !== 'LEDGER' && !canChange) { tellEdunidhi('closed', 'This login cannot change fees.'); return; }
+    if (form !== 'LEDGER' && form !== 'HELP' && !canChange) { tellEdunidhi('closed', 'This login cannot change fees.'); return; }
     if (['PAYMENT', 'LEDGER', 'FEE_STRUCTURE'].includes(form)) {
       if (!studentId || !students.some((item) => item.id === studentId)) { tellEdunidhi('closed', 'This student was not found in the fee records. Please update and try again.'); return; }
       setSelectedStudentId(studentId);
@@ -879,6 +877,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
             analytics={analytics!}
             studentSummaries={Object.values(studentSummaries)}
             schoolProfile={safeSchoolProfile}
+            date={EMBEDDED ? { value: asOfDate, onChange: setAsOfDate } : undefined}
             hasStandardFees={activeSchoolId === 'KAKATIYA'}
             onOpenList={(tier) => { setFilters({ selectedClass: 'ALL', selectedStatus: 'ALL', selectedCategory: tier }); handleSetCurrentView('LEDGER'); }}
           />
