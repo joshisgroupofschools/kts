@@ -66,6 +66,8 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  // Easebuzz sends its replies as a form, not as our own JSON.
+  if (LinkPay.isReply(e)) return LinkPay.reply(e);
   if (!e || !e.postData || !e.postData.contents) return failure_('No POST body provided.');
   var payload = null;
   try { payload = JSON.parse(e.postData.contents); } catch (parseErr) {}
@@ -87,11 +89,13 @@ function handleRequest_(action, payload) {
     if (action === 'openEdunidhiSession') return openEdunidhiSession_(payload);
     if (action === 'login') return loginHandler_(payload);
     if (action === 'ownerControl') return ownerControlHandler_(payload);
+    if (LinkPay.isPublic(action)) return LinkPay.parent(action, payload);
 
     var access = checkAccess_(action, payload);
     if (access.error) return failure_(access.error, { authRequired: access.authRequired === true });
     ACTIVE_OPERATOR = access.role || 'SYSTEM';
     if (action === 'changePasscode') return changePasscodeHandler_(payload, access);
+    if (LinkPay.isOffice(action)) return LinkPay.office(action, payload, access.role);
     if (READ_ACTIONS.indexOf(action) >= 0) return handleRead_(action, payload);
     return handleWrite_(action, payload);
   } catch (globalErr) {
@@ -2474,6 +2478,450 @@ function verifyMigrationHandler(ss) {
     serverTime: new Date().toISOString()
   });
 }
+
+// -------------------------------------------------------------------------
+// Link payments (Kakatiya). A parent pays the school's Easebuzz link from the
+// page kts/pay/. The payment waits here until the office presses one button,
+// and only then the usual recordPayment makes the receipt. Payments are kept in
+// their own workbook, never in the fee tabs.
+//
+// This file must not use web calls or time triggers: that would ask the
+// owner for a new Google permission and stop the whole software until given.
+// So the proof of a payment is Easebuzz's signature on its own reply. That
+// signature covers the transaction number, amount and name, but not the
+// Easebuzz ID, so the transaction number is what identifies a payment.
+//
+// Script Properties: LINKPAY_ON ('yes' when open), LINKPAY_KEY, LINKPAY_SALT.
+// -------------------------------------------------------------------------
+var LinkPay = (function() {
+  var SHEET_ID = '1oiYRZEmI_tbBPoLuVxxSEH7T82eaVbonJgkb9iUcEPo';
+  var PORTAL = 'https://joshisgroupofschools.github.io/kts/pay/';
+  var SMARTPAY = 'https://smartpay.easebuzz.in/260800/demo';
+  var TABS = {
+    LinkAttempts: ['ref', 'createdAt', 'studentId', 'studentName', 'rollNo', 'phone', 'amount', 'kind', 'status', 'claimedAt', 'claimNote'],
+    LinkPayments: ['id', 'txnid', 'easepayid', 'source', 'firstSeenAt', 'amount', 'payerName', 'payerPhone', 'mode', 'bankRef', 'paidAt', 'verification', 'verifiedAt', 'state', 'attemptRef', 'askedAmount', 'studentId', 'studentName', 'studentClass', 'rollNo', 'matchedBy', 'reason', 'receiptNo', 'doneBy', 'doneAt', 'alert'],
+    LinkLog: ['id', 'at', 'who', 'action', 'paymentId', 'detail']
+  };
+  // Payment states: UNMATCHED, READY, RECEIPT_STARTED, DONE, CLOSED.
+  var DAY = 86400000, MAX_WRONG = 5, book = null;
+  var CLOSED_TEXT = 'Please pay at the school office.';
+
+  function prop_(name) { return PropertiesService.getScriptProperties().getProperty(name) || ''; }
+  function on_() { return prop_('LINKPAY_ON') === 'yes'; }
+  function hasKeys_() { return Boolean(prop_('LINKPAY_KEY') && prop_('LINKPAY_SALT')); }
+  function now_() { return new Date().toISOString(); }
+  function today_() { return Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd'); }
+  function money_(value) { return Math.round(Number(value || 0) * 100) / 100; }
+  function phone_(value) { return String(value === null || value === undefined ? '' : value).replace(/\D/g, '').slice(-10); }
+  function plain_(value, max) { return String(value === null || value === undefined ? '' : value).replace(/[\u0000-\u001f<>]/g, ' ').replace(/^[\s=+\-@']+/, '').trim().slice(0, max || 120); }
+  function sign_(text) {
+    var secret = String(accessConfig_().secret || '');
+    if (secret.length < 32) throw new Error('Sign-in is not set up yet.');
+    return hmac_('linkpay|' + text, secret);
+  }
+  function Stop_(message, extra) { this.message = message; this.extra = extra || {}; }
+  function stop_(message, extra) { throw new Stop_(message, extra); }
+  function answer_(work) {
+    try { return createJsonResponse({ success: true, data: work(), serverTime: now_() }); }
+    catch (error) {
+      if (error instanceof Stop_) return failure_(error.message, error.extra);
+      console.error(String(error && error.stack || error));
+      return failure_('Something went wrong. Please try again.');
+    }
+  }
+
+  // ---- own workbook
+  function tab_(name) {
+    var sheet = (book = book || SpreadsheetApp.openById(SHEET_ID)).getSheetByName(name);
+    if (!sheet) { sheet = book.insertSheet(name); put_(sheet, 1, TABS[name]); }
+    return sheet;
+  }
+  // Every cell is text, so Google never turns 007 into 7 or a date into something else.
+  function put_(sheet, rowNumber, values) {
+    sheet.getRange(rowNumber, 1, 1, values.length).setNumberFormat('@').setValues([values.map(function(v) { return v === null || v === undefined ? '' : String(v); })]);
+  }
+  function rows_(name) {
+    var values = tab_(name).getDataRange().getValues(), heads = values[0] || [], list = [];
+    for (var r = 1; r < values.length; r++) {
+      if (!String(values[r][0])) continue;
+      var row = { _row: r + 1 };
+      for (var c = 0; c < heads.length; c++) row[heads[c]] = String(values[r][c]);
+      list.push(row);
+    }
+    return list;
+  }
+  function save_(name, row) {
+    var sheet = tab_(name);
+    if (!row._row) row._row = sheet.getLastRow() + 1;
+    put_(sheet, row._row, TABS[name].map(function(head) { return row[head]; }));
+  }
+  function log_(who, action, paymentId, detail) {
+    save_('LinkLog', { id: Utilities.getUuid(), at: now_(), who: who, action: action, paymentId: paymentId || '', detail: detail || '' });
+  }
+  // Its own lock: a parent on the pay page never keeps the fee counter waiting.
+  function locked_(work) {
+    var lock = LockService.getUserLock();
+    if (!lock.tryLock(10000)) stop_('The system is busy. Please try again.');
+    try { var result = work(); SpreadsheetApp.flush(); return result; } finally { lock.releaseLock(); }
+  }
+  function find_(list, key, value) { return list.filter(function(row) { return row[key] === String(value); })[0] || null; }
+
+  // ---- fee records, read only. The small copy is used only while nothing changed.
+  function records_() {
+    var cache = CacheService.getScriptCache();
+    try {
+      var head = JSON.parse(cache.get('LINKPAY_HEAD') || 'null');
+      if (head && head.revision === getRevision()) {
+        var names = []; for (var i = 0; i < head.parts; i++) names.push('LINKPAY_' + head.id + '_' + i);
+        var got = cache.getAll(names), text = names.map(function(n) { return got[n] || ''; }).join('');
+        if (text.length === head.size) return JSON.parse(text);
+      }
+    } catch (ignored) {}
+    var fresh = readConsistently_(function(revision) {
+      var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID), read = function(tab) { return getSheetDataAsJson(ss.getSheetByName(tab)); };
+      var made = { revision: revision, dues: {}, receipts: {}, students: read(TAB_NAMES.STUDENTS).filter(function(s) { return s.isActive !== false; }).map(function(s) {
+        return { id: String(s.id), roll: String(s.rollNo), name: String(s.name), cls: String(s.className || '') + (s.section ? ' - ' + s.section : ''), phones: [phone_(s.phone), phone_(s.altPhone)].filter(function(p) { return /^[6-9]\d{9}$/.test(p); }) };
+      }) };
+      read(TAB_NAMES.INSTALLMENTS).forEach(function(row) {
+        var left = money_(row.balanceAmount), due = row.dueDate && row.dueDate.getTime ? Utilities.formatDate(row.dueDate, 'Asia/Kolkata', 'yyyy-MM-dd') : String(row.dueDate || '').slice(0, 10);
+        if (left > 0) (made.dues[row.studentId] = made.dues[row.studentId] || []).push([due, left]);
+      });
+      read(TAB_NAMES.TRANSACTIONS).forEach(function(row) { if (String(row.id).indexOf('easebuzz_') === 0) made.receipts[row.id] = { no: String(row.receiptNo), cancelled: row.isCancelled === true }; });
+      return made;
+    });
+    if (!fresh || !fresh.students || !fresh.students.length) stop_('Fee details are not available right now. Please try again in a few minutes.');
+    try {
+      var body = JSON.stringify(fresh), id = Utilities.getUuid().slice(0, 8), all = {}, parts = 0;
+      for (var at = 0; at < body.length; at += 30000) all['LINKPAY_' + id + '_' + parts++] = body.slice(at, at + 30000);
+      cache.putAll(all, 21600);
+      cache.put('LINKPAY_HEAD', JSON.stringify({ id: id, parts: parts, size: body.length, revision: fresh.revision }), 21600);
+    } catch (ignoredCache) {}
+    return fresh;
+  }
+
+  // Fees as saved, less money that has come but has no receipt yet.
+  function fees_(records, studentId, payments) {
+    var today = today_(), due = 0, year = 0, waiting = 0;
+    (records.dues[studentId] || []).forEach(function(item) { year += item[1]; if (item[0] <= today) due += item[1]; });
+    payments.forEach(function(p) {
+      if (p.studentId === studentId && p.state !== 'CLOSED' && !records.receipts['easebuzz_' + p.id]) waiting += Number(p.amount);
+    });
+    return { due: money_(Math.max(0, due - waiting)), year: money_(Math.max(0, year - waiting)), waiting: money_(waiting) };
+  }
+
+  // ---- parents (no sign-in)
+  function token_(kind, phone, ms) { var body = kind + '.' + phone + '.' + (Date.now() + ms); return body + '.' + sign_(body); }
+  function readToken_(kind, token) {
+    var p = String(token || '').split('.');
+    return p.length === 4 && p[0] === kind && Number(p[2]) > Date.now() && sameText_(p[3], sign_(p.slice(0, 3).join('.'))) ? p[1] : '';
+  }
+  function count_(key, limit, seconds, message) {
+    var cache = CacheService.getScriptCache(), used = Number(cache.get(key) || 0);
+    if (used >= limit) stop_(message);
+    cache.put(key, String(used + 1), seconds);
+  }
+
+  // A mobile number alone never shows anything. The first time on a phone, the
+  // parent also gives one child's admission number. The reply is the same whether
+  // the mobile number is unknown or the admission number is wrong.
+  function findChildren_(input) {
+    if (!on_()) stop_(CLOSED_TEXT, { closed: true });
+    var phone = phone_(input.phone), cache = CacheService.getScriptCache();
+    if (!/^[6-9]\d{9}$/.test(phone)) stop_('Enter a 10 digit mobile number.');
+    var known = readToken_('device', input.device) === phone, wrongKey = 'LINKPAY_WRONG_' + sign_('wrong' + phone).slice(0, 24);
+    if (!known) {
+      if (!String(input.admission || '').trim()) stop_('', { needAdmission: true });
+      if (Number(cache.get(wrongKey) || 0) >= MAX_WRONG) stop_('Too many wrong tries for this mobile number. Please try after 6 hours, or call the school office.', { needAdmission: true });
+      if (Number(cache.get('LINKPAY_WRONG_ALL') || 0) >= 300) stop_('Please try again after some time, or call the school office.', { needAdmission: true });
+    } else count_('LINKPAY_LOOK_' + phone, 60, 3600, 'Please try again after some time.');
+    var records = records_(), kids = records.students.filter(function(s) { return s.phones.indexOf(phone) >= 0; });
+    var admission = String(input.admission || '').trim().toLowerCase();
+    if (!known && !kids.some(function(s) { return s.roll.trim().toLowerCase() === admission; })) {
+      cache.put(wrongKey, String(Number(cache.get(wrongKey) || 0) + 1), 21600);
+      cache.put('LINKPAY_WRONG_ALL', String(Number(cache.get('LINKPAY_WRONG_ALL') || 0) + 1), 3600);
+      stop_('This mobile number and admission number do not match our records. Please check them, or call the school office.', { needAdmission: true });
+    }
+    if (!kids.length) stop_('This mobile number is no longer in our records. Please call the school office.', { needAdmission: true });
+    cache.remove(wrongKey);
+    var payments = rows_('LinkPayments'), attempts = rows_('LinkAttempts');
+    return {
+      asOf: today_(), session: token_('session', phone, 1800000), device: token_('device', phone, 180 * DAY),
+      children: kids.map(function(s) {
+        var open = attempts.filter(function(a) { return a.studentId === s.id && a.phone === phone && a.status === 'OPEN' && (a.claimedAt || Date.now() - Date.parse(a.createdAt) < DAY) && !find_(payments, 'attemptRef', a.ref); }).pop();
+        return { id: s.id, name: s.name, cls: s.cls, admission: s.roll, fees: fees_(records, s.id, payments), open: open ? { ref: open.ref, amount: Number(open.amount), at: open.createdAt, claimed: Boolean(open.claimedAt) } : null };
+      })
+    };
+  }
+
+  function startPayment_(input) {
+    if (!on_()) stop_(CLOSED_TEXT, { closed: true });
+    var phone = readToken_('session', input.session);
+    if (!phone) stop_('Please enter your mobile number again.', { again: true });
+    var records = records_(), child = records.students.filter(function(s) { return s.id === String(input.studentId) && s.phones.indexOf(phone) >= 0; })[0];
+    if (!child) stop_('Please enter your mobile number again.', { again: true });
+    var kind = input.kind === 'YEAR' ? 'YEAR' : 'DUE';
+    return locked_(function() {
+      var fees = fees_(records, child.id, rows_('LinkPayments')), amount = kind === 'YEAR' ? fees.year : fees.due;
+      if (amount <= 0) stop_('There is nothing to pay now.', { refresh: true });
+      if (money_(input.amount) !== amount) stop_('The fee amount has changed. Please check the new amount.', { refresh: true });
+      count_('LINKPAY_START_' + phone, 20, 21600, 'Too many tries. Please call the school office.');
+      var letters = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ', ref = '', attempts = rows_('LinkAttempts');
+      do {
+        var random = sha256_(Utilities.getUuid());
+        ref = 'KTS'; for (var i = 0; i < 6; i++) ref += letters[parseInt(random.substr(i * 2, 2), 16) % 32];
+      } while (find_(attempts, 'ref', ref));
+      save_('LinkAttempts', { ref: ref, createdAt: now_(), studentId: child.id, studentName: child.name, rollNo: child.roll, phone: phone, amount: amount, kind: kind, status: 'OPEN' });
+      // The code comes first, so it survives even if a long name is cut.
+      var name = (ref + ' ' + child.roll + ' ' + child.name).replace(/[^a-zA-Z0-9&\-._ '()/,]/g, ' ').slice(0, 90);
+      // Smart Pay fills a box from the link when the name matches the box's label.
+      return { ref: ref, amount: amount, url: SMARTPAY + '?student_name=' + encodeURIComponent(name) + '&fee_amount=' + encodeURIComponent(String(amount)) + '&mobile_number=' + phone };
+    });
+  }
+
+  function parentAttempt_(input, change) {
+    var phone = readToken_('session', input.session);
+    if (!phone) stop_('Please enter your mobile number again.', { again: true });
+    return locked_(function() {
+      var row = find_(rows_('LinkAttempts'), 'ref', input.ref);
+      if (!row || row.phone !== phone || row.status !== 'OPEN') stop_('This payment was not found.', { refresh: true });
+      change(row); save_('LinkAttempts', row);
+      return { ok: true };
+    });
+  }
+  // The parent says it is paid. That is a request to check, never a proof.
+  function claimPaid_(input) { return parentAttempt_(input, function(row) { if (!row.claimedAt) row.claimedAt = now_(); }); }
+  function notPaid_(input) { return parentAttempt_(input, function(row) { if (row.claimedAt) stop_('The office is already checking this payment.'); row.status = 'LEFT'; }); }
+
+  // ---- replies from Easebuzz
+  function goodSignature_(f) {
+    if (!hasKeys_() || String(f.key) !== prop_('LINKPAY_KEY')) return false;
+    var v = function(name) { return f[name] === undefined || f[name] === null ? '' : String(f[name]); };
+    var text = [prop_('LINKPAY_SALT'), v('status'), v('udf10'), v('udf9'), v('udf8'), v('udf7'), v('udf6'), v('udf5'), v('udf4'), v('udf3'), v('udf2'), v('udf1'), v('email'), v('firstname'), v('productinfo'), v('amount'), v('txnid'), v('key')].join('|');
+    return sameText_(String(f.hash || '').toLowerCase(), hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_512, text, Utilities.Charset.UTF_8)));
+  }
+  function codeIn_(name) { var found = String(name || '').toUpperCase().match(/KTS[2-9A-HJ-NP-Z]{6}(?![A-Z0-9])/); return found ? found[0] : ''; }
+
+  // Whose payment is it? null = not from the parent page, so nothing is kept.
+  function match_(f, attempts, payments, ourLink) {
+    var name = String(f.firstname || ''), phone = phone_(f.phone), code = codeIn_(name), attempt = code ? find_(attempts, 'ref', code) : null;
+    if (attempt) {
+      if (payments.some(function(p) { return p.attemptRef === attempt.ref && p.state !== 'CLOSED'; })) return { attempt: attempt, sure: false, reason: 'This payment link was already paid once.' };
+      return { attempt: attempt, sure: true, reason: '' };
+    }
+    var near = attempts.filter(function(a) { return a.phone === phone && a.status !== 'LEFT' && Date.now() - Date.parse(a.createdAt) < 3 * DAY; });
+    if (near.length) return { attempt: near.every(function(a) { return a.studentId === near[0].studentId; }) ? near[near.length - 1] : null, sure: false, reason: 'The payment code was removed on the payment page.', guess: true };
+    return ourLink ? { attempt: null, sure: false, reason: 'No payment code. It did not start from the parent page.' } : null;
+  }
+
+  // Keeps one signed payment, once.
+  function keepPayment_(f, source, ourLink) {
+    var txnid = plain_(f.txnid, 60).replace(/[^A-Za-z0-9_-]/g, ''), easepayid = plain_(f.easepayid, 40).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (!txnid || !(money_(f.amount) > 0)) return null;
+    var payments = rows_('LinkPayments'), attempts = rows_('LinkAttempts'), row = find_(payments, 'txnid', txnid), amount = money_(f.amount);
+    if (row) return row;
+    // The office had already checked this same payment by hand.
+    row = payments.filter(function(p) { return !p.txnid && p.verification === 'OFFICE' && p.easepayid === easepayid && money_(p.amount) === amount && p.attemptRef && p.attemptRef === codeIn_(f.firstname); })[0];
+    if (row) { row.txnid = txnid; row.verification = 'EASEBUZZ'; save_('LinkPayments', row); log_('Easebuzz', 'VERIFIED', row.id, 'Rs ' + amount); return row; }
+    var match = match_(f, attempts, payments, ourLink);
+    if (!match) return null;
+    var attempt = match.attempt;
+    row = {
+      id: txnid, txnid: txnid, easepayid: easepayid, source: source, firstSeenAt: now_(), amount: amount, payerName: plain_(f.firstname, 100), payerPhone: phone_(f.phone),
+      mode: plain_(f.mode, 20), bankRef: plain_(f.bank_ref_num, 40), paidAt: plain_(f.addedon, 19), verification: 'EASEBUZZ', verifiedAt: now_(), state: match.sure ? 'READY' : 'UNMATCHED',
+      attemptRef: attempt && !match.guess ? attempt.ref : '', askedAmount: attempt ? attempt.amount : '', reason: match.reason, matchedBy: match.sure ? 'Payment code' : ''
+    };
+    if (attempt) { row.studentId = attempt.studentId; row.studentName = attempt.studentName; row.rollNo = attempt.rollNo; }
+    save_('LinkPayments', row);
+    log_('Easebuzz', 'VERIFIED', row.id, 'Rs ' + amount + (match.reason ? ' | ' + match.reason : ''));
+    return row;
+  }
+  // A reply that cannot be proven only marks the parent's own request as "please check".
+  function claimFromReply_(f) {
+    var code = codeIn_(f.firstname), row = code ? find_(rows_('LinkAttempts'), 'ref', code) : null;
+    if (!row || row.status !== 'OPEN') return;
+    row.claimedAt = row.claimedAt || now_(); row.claimNote = plain_(f.easepayid, 40).replace(/[^A-Za-z0-9]/g, '');
+    save_('LinkAttempts', row);
+  }
+
+  // Easebuzz sends the parent's browser here with a form. A web page cannot take that.
+  function reply_(parameter) {
+    var f = parameter || {}, route = String(f.r || ''), good = String(f.status) === 'success';
+    if (route === 'webhook') {
+      try { if (good && goodSignature_(f)) locked_(function() { keepPayment_(f, 'Easebuzz message', false); }); }
+      catch (error) { console.error(String(error && error.message || error)); }
+      return HtmlService.createHtmlOutput('OK');
+    }
+    var row = null, signed = false;
+    try {
+      signed = goodSignature_(f);
+      if (good) row = locked_(function() { return signed ? keepPayment_(f, 'Parent returned', true) : claimFromReply_(f); }) || null;
+    } catch (error) { console.error(String(error && error.message || error)); }
+    if (row) return page_('Payment received', 'Your payment is confirmed. The school office will make the receipt and send it to you.', true, 'Rs ' + row.amount + ' | Easebuzz ID ' + row.easepayid);
+    if (!good) return page_('Payment not completed', 'No fee was marked as paid. If money left your account, please do not pay again. Call the school office.', false);
+    return page_('We are checking your payment', 'Please do not pay again. The school office will confirm it and send your receipt.', true);
+  }
+  function isReply(e) {
+    var p = e && e.parameter || {};
+    return ['success', 'failure', 'webhook'].indexOf(String(p.r || '')) >= 0 || Boolean(p.txnid);
+  }
+  function page_(title, text, fine, detail) {
+    var esc = function(v) { return String(v).replace(/[&<>"']/g, function(c) { return '&#' + c.charCodeAt(0) + ';'; }); }, colour = fine ? '#0f6b4f' : '#7a3b12';
+    return HtmlService.createHtmlOutput('<!doctype html><html lang="en"><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:17px/1.5 system-ui,sans-serif;background:#f3f5f1;color:#1d2a24}main{max-width:420px;margin:12vh auto 0;padding:28px 24px;background:#fff;border-top:6px solid ' + colour + '}h1{font-size:24px;line-height:1.25;margin:0 0 10px;color:' + colour + '}p{margin:0 0 14px}small{color:#56635c;font-size:14px}a{display:block;margin-top:18px;padding:14px;text-align:center;background:' + colour + ';color:#fff;text-decoration:none;font-weight:700}</style></head><body><main><small>Kakatiya Techno School</small><h1>' + esc(title) + '</h1><p>' + esc(text) + '</p>' + (detail ? '<p><strong>' + esc(detail) + '</strong></p>' : '') + '<a href="' + PORTAL + '">Back to fees page</a></main></body></html>').setTitle(title);
+  }
+
+  // ---- office (signed in to Kakatiya)
+  function officeList_() {
+    var records = records_(), payments = rows_('LinkPayments'), attempts = rows_('LinkAttempts'), byId = {};
+    records.students.forEach(function(s) { byId[s.id] = s; });
+    var view = payments.map(function(p) {
+      var s = byId[p.studentId], balance = 0, receipt = records.receipts['easebuzz_' + p.id];
+      (records.dues[p.studentId] || []).forEach(function(d) { balance += d[1]; });
+      return { id: p.id, easepayid: p.easepayid, state: p.state, verification: p.verification, amount: Number(p.amount), asked: Number(p.askedAmount || 0), paidAt: p.paidAt, mode: p.mode, payerName: p.payerName, payerPhone: p.payerPhone, studentId: p.studentId, name: s ? s.name : p.studentName, cls: s ? s.cls : '', admission: s ? s.roll : p.rollNo, phone: s ? s.phones[0] || '' : '', balance: money_(balance), reason: p.reason, matchedBy: p.matchedBy, twin: twins_(p, payments).length > 0, receiptNo: p.receiptNo, doneBy: p.doneBy, doneAt: p.doneAt, firstSeenAt: p.firstSeenAt, alert: receipt && receipt.cancelled ? 'This receipt was cancelled.' : p.alert };
+    });
+    var recent = function(p) { return Date.now() - Date.parse(p.doneAt || p.firstSeenAt) < 7 * DAY; };
+    return {
+      on: on_(), keys: hasKeys_(), portal: PORTAL,
+      ready: view.filter(function(p) { return p.state === 'READY' || p.state === 'RECEIPT_STARTED'; }),
+      unmatched: view.filter(function(p) { return p.state === 'UNMATCHED'; }),
+      claims: attempts.filter(function(a) { return a.claimedAt && a.status === 'OPEN' && !find_(payments, 'attemptRef', a.ref); }).map(function(a) { var s = byId[a.studentId]; return { ref: a.ref, name: a.studentName, cls: s ? s.cls : '', admission: a.rollNo, phone: a.phone, amount: Number(a.amount), claimedAt: a.claimedAt, note: a.claimNote }; }),
+      done: view.filter(function(p) { return p.state === 'DONE' && recent(p); }).sort(function(a, b) { return String(b.doneAt).localeCompare(String(a.doneAt)); }),
+      closed: view.filter(function(p) { return p.state === 'CLOSED' && recent(p); })
+    };
+  }
+  function twins_(p, payments) {
+    return payments.filter(function(o) { return o.id !== p.id && p.studentId && o.studentId === p.studentId && Number(o.amount) === Number(p.amount) && o.state !== 'CLOSED' && Math.abs(Date.parse(o.firstSeenAt) - Date.parse(p.firstSeenAt)) < 3 * DAY; });
+  }
+  function officeStudent_(input) {
+    var admission = String(input.admission || '').trim().toLowerCase(), s = records_().students.filter(function(x) { return x.roll.trim().toLowerCase() === admission; });
+    if (!admission || s.length !== 1) stop_('No student has this admission number.');
+    return { id: s[0].id, name: s[0].name, cls: s[0].cls, admission: s[0].roll };
+  }
+
+  // The office reads the payment on the Easebuzz dashboard and copies its ID and
+  // amount. It stays named as checked by the office.
+  function officeCheck_(input, who) {
+    var id = String(input.easebuzzId || '').trim().toUpperCase(), amount = money_(input.amount), paidAt = String(input.paidAt || '').replace('T', ' ').slice(0, 16);
+    if (!/^[A-Z0-9]{8,30}$/.test(id)) stop_('Enter the Easebuzz ID exactly as on the Easebuzz dashboard.');
+    if (!(amount > 0)) stop_('Enter the amount shown on the Easebuzz dashboard.');
+    if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(paidAt) || paidAt.slice(0, 10) > today_()) stop_('Enter the payment date and time.');
+    if (input.sawSuccess !== true) stop_('Tick that Easebuzz shows this payment as Success.');
+    return locked_(function() {
+      var a = find_(rows_('LinkAttempts'), 'ref', input.ref), payments = rows_('LinkPayments');
+      if (!a || a.status !== 'OPEN') stop_('This request was not found.');
+      if (find_(payments, 'easepayid', id)) stop_('This Easebuzz ID is already in the list.');
+      if (find_(payments, 'attemptRef', a.ref)) stop_('This payment is already in the list.');
+      save_('LinkPayments', { id: id, easepayid: id, source: 'Office', firstSeenAt: now_(), amount: amount, payerPhone: a.phone, paidAt: paidAt, verification: 'OFFICE', verifiedAt: now_(), state: 'READY', attemptRef: a.ref, askedAmount: a.amount, studentId: a.studentId, studentName: a.studentName, rollNo: a.rollNo, matchedBy: 'Payment code' });
+      log_(who, 'CHECKED_ON_EASEBUZZ', id, 'Rs ' + amount + ' | ' + a.ref);
+      return { ok: true };
+    });
+  }
+
+  function officeAssign_(input, who) {
+    var student = records_().students.filter(function(s) { return s.id === String(input.studentId); })[0];
+    if (!student) stop_('Choose the student again.');
+    return locked_(function() {
+      var row = find_(rows_('LinkPayments'), 'id', input.id);
+      if (!row || row.state !== 'UNMATCHED') stop_('This payment has changed. Please look at the list again.', { refresh: true });
+      row.studentId = student.id; row.studentName = student.name; row.rollNo = student.roll; row.matchedBy = who; row.state = 'READY';
+      save_('LinkPayments', row); log_(who, 'STUDENT_CHOSEN', row.id, 'Admission ' + student.roll);
+      return { ok: true };
+    });
+  }
+
+  function officeClose_(input, who) {
+    var why = plain_(input.why, 120);
+    if (why.length < 4) stop_('Write why this is being removed.');
+    return locked_(function() {
+      if (input.ref) {
+        var a = find_(rows_('LinkAttempts'), 'ref', input.ref);
+        if (!a || a.status !== 'OPEN') stop_('This request was not found.');
+        a.status = 'NOT_FOUND'; save_('LinkAttempts', a); log_(who, 'NO_PAYMENT_FOUND', a.ref, why);
+        return { ok: true };
+      }
+      var row = find_(rows_('LinkPayments'), 'id', input.id);
+      if (!row || row.state !== 'UNMATCHED') stop_('Only a payment without a student can be removed.');
+      row.state = 'CLOSED'; row.doneBy = who; row.doneAt = now_(); row.reason = why; save_('LinkPayments', row); log_(who, 'NOT_KAKATIYA', row.id, why);
+      return { ok: true };
+    });
+  }
+
+  // One payment, one press, one official receipt. The payment number is always
+  // easebuzz_<ID>, and recordPayment never makes two receipts for one number.
+  function officeAcknowledge_(input, who, payload) {
+    var payments = rows_('LinkPayments'), row = find_(payments, 'id', input.id);
+    if (!row) stop_('This payment was not found.');
+    if (row.state === 'DONE') return { receiptNo: row.receiptNo, already: true };
+    if (row.state !== 'READY' && row.state !== 'RECEIPT_STARTED') stop_('This payment is not ready for a receipt.');
+    if (money_(input.amount) !== money_(row.amount) || String(input.studentId) !== row.studentId) stop_('This payment has changed. Please look at the list again.', { refresh: true });
+    if (row.verification !== 'EASEBUZZ' && row.verification !== 'OFFICE') stop_('This payment is not verified.');
+    var student = records_().students.filter(function(s) { return s.id === row.studentId; })[0];
+    if (!student) stop_('This student is not in the Kakatiya list now.');
+    if (twins_(row, payments).length && input.bothReal !== true) stop_('The same amount came twice for this student. Check that both are real, then press again.', { askTwice: true });
+
+    row = locked_(function() {
+      var fresh = find_(rows_('LinkPayments'), 'id', input.id);
+      if (['READY', 'RECEIPT_STARTED', 'DONE'].indexOf(fresh.state) < 0 || fresh.studentId !== student.id) stop_('This payment has changed. Please look at the list again.', { refresh: true });
+      if (fresh.state === 'READY') { fresh.state = 'RECEIPT_STARTED'; save_('LinkPayments', fresh); log_(who, 'ACKNOWLEDGED', fresh.id, 'Rs ' + fresh.amount + ' | Admission ' + student.roll); }
+      return fresh;
+    });
+    if (row.state === 'DONE') return { receiptNo: row.receiptNo, already: true };
+
+    var digits = String(row.bankRef).replace(/\D/g, ''), key = 'easebuzz_' + row.id;
+    var paidDay = /^\d{4}-\d\d-\d\d \d\d:\d\d/.test(row.paidAt) && row.paidAt.slice(0, 10) <= today_() ? row.paidAt.slice(0, 16) : Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm');
+    var save = function(split) {
+      return JSON.parse(handleWrite_('recordPayment', { schoolId: 'KAKATIYA', schoolRole_: payload.schoolRole_, idempotencyKey: key, transaction: { id: key, receiptNo: '', studentId: student.id, studentName: student.name, studentRollNo: student.roll, studentClass: student.cls, date: paidDay, amount: Number(row.amount), paymentMode: 'Link Payment', referenceNo: digits.length >= 5 ? digits.slice(-5) : '', remarks: 'Link payment, Easebuzz ' + row.easepayid, collectedBy: who, isCancelled: false, allocations: split } }).getContent());
+    };
+    var back = function(message, extra) { locked_(function() { var r = find_(rows_('LinkPayments'), 'id', row.id); if (r.state === 'RECEIPT_STARTED') { r.state = 'READY'; save_('LinkPayments', r); log_(who, 'RECEIPT_NOT_MADE', r.id, message); } }); stop_(message, extra); };
+    // The first call only asks which fees the money goes to.
+    var answer = save([{ installmentId: 'ask', allocatedAmount: 0 }]);
+    for (var turn = 0; turn < 3 && answer.success !== true && answer.data && answer.data.expectedAllocations; turn++) {
+      var split = answer.data.expectedAllocations, total = split.reduce(function(sum, a) { return sum + Number(a.allocatedAmount); }, 0);
+      if (Math.abs(total - Number(row.amount)) > 0.01) back('Rs ' + row.amount + ' was paid, but only Rs ' + money_(total) + ' is left to pay for this student. Management must decide first.');
+      answer = save(split);
+    }
+    // A stopped save may still finish by itself, so it is not called undone.
+    if (answer.success !== true && answer.retryable) back('Another change is being saved. Please press again.');
+    if (answer.success !== true) stop_(String(answer.error || 'The receipt was not made.') + ' Press the button again. It will never make a second receipt.', { refresh: true });
+    var made = answer.data.transaction;
+    return locked_(function() {
+      var r = find_(rows_('LinkPayments'), 'id', row.id), first = r.state !== 'DONE';
+      r.state = 'DONE'; r.receiptNo = made.receiptNo; r.studentClass = student.cls; r.doneBy = r.doneBy || who; r.doneAt = r.doneAt || now_();
+      save_('LinkPayments', r); if (first) log_(who, 'RECEIPT_MADE', r.id, made.receiptNo);
+      return { receiptNo: made.receiptNo, already: !first, revision: getRevision() };
+    });
+  }
+
+  // Management opens or closes online payment and saves the Easebuzz key. The
+  // key and salt are never sent back to any page.
+  function officeSettings_(input, who) {
+    if (who !== 'Management') stop_('Only management can change this.');
+    var store = PropertiesService.getScriptProperties(), did = [];
+    if (input.key !== undefined || input.salt !== undefined) {
+      var key = String(input.key || '').trim(), salt = String(input.salt || '').trim();
+      if (!/^[A-Za-z0-9]{6,80}$/.test(key) || !/^[A-Za-z0-9]{6,80}$/.test(salt)) stop_('Copy the key and the salt exactly from Easebuzz.');
+      store.setProperty('LINKPAY_KEY', key); store.setProperty('LINKPAY_SALT', salt); did.push('KEY_SAVED');
+    }
+    if (typeof input.on === 'boolean') { store.setProperty('LINKPAY_ON', input.on ? 'yes' : 'no'); did.push(input.on ? 'TURNED_ON' : 'TURNED_OFF'); }
+    if (!did.length) stop_('Nothing to change.');
+    locked_(function() { did.forEach(function(action) { log_(who, action, '', ''); }); });
+    return { on: on_(), keys: hasKeys_() };
+  }
+
+  var PUBLIC = { findChildren: findChildren_, startPayment: startPayment_, claimPaid: claimPaid_, notPaid: notPaid_ };
+  var OFFICE = { linkList: officeList_, linkStudent: officeStudent_, linkCheck: officeCheck_, linkAssign: officeAssign_, linkClose: officeClose_, linkAcknowledge: officeAcknowledge_, linkSettings: officeSettings_ };
+  var has = function(list, action) { return ACTIVE_SCHOOL_ID === 'KAKATIYA' && Object.prototype.hasOwnProperty.call(list, action); };
+  return {
+    isReply: isReply,
+    reply: function(e) { configureSchool({ schoolId: 'KAKATIYA' }); return reply_(e.parameter); },
+    isPublic: function(action) { return has(PUBLIC, action); },
+    parent: function(action, payload) { return answer_(function() { return PUBLIC[action](payload); }); },
+    isOffice: function(action) { return has(OFFICE, action); },
+    office: function(action, payload, role) {
+      if (role !== 'STAFF' && role !== 'MANAGEMENT') return failure_('Please sign in again.', { authRequired: true });
+      return answer_(function() { return OFFICE[action](payload, role === 'STAFF' ? 'Accountant' : 'Management', payload); });
+    }
+  };
+})();
 
 function createJsonResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))

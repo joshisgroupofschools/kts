@@ -103,6 +103,7 @@ import { getVerifiedCachedRevision, parseBackendRevision } from './utils/syncRev
 const FinancialDashboard = React.lazy(() => import('./components/FinancialDashboard').then((module) => ({ default: module.FinancialDashboard })));
 const CashExpensesPage = React.lazy(() => import('./components/CashManagementPages').then((module) => ({ default: module.CashExpensesPage })));
 const CashClosingPage = React.lazy(() => import('./components/CashManagementPages').then((module) => ({ default: module.CashClosingPage })));
+const LinkPaymentsPage = React.lazy(() => import('./components/LinkPaymentsPage').then((module) => ({ default: module.LinkPaymentsPage })));
 const SriGayatriFinanceApp = React.lazy(() => import('./components/SriGayatriFinanceApp').then((module) => ({ default: module.SriGayatriFinanceApp })));
 const PaymentModal = React.lazy(() => import('./components/PaymentModal').then((module) => ({ default: module.PaymentModal })));
 const DualA5ReceiptModal = React.lazy(() => import('./components/DualA5ReceiptModal').then((module) => ({ default: module.DualA5ReceiptModal })));
@@ -178,7 +179,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
       const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
       if (saved === 'ANALYTICS' || saved === 'RECEIPTS') return saved;
       if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
-      if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING') return saved;
+      if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING' || saved === 'LINK_PAYMENTS') return saved;
       return 'LEDGER';
     }, 'LEDGER', 'saved page');
   });
@@ -847,7 +848,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
             <button type="button" onClick={() => void refreshFromSheets(true)} disabled={isSyncing} className="min-h-9 cursor-pointer rounded-lg bg-amber-900 px-4 font-bold text-white disabled:opacity-60">{isSyncing ? 'Trying…' : 'Try again'}</button>
           </div>
         )}
-        {!isOnline && !hasCachedOperationalData && !showsSchoolMoney && currentView !== 'SCHOOL_ACCOUNTS' ? (
+        {!isOnline && !hasCachedOperationalData && !showsSchoolMoney && currentView !== 'SCHOOL_ACCOUNTS' && currentView !== 'LINK_PAYMENTS' ? (
           <section role={isInitialLoading || isSyncing ? 'status' : 'alert'} aria-live="polite" className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
             <h2 className="text-lg font-bold text-slate-900">{isInitialLoading || isSyncing ? 'Opening student records…' : 'Student records could not be opened'}</h2>
             <p className="mt-1 text-sm text-slate-600">{isInitialLoading || isSyncing ? 'The first time on a computer takes about 30 seconds. After that it opens at once.' : syncError || 'Check the internet and try again.'}</p>
@@ -863,6 +864,8 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
         )}
         {(showsSchoolMoney || currentView === 'SCHOOL_ACCOUNTS') && activeSchoolId === 'SRI_GAYATRI' ? (
           <SriGayatriFinanceApp key={currentView} accessRole={role as 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'} initialSection={currentView === 'SCHOOL_ACCOUNTS' ? 'expenses' : reportPart === 'accounts' ? 'accounts' : 'collections'} />
+        ) : currentView === 'LINK_PAYMENTS' && activeSchoolId === 'KAKATIYA' ? (
+          <LinkPaymentsPage isManagement={role === 'MANAGEMENT'} onReceiptMade={() => { noteSaved({}); }} />
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}
