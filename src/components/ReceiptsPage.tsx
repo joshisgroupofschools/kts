@@ -100,7 +100,7 @@ export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transacti
   return (
     <div id="page-todays-receipts" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h1 className="lg:hidden text-xl font-extrabold tracking-tight">Receipts</h1><p className="text-sm text-slate-500">{oneDay ? formatDate(start) : `${formatDate(start)} to ${formatDate(end)}`}{closed ? ' · day closed' : ''}</p></div>
+        <div><h1 className="text-xl font-extrabold tracking-tight">Receipts</h1><p className="text-sm text-slate-500">{oneDay ? formatDate(start) : `${formatDate(start)} to ${formatDate(end)}`}{closed ? ' · day closed' : ''}</p></div>
         <div className="no-print flex flex-wrap items-end gap-2">
           <label className="field-label w-[150px]">From<input type="date" max={today} value={fromDate} onChange={(event) => { if (!event.target.value) return; const both = fromDate === toDate; setFromDate(event.target.value); if (both) setToDate(event.target.value); }} className="field-input" /></label>
           <label className="field-label w-[150px]">To<input type="date" max={today} value={toDate} onChange={(event) => { if (event.target.value) setToDate(event.target.value); }} className="field-input" /></label>
@@ -108,9 +108,9 @@ export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transacti
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 lg:grid-cols-4">
         {([['Received', totals.all, `${rows.length} receipt${rows.length === 1 ? '' : 's'}`], ['Cash', totals.cash, ''], ['Online', totals.online, other > 0 ? `Other ${money(other)}` : ''], [oneDay ? 'Target for the day' : 'Target for these days', target, target > 0 ? `${Math.round((totals.all / target) * 100)}% done` : '']] as [string, number, string][]).map(([label, value, note], index) => (
-          <div key={label} className="bg-white p-4"><div className="text-sm font-semibold text-slate-600">{label}</div><div className={`mt-0.5 text-xl font-extrabold tabular-nums ${index === 0 ? 'text-emerald-800' : ''}`}>{money(value)}</div>{note && <div className="text-sm text-slate-500">{note}</div>}</div>
+          <div key={label} className="work-card" style={{ '--edge': ['#009b68', '#7a5bb8', '#2f6fc0', '#e0912d'][index] } as React.CSSProperties}><strong>{label}</strong><b className="block">{money(value)}</b>{note && <small>{note}</small>}</div>
         ))}
       </div>
 
