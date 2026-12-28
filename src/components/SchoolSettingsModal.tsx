@@ -1,324 +1,86 @@
 import React, { useState } from 'react';
-import { SchoolProfile, Student, ToleranceConfig } from '../types';
-import {
-  Building2,
-  CheckCircle,
-  Edit3,
-  Phone,
-  Receipt,
-  Search,
-  Settings,
-  User,
-  Users,
-  X,
-} from 'lucide-react';
-import { EditStudentModal } from './EditStudentModal';
-import { getKolkataToday } from '../utils/dateUtils';
+import type { SchoolProfile, ToleranceConfig } from '../types';
+import { isManagement, type AccessRole, type SchoolId } from '../services/session';
+import { Dialog, plainButton, primaryButton } from './Dialog';
 
 interface SchoolSettingsModalProps {
   schoolProfile: SchoolProfile;
   tolerance: ToleranceConfig;
-  students?: Student[];
-  classList?: string[];
+  schoolId: SchoolId;
+  role: AccessRole;
   onSave: (profile: SchoolProfile, tolerance: ToleranceConfig) => Promise<void>;
-  onUpdateStudent?: (updatedStudent: Student) => Promise<void> | void;
+  onChangePasscode: (role: AccessRole, newPin: string) => Promise<void>;
   onClose: () => void;
 }
 
-export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({
-  schoolProfile,
-  tolerance,
-  students = [],
-  classList = [],
-  onSave,
-  onUpdateStudent,
-  onClose,
-}) => {
-  const [activeTab, setActiveTab] = useState<'general' | 'students'>('general');
+const ROLES: Record<SchoolId, [AccessRole, string][]> = {
+  KAKATIYA: [['STAFF', 'Staff'], ['MANAGEMENT', 'Management']],
+  SRI_GAYATRI: [['MANAGEMENT_EDIT', 'Management'], ['MANAGEMENT_VIEW', 'Management, view only'], ['PRINCIPAL', 'Principal']],
+};
+const MONTHS: [number, string][] = [[6, 'June'], [7, 'July'], [8, 'August'], [9, 'September'], [10, 'October'], [11, 'November'], [12, 'December'], [1, 'January'], [2, 'February'], [3, 'March'], [4, 'April']];
+
+export const SchoolSettingsModal: React.FC<SchoolSettingsModalProps> = ({ schoolProfile, tolerance, schoolId, role, onSave, onChangePasscode, onClose }) => {
   const [profile, setProfile] = useState<SchoolProfile>({ ...schoolProfile });
   const [tol, setTol] = useState<ToleranceConfig>({ ...tolerance });
-  const [studentSearchQuery, setStudentSearchQuery] = useState('');
-  const [selectedStudentToEdit, setSelectedStudentToEdit] = useState<Student | null>(null);
+  const [saving, setSaving] = useState('');
+  const [error, setError] = useState('');
+  const [pinRole, setPinRole] = useState<AccessRole>(ROLES[schoolId][0][0]);
+  const [pin, setPin] = useState(''), [again, setAgain] = useState('');
+  const [pinNote, setPinNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const set = (key: keyof SchoolProfile, value: string) => setProfile({ ...profile, [key]: value });
 
-  const handleSave = async () => {
-    await onSave(profile, tol);
-    onClose();
+  const save = async () => {
+    if (saving) return;
+    if (!profile.schoolName.trim()) return setError('Enter the school name.');
+    if (tol.mode === 'percentage' && (tol.value < 0 || tol.value > 100)) return setError('Enter a percentage from 0 to 100.');
+    setSaving('settings'); setError('');
+    // The receipt number may have moved on while this window was open.
+    try { await onSave({ ...profile, nextReceiptSequence: schoolProfile.nextReceiptSequence }, tol); onClose(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Settings were not saved. Please try again.'); setSaving(''); }
+  };
+  const changePin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    if (!/^\d{4}$/.test(pin)) return setPinNote({ ok: false, text: 'Enter 4 digits.' });
+    if (pin !== again) return setPinNote({ ok: false, text: 'The two passcodes are not the same.' });
+    setSaving('pin'); setPinNote(null);
+    try {
+      await onChangePasscode(pinRole, pin);
+      setPin(''); setAgain('');
+      setPinNote({ ok: true, text: `${ROLES[schoolId].find(([key]) => key === pinRole)![1]} passcode changed. Others using it must sign in again.` });
+    } catch (reason) { setPinNote({ ok: false, text: reason instanceof Error ? reason.message : 'The passcode was not changed.' }); }
+    finally { setSaving(''); }
   };
 
-  const filteredStudents = students.filter((s) => {
-    if (!studentSearchQuery.trim()) return true;
-    const q = studentSearchQuery.toLowerCase();
-    return (
-      s.name.toLowerCase().includes(q) ||
-      s.rollNo.toLowerCase().includes(q) ||
-      s.phone.includes(q) ||
-      s.className.toLowerCase().includes(q) ||
-      (s.parentName && s.parentName.toLowerCase().includes(q))
-    );
-  });
-
   return (
-    <>
-      <div id="modal-school-settings" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden my-6 animate-in fade-in zoom-in-95 duration-150">
-          {/* Header */}
-          <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between border-b border-slate-800">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                <Settings className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-100">School & System Preferences</h2>
-                <p className="text-xs text-slate-400">Branding, Receipts & Student Details Editor</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+    <Dialog id="modal-school-settings" title="Settings" width="max-w-2xl" busy={!!saving} error={error} onClose={onClose}
+      actions={<><button type="button" onClick={onClose} disabled={!!saving} className={plainButton}>Close</button><button id="btn-save-settings" type="button" onClick={() => void save()} disabled={!!saving} className={primaryButton}>{saving === 'settings' ? 'Saving…' : 'Save settings'}</button></>}>
+      <div className="space-y-6">
+        <section><h3 className="mb-2.5 text-base font-bold">School details on receipts</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="field-label sm:col-span-2">School name<input value={profile.schoolName} onChange={(event) => set('schoolName', event.target.value)} className="field-input" /></label>
+            <label className="field-label">Phone<input value={profile.phone || ''} onChange={(event) => set('phone', event.target.value)} className="field-input" /></label>
+            <label className="field-label">Academic year<input value={profile.academicYear || ''} onChange={(event) => set('academicYear', event.target.value)} className="field-input" /></label>
+            <label className="field-label sm:col-span-2">Note at the bottom of receipts<textarea rows={2} value={profile.receiptDisclaimer || ''} onChange={(event) => set('receiptDisclaimer', event.target.value)} className="field-input" /></label>
           </div>
-
-          {/* Tab navigation */}
-          <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 px-5 pt-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('general')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'general'
-                  ? 'border-emerald-500 text-emerald-700 dark:text-emerald-400 bg-white dark:bg-slate-900 rounded-t-lg shadow-2xs'
-                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>School & Receipts</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('students')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'students'
-                  ? 'border-blue-500 text-blue-700 dark:text-blue-400 bg-white dark:bg-slate-900 rounded-t-lg shadow-2xs'
-                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Edit Student Details ({students.length})</span>
-            </button>
+        </section>
+        <section className="border-t border-slate-200 pt-5"><h3 className="text-base font-bold">Allowed dues</h3><p className="mb-2.5 mt-0.5 text-sm text-slate-500">A child with only this much due is not shown under Action needed.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="field-label">Allow by<select value={tol.mode} onChange={(event) => { const mode = event.target.value as ToleranceConfig['mode']; setTol(mode === tolerance.mode ? { ...tolerance } : { mode, value: mode === 'month_until' ? 11 : mode === 'percentage' ? 25 : 500 }); }} className="field-input"><option value="month_until">Month</option><option value="percentage">Percentage of the year's fee</option><option value="fixed_amount">Amount in rupees</option></select></label>
+            {tol.mode === 'month_until'
+              ? <label className="field-label">Allow dues from<select value={tol.value} onChange={(event) => setTol({ ...tol, value: Number(event.target.value) })} className="field-input">{MONTHS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+              : <label className="field-label">{tol.mode === 'percentage' ? 'Percentage' : 'Amount'}<input type="number" min="0" value={tol.value} onChange={(event) => setTol({ ...tol, value: Math.max(0, Number(event.target.value) || 0) })} className="field-input" /></label>}
           </div>
-
-          {/* Content */}
-          <div className="p-5 space-y-5 text-xs text-slate-700 dark:text-slate-300 max-h-[75vh] overflow-y-auto">
-            {activeTab === 'general' ? (
-              <>
-                {/* School Profile Information */}
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 bg-slate-50/50 dark:bg-slate-800/30 space-y-3">
-                  <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 text-xs">
-                    <Building2 className="w-4 h-4 text-emerald-600" />
-                    School Institution Details
-                  </span>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block font-semibold mb-1">School Name:</label>
-                      <input
-                        type="text"
-                        value={profile.schoolName}
-                        onChange={(e) => setProfile({ ...profile, schoolName: e.target.value })}
-                        placeholder="e.g. Kakatiya School Boduppal"
-                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-bold"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold mb-1">Academic Year:</label>
-                      <input
-                        type="text"
-                        value={profile.academicYear}
-                        onChange={(e) => setProfile({ ...profile, academicYear: e.target.value })}
-                        placeholder="e.g. 2026-2027"
-                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-bold font-mono"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold mb-1">Contact Phone:</label>
-                      <input
-                        type="text"
-                        value={profile.phone}
-                        onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-                        placeholder="e.g. +91 98765 43210"
-                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Receipt Numbering & Prefix */}
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 bg-slate-50/50 dark:bg-slate-800/30 space-y-3">
-                  <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 text-xs">
-                    <Receipt className="w-4 h-4 text-emerald-600" />
-                    Receipt Sequence & Numbering Pattern
-                  </span>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block font-semibold mb-1">Receipt Prefix:</label>
-                      <input
-                        type="text"
-                        value={profile.receiptPrefix}
-                        onChange={(e) => setProfile({ ...profile, receiptPrefix: e.target.value.toUpperCase() })}
-                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold text-emerald-600 uppercase"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold mb-1">Next Sequence No:</label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={profile.nextReceiptSequence}
-                        onChange={(e) =>
-                          setProfile({ ...profile, nextReceiptSequence: parseInt(e.target.value) || 1 })
-                        }
-                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold mb-1">Preview Format:</label>
-                      <div className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg font-mono font-bold text-slate-800 dark:text-slate-200">
-                        {profile.receiptPrefix}-{getKolkataToday().slice(0, 4)}-{String(profile.nextReceiptSequence).padStart(5, '0')}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold mb-1">Receipt Disclaimer / Terms Note:</label>
-                    <textarea
-                      rows={2}
-                      value={profile.receiptDisclaimer}
-                      onChange={(e) => setProfile({ ...profile, receiptDisclaimer: e.target.value })}
-                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs"
-                    />
-                  </div>
-                </div>
-              </>
-            ) : (
-              /* Student Details Management Tab */
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="relative flex-1">
-                    <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Search student by name, mobile number, roll no, class..."
-                      value={studentSearchQuery}
-                      onChange={(e) => setStudentSearchQuery(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium"
-                    />
-                  </div>
-                  <span className="text-[11px] text-slate-500 font-mono shrink-0">
-                    {filteredStudents.length} of {students.length}
-                  </span>
-                </div>
-
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800 max-h-[50vh] overflow-y-auto">
-                  {filteredStudents.length === 0 ? (
-                    <div className="p-6 text-center text-slate-400">
-                      No matching students found.
-                    </div>
-                  ) : (
-                    filteredStudents.map((s) => (
-                      <div
-                        key={s.id}
-                        className="p-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-7 h-7 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 flex items-center justify-center font-bold text-[11px]">
-                            {s.name.charAt(0)}
-                          </div>
-                          <div>
-                            <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                              <span>{s.name}</span>
-                              <span className="text-[10px] font-mono px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800 rounded text-slate-600 dark:text-slate-400">
-                                {s.rollNo}
-                              </span>
-                              <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-                                {s.className} - Sec {s.section || 'A'}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-slate-500 flex items-center gap-3 mt-0.5">
-                              <span className="flex items-center gap-1 font-mono">
-                                <Phone className="w-2.5 h-2.5" />
-                                {s.phone || 'No Phone'}
-                              </span>
-                              {s.parentName && (
-                                <span className="flex items-center gap-1">
-                                  <User className="w-2.5 h-2.5" />
-                                  {s.parentName}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => setSelectedStudentToEdit(s)}
-                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/80 text-blue-700 dark:text-blue-300 font-bold text-xs transition-colors cursor-pointer border border-blue-200 dark:border-blue-800"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Edit</span>
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Footer */}
-          <div className="bg-slate-50 dark:bg-slate-800/80 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3.5 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:text-slate-200 rounded-xl font-semibold text-xs transition-colors cursor-pointer"
-            >
-              Close
-            </button>
-            {activeTab === 'general' && (
-              <button
-                id="btn-save-settings"
-                type="button"
-                onClick={handleSave}
-                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs shadow-md transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer"
-              >
-                <CheckCircle className="w-4 h-4" />
-                <span>Save Preferences</span>
-              </button>
-            )}
-          </div>
-        </div>
+        </section>
+        {isManagement(role) && <section className="border-t border-slate-200 pt-5"><h3 className="text-base font-bold">Change a passcode</h3>
+          <form onSubmit={changePin} className="mt-2.5 grid gap-3 sm:grid-cols-4 sm:items-end">
+            <label className="field-label">For<select value={pinRole} onChange={(event) => { setPinRole(event.target.value as AccessRole); setPinNote(null); }} className="field-input">{ROLES[schoolId].map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+            {([['New passcode', pin, setPin], ['Type it again', again, setAgain]] as [string, string, (value: string) => void][]).map(([label, value, change]) => <label key={label} className="field-label">{label}<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={4} value={value} onChange={(event) => { change(event.target.value.replace(/\D/g, '')); setPinNote(null); }} className="field-input" /></label>)}
+            <button type="submit" disabled={!!saving} className={plainButton}>{saving === 'pin' ? 'Changing…' : 'Change'}</button>
+          </form>
+          {pinNote && <p role="status" className={`mt-2 text-sm font-semibold ${pinNote.ok ? 'text-emerald-800' : 'text-rose-700'}`}>{pinNote.text}</p>}
+        </section>}
       </div>
-
-      {/* Edit Student Modal if selected */}
-      {selectedStudentToEdit && (
-        <EditStudentModal
-          student={selectedStudentToEdit}
-          classList={classList}
-          onSave={async (updated) => {
-            if (onUpdateStudent) {
-              await onUpdateStudent(updated);
-            }
-            setSelectedStudentToEdit(null);
-          }}
-          onClose={() => setSelectedStudentToEdit(null)}
-        />
-      )}
-    </>
+    </Dialog>
   );
 };

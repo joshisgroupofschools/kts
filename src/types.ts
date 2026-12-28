@@ -325,23 +325,11 @@ export interface GoogleSheetsResponse<T = any> {
   serverTime?: string;
   syncedAt?: string;
   revision?: number;
+  previousRevision?: number;
+  authRequired?: boolean;
+  retryable?: boolean;
+  unconfirmed?: boolean;
 }
 
-export interface MigrationVerificationReport {
-  studentCount: number;
-  feeStructureCount: number;
-  installmentCount: number;
-  transactionCount: number;
-  allocationCount: number;
-  duplicateIds: string[];
-  duplicateReceiptNumbers: string[];
-  orphanInstallments: string[];
-  orphanTransactions: string[];
-  missingAllocationInstallmentIds: string[];
-  highestReceiptNumber: string;
-  nextReceiptSequence: number;
-  isValid: boolean;
-  errors: string[];
-}
 
-export type AppView = 'LEDGER' | 'ANALYTICS' | 'FLAGGED_RECEIPTS' | 'CASH_EXPENSES' | 'CASH_CLOSING' | 'SRI_GAYATRI_FINANCE' | 'SCHOOL_ACCOUNTS';
+export type AppView = 'LEDGER' | 'RECEIPTS' | 'ANALYTICS' | 'FLAGGED_RECEIPTS' | 'CASH_EXPENSES' | 'CASH_CLOSING' | 'SRI_GAYATRI_FINANCE' | 'SCHOOL_ACCOUNTS';

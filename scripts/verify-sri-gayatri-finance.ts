@@ -140,15 +140,15 @@ assertEqual('Split fee is not counted twice as cash', splitFee.cashInSchool, 21_
 assertEqual('Split fee online portion is tracked', splitFee.onlineInSchool, 4_000);
 
 const legacyBaseRows = [
-  { studentName: 'VIRINCHIT MANIKANTA NAVULURI', roll: '5', total: 19_000, cash: 10_700, online: 8_300, current: 23_000, currentCash: 14_700, currentOnline: 8_300 },
-  { studentName: 'SRIHARSHA', roll: '6', total: 8_000, cash: 6_100, online: 1_900, current: 12_000, currentCash: 10_100, currentOnline: 1_900 },
-  { studentName: 'AYANK D.CHOWDANAR', roll: '7', total: 19_000, cash: 0, online: 19_000, current: 24_000, currentCash: 0, currentOnline: 24_000 },
-  { studentName: 'G.RISHITHA', roll: '15', total: 19_000, cash: 16_000, online: 3_000, current: 24_000, currentCash: 16_000, currentOnline: 8_000 },
-  { studentName: 'G.KOUSHIK', roll: '16', total: 16_000, cash: 14_000, online: 2_000, current: 21_000, currentCash: 14_000, currentOnline: 7_000 },
-  { studentName: 'SRIMANI', roll: '19', total: 9_000, cash: 4_000, online: 5_000, current: 13_000, currentCash: 8_000, currentOnline: 5_000 },
-  { studentName: 'M.JESHWIN', roll: '39', total: 13_000, cash: 8_000, online: 5_000, current: 19_000, currentCash: 8_000, currentOnline: 11_000 },
-  { studentName: 'MOHAMMAD ADBUL AARHAN', roll: '46', total: 18_000, cash: 0, online: 18_000, current: 22_000, currentCash: 0, currentOnline: 22_000 },
-  { studentName: 'MOHAMMAD ADBUL AARYAN', roll: '47', total: 18_000, cash: 0, online: 18_000, current: 22_000, currentCash: 0, currentOnline: 22_000 },
+  { studentName: 'SAMPLE CHILD A', roll: '5', total: 19_000, cash: 10_700, online: 8_300, current: 23_000, currentCash: 14_700, currentOnline: 8_300 },
+  { studentName: 'SAMPLE CHILD H', roll: '6', total: 8_000, cash: 6_100, online: 1_900, current: 12_000, currentCash: 10_100, currentOnline: 1_900 },
+  { studentName: 'SAMPLE CHILD D', roll: '7', total: 19_000, cash: 0, online: 19_000, current: 24_000, currentCash: 0, currentOnline: 24_000 },
+  { studentName: 'SAMPLE CHILD B', roll: '15', total: 19_000, cash: 16_000, online: 3_000, current: 24_000, currentCash: 16_000, currentOnline: 8_000 },
+  { studentName: 'SAMPLE CHILD G', roll: '16', total: 16_000, cash: 14_000, online: 2_000, current: 21_000, currentCash: 14_000, currentOnline: 7_000 },
+  { studentName: 'SAMPLE CHILD F', roll: '19', total: 9_000, cash: 4_000, online: 5_000, current: 13_000, currentCash: 8_000, currentOnline: 5_000 },
+  { studentName: 'SAMPLE CHILD I', roll: '39', total: 13_000, cash: 8_000, online: 5_000, current: 19_000, currentCash: 8_000, currentOnline: 11_000 },
+  { studentName: 'SAMPLE CHILD E', roll: '46', total: 18_000, cash: 0, online: 18_000, current: 22_000, currentCash: 0, currentOnline: 22_000 },
+  { studentName: 'SAMPLE CHILD C', roll: '47', total: 18_000, cash: 0, online: 18_000, current: 22_000, currentCash: 0, currentOnline: 22_000 },
 ];
 const legacyFixture: GayatriFinanceData = {
   openingAsOf: '2026-12-08',

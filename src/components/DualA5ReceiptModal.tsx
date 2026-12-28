@@ -1,8 +1,9 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { PaymentTransaction, SchoolProfile, Student } from '../types';
 import { formatCurrency, formatDate, numberToWords } from '../utils/numberToWords';
 import { compareOfficialInstallmentOrder, getInstallmentDisplayName } from '../utils/installmentFormatter';
-import { CheckCircle2, ExternalLink, Printer, X } from 'lucide-react';
+import { Printer, X } from 'lucide-react';
+import { primaryButton } from './Dialog';
 
 interface DualA5ReceiptModalProps {
   transaction: PaymentTransaction;
@@ -61,6 +62,12 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
           },
         ]
       : mappedAllocations;
+
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopImmediatePropagation(); onClose(); } };
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
+  }, [onClose]);
 
   const handlePrint = () => {
     const source = receiptPrintRef.current;
@@ -307,46 +314,17 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
   return (
     <div
       id="modal-dual-a5-receipt"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 overflow-y-auto"
     >
       <div className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-2xl shadow-2xl max-w-5xl w-full overflow-hidden my-4 print:border-none print:shadow-none print:m-0 print:p-0 print:max-w-none">
-        {/* Modal Controls Bar (Hidden during print) */}
-        <div className="bg-slate-900 text-white px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 print:hidden">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                <span>Official Fee Receipt</span>
-                <span className="font-mono text-emerald-400 font-bold">#{transaction.receiptNo}</span>
-              </h2>
-              <p className="text-[11px] text-slate-400">
-                {transaction.studentName} (#{transaction.studentRollNo}) • {transaction.studentClass}
-              </p>
-            </div>
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6 print:hidden">
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-bold text-slate-900">Receipt {transaction.receiptNo}</h2>
+            <p className="truncate text-sm text-slate-500">{transaction.studentName} · {transaction.studentClass} · {transaction.studentRollNo}</p>
           </div>
-
-          <div className="flex items-center gap-2">
-            {/* Primary Print Button */}
-            <button
-              id="btn-print-dual-receipt"
-              type="button"
-              onClick={handlePrint}
-              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black shadow-md transition-all cursor-pointer active:scale-95"
-              title="Print two A5 copies on one landscape sheet"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print Official Receipt</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button id="btn-print-dual-receipt" type="button" onClick={handlePrint} title="Prints the parent and office copies on one page" className={`${primaryButton} inline-flex items-center gap-2`}><Printer className="h-4 w-4" />Print</button>
+            <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"><X className="h-5 w-5" /></button>
           </div>
         </div>
 

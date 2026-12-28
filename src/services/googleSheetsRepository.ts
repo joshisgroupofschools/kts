@@ -9,137 +9,71 @@ import {
   SchoolProfile,
   DayCloseRecord,
   GoogleSheetsResponse,
-  MigrationVerificationReport,
   CashExpense,
   CashHandover,
 } from '../types';
+import { getActiveSchool, getDeviceToken, getSession, saveDeviceToken, SIGN_IN_AGAIN_EVENT, type AccessRole, type SchoolId, type Session } from './session';
 
-function getActiveSchoolId(): 'KAKATIYA' | 'SRI_GAYATRI' {
+// A full school copy can take 25 seconds or more to read.
+const READ_TIMEOUT_MS = 60000;
+
+async function postAction<T>(scriptUrl: string, action: string, payload: any, timeoutMs?: number): Promise<GoogleSheetsResponse<T>> {
+  const session = getSession();
+  const controller = timeoutMs ? new AbortController() : undefined;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : 0;
   try {
-    return localStorage.getItem('sfc_active_school') === 'SRI_GAYATRI' ? 'SRI_GAYATRI' : 'KAKATIYA';
-  } catch {
-    return 'KAKATIYA';
-  }
-}
-
-// Full KTS snapshots currently take about 26 seconds to read. Keep a margin so
-// a valid changed snapshot is not aborted just before Apps Script responds.
-const REQUEST_TIMEOUT_MS = 45000;
-
-async function fetchWithTimeout(
-  input: RequestInfo | URL,
-  init: RequestInit = {},
-  timeoutMs = REQUEST_TIMEOUT_MS,
-): Promise<Response> {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(
-    () => controller.abort(new DOMException('The request timed out.', 'TimeoutError')),
-    timeoutMs,
-  );
-  try {
-    return await fetch(input, { ...init, signal: controller.signal });
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
-}
-
-export async function callAppsScriptAction<T = any>(
-  scriptUrl: string,
-  action: string,
-  payload: any = {}
-): Promise<GoogleSheetsResponse<T>> {
-  if (!scriptUrl) {
-    return {
-      success: false,
-      error: 'Google Sheets Apps Script URL is not configured.'
-    };
-  }
-
-  const fullPayload = {
-    action,
-    schoolId: getActiveSchoolId(),
-    ...payload,
-    timestamp: new Date().toISOString()
-  };
-
-  try {
-    // Do not abort writes on a client timer. Apps Script may still commit a
-    // change after a timeout, leaving the user unsure whether to retry.
     const response = await fetch(scriptUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8'
-      },
-      body: JSON.stringify(fullPayload),
-      redirect: 'follow'
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ schoolId: getActiveSchool(), ...payload, action, sessionToken: session?.token || '', timestamp: new Date().toISOString() }),
+      redirect: 'follow',
+      signal: controller?.signal,
     });
-
     const text = await response.text();
     let json: GoogleSheetsResponse<T>;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      return {
-        success: false,
-        error: `Server returned non-JSON response (${response.status}): ${text.substring(0, 150)}`
-      };
+    try { json = JSON.parse(text); } catch {
+      return { success: false, unconfirmed: true, error: 'The school records did not answer properly. Please check before trying again.' };
     }
-    if (typeof json.success !== 'boolean') {
-      return { success: false, error: 'The Apps Script endpoint uses an outdated response format.' };
-    }
+    if (typeof json.success !== 'boolean') return { success: false, error: 'The school records did not answer properly.' };
+    if (json.authRequired && session) window.dispatchEvent(new Event(SIGN_IN_AGAIN_EVENT));
     return json;
-  } catch (err: any) {
-    console.error(`Google Sheets API call failed [${action}]:`, err);
-    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
-      return {
-        success: false,
-        error: 'Google Sheets took too long to confirm this save. It may still have completed. Wait a few seconds, refresh the page, and check the student before trying again.'
-      };
-    }
-    return {
-      success: false,
-      error: err.message || 'Network error connecting to Google Sheets API.'
-    };
-  }
+  } catch (error: any) {
+    return { success: false, unconfirmed: true, error: error?.name === 'AbortError' ? 'The school records are taking too long to answer.' : 'No connection to the school records.' };
+  } finally { window.clearTimeout(timer); }
+}
+
+/** Saves have no time limit: the server may still finish one after the page gives up. */
+export async function callAppsScriptAction<T = any>(scriptUrl: string, action: string, payload: any = {}): Promise<GoogleSheetsResponse<T>> {
+  const result = await postAction<T>(scriptUrl, action, payload);
+  return !result.success && result.unconfirmed
+    ? { ...result, error: 'The internet dropped before this was confirmed. It may already be saved. Press Update and check before trying again.' }
+    : result;
+}
+
+export async function signInRepo(scriptUrl: string, schoolId: SchoolId, pin: string): Promise<Session> {
+  const result = await postAction<{ role: AccessRole; sessionToken: string; deviceToken: string }>(scriptUrl, 'login', { schoolId, pin, deviceToken: getDeviceToken(schoolId) }, 30000);
+  if (!result.success || !result.data?.sessionToken) throw new Error(result.error || 'Could not sign in. Please try again.');
+  saveDeviceToken(schoolId, result.data.deviceToken);
+  return { schoolId, role: result.data.role, token: result.data.sessionToken };
+}
+
+export async function changePasscodeRepo(scriptUrl: string, role: AccessRole, newPin: string): Promise<GoogleSheetsResponse<{ role: AccessRole; sessionToken: string }>> {
+  return callAppsScriptAction(scriptUrl, 'changePasscode', { role, newPin });
 }
 
 export async function getBootstrapDataRepo(scriptUrl: string): Promise<GoogleSheetsResponse> {
-  // Use GET or POST with getBootstrapData
-  try {
-    const separator = scriptUrl.includes('?') ? '&' : '?';
-    const fetchUrl = `${scriptUrl}${separator}action=getBootstrapData&schoolId=${getActiveSchoolId()}`;
-    const res = await fetchWithTimeout(fetchUrl, { method: 'GET', redirect: 'follow' });
-    const text = await res.text();
-    const json = JSON.parse(text);
-    if (typeof json.success !== 'boolean') {
-      return { success: false, error: 'The Apps Script endpoint uses an outdated response format.' };
-    }
-    return json;
-  } catch (error: any) {
-    if (error?.name === 'AbortError') {
-      return { success: false, error: 'Google Sheets took too long to respond. Cached data is shown read-only; use Refresh Now to retry.' };
-    }
-    return callAppsScriptAction(scriptUrl, 'getBootstrapData');
-  }
+  return postAction(scriptUrl, 'getBootstrapData', {}, READ_TIMEOUT_MS);
 }
 
 export async function getChangesRepo(scriptUrl: string, revision?: number): Promise<GoogleSheetsResponse> {
-  try {
-    const separator = scriptUrl.includes('?') ? '&' : '?';
-    const res = await fetchWithTimeout(`${scriptUrl}${separator}action=getChanges&since=${revision ?? ''}&schoolId=${getActiveSchoolId()}`, { method: 'GET', redirect: 'follow' });
-    const json = await res.json();
-    if (typeof json.success !== 'boolean') return { success: false, error: 'The Apps Script endpoint uses an outdated response format.' };
-    return json;
-  } catch (error: any) {
-    return { success: false, error: error?.message || 'Unable to check for Google Sheets changes.' };
-  }
+  return postAction(scriptUrl, 'getChanges', { since: revision ?? '' }, READ_TIMEOUT_MS);
 }
 
 export async function recordPaymentRepo(
   scriptUrl: string,
   transaction: PaymentTransaction,
   idempotencyKey?: string
-): Promise<GoogleSheetsResponse<{ transaction: PaymentTransaction; nextReceiptSequence: number }>> {
+): Promise<GoogleSheetsResponse<{ transaction: PaymentTransaction; installments?: Installment[]; nextReceiptSequence: number }>> {
   return callAppsScriptAction(scriptUrl, 'recordPayment', {
     transaction,
     idempotencyKey: idempotencyKey || transaction.id
@@ -150,7 +84,7 @@ export async function cancelPaymentRepo(
   scriptUrl: string,
   transactionId: string,
   reason?: string
-): Promise<GoogleSheetsResponse<{ transaction: PaymentTransaction }>> {
+): Promise<GoogleSheetsResponse<{ transaction: PaymentTransaction; installments?: Installment[] }>> {
   return callAppsScriptAction(scriptUrl, 'cancelPayment', {
     transactionId,
     reason
@@ -177,25 +111,19 @@ export async function updateStudentRepo(
   return callAppsScriptAction(scriptUrl, 'updateStudent', { student });
 }
 
+/** Sends only the changed details, so another person's newer change is not undone. */
+export async function patchStudentRepo(scriptUrl: string, id: string, changes: Partial<Student>): Promise<GoogleSheetsResponse<{ student: Student }>> {
+  const student: Record<string, unknown> = { id };
+  Object.entries(changes).forEach(([key, value]) => { student[key] = value ?? ''; });
+  return callAppsScriptAction(scriptUrl, 'updateStudent', { patch: true, student });
+}
+
 export async function setStudentActiveRepo(
   scriptUrl: string,
   studentId: string,
   isActive: boolean
 ): Promise<GoogleSheetsResponse> {
   return callAppsScriptAction(scriptUrl, 'setStudentActive', { studentId, isActive });
-}
-
-export async function savePermissionRepo(
-  scriptUrl: string,
-  studentId: string,
-  permissionExpiresAt: string,
-  permissionReason?: string
-): Promise<GoogleSheetsResponse> {
-  return callAppsScriptAction(scriptUrl, 'savePermission', {
-    studentId,
-    permissionExpiresAt,
-    permissionReason
-  });
 }
 
 export async function bulkAddStudentsRepo(
@@ -307,11 +235,6 @@ export async function importChunkRepo(
   chunkIndex: number,
   data: any
 ): Promise<GoogleSheetsResponse> {
-  return callAppsScriptAction(scriptUrl, 'importChunk', { chunkIndex, data });
+  return callAppsScriptAction(scriptUrl, 'importChunk', { chunkIndex, data, fullBackup: true });
 }
 
-export async function verifyMigrationRepo(
-  scriptUrl: string
-): Promise<GoogleSheetsResponse<MigrationVerificationReport>> {
-  return callAppsScriptAction(scriptUrl, 'verifyMigration');
-}

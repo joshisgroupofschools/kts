@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionTier,
   PaymentTransaction,
@@ -40,7 +40,6 @@ import {
   UserCheck,
   UserX,
 } from 'lucide-react';
-import { EditStudentModal } from './EditStudentModal';
 
 export interface ColumnVisibilityState {
   sno: boolean;
@@ -62,7 +61,7 @@ export interface ColumnVisibilityState {
   actions: boolean;
 }
 
-const STORAGE_KEY = 'school_fee_column_prefs_v16';
+const STORAGE_KEY = 'school_fee_column_prefs_v17';
 
 const DEFAULT_COLUMNS: ColumnVisibilityState = {
   sno: false,
@@ -77,7 +76,7 @@ const DEFAULT_COLUMNS: ColumnVisibilityState = {
   totalPaid: true,
   lastPaid: true,
   totalDue: false,
-  payableTillDate: true,
+  payableTillDate: false,
   dueTillDate: true,
   permissionDate: true,
   feeHealth: false,
@@ -97,10 +96,10 @@ const COLUMN_LABELS: Record<keyof ColumnVisibilityState, string> = {
   totalPaid: 'Total Paid',
   lastPaid: 'Last Paid',
   totalDue: 'Total Due',
-  payableTillDate: 'Payable till date',
-  dueTillDate: 'Due till date',
-  permissionDate: 'Permission To Be Given Till Date',
-  feeHealth: 'Fee Health & Action',
+  payableTillDate: 'Payable by now',
+  dueTillDate: 'Due now',
+  permissionDate: 'Permission till',
+  feeHealth: 'Fee status',
   actions: 'Actions',
 };
 
@@ -122,27 +121,28 @@ export type SortField =
   | 'permissionDate'
   | 'feeHealth';
 
+export type ListTab = ActionTier | 'ALL' | 'NO_ID_CARD' | 'LEFT';
+export interface StudentListFilters { selectedClass: string; selectedStatus: StatusCategory | 'ALL'; selectedCategory: ListTab }
+
 interface MasterStudentTableProps {
   summaries: StudentFinancialSummary[];
   schoolProfile: SchoolProfile;
   classList?: string[];
   tolerance?: ToleranceConfig;
   asOfDate?: string;
-  onOpenCollectModal: (student: Student, initialFeeType?: 'ALL' | 'BOOKS' | 'DRESS') => void;
+  onOpenCollectModal: (student: Student) => void;
   onOpenPermissionModal: (student: Student) => void;
   onOpenLedgerModal: (student: Student) => void;
   onOpenReceiptModal: (transaction: PaymentTransaction) => void;
   onOpenFeeStructureModal: (student: Student) => void;
-  onEditStudent?: (student: Student) => Promise<void>;
-  onToggleStudentActive: (studentId: string, currentActive: boolean) => void;
   onUpdateActionStatus?: (
     studentId: string,
     permissionExpiresAt: string | undefined,
     permissionReason: string | undefined,
     manualCategoryOverride: 'auto' | 'id_card' | 'permission' | 'action'
   ) => void | Promise<void>;
-  onOpenAddStudent?: () => void;
-  onOpenBulkUpload?: () => void;
+  filters: StudentListFilters;
+  onChangeFilters: (change: Partial<StudentListFilters>) => void;
   readOnly?: boolean;
   isDataCurrent?: boolean;
 }
@@ -341,7 +341,7 @@ export function getStudentMonthDue(item: StudentFinancialSummary, monthKey: Acad
     return m === monthInfo.monthIndex;
   });
 
-  const installmentDue = matchingInstallments.reduce(
+  const installmentDue = item.student.isActive === false ? 0 : matchingInstallments.reduce(
     (sum, inst) => sum + (inst.balanceAmount > 0 ? inst.balanceAmount : 0),
     0
   );
@@ -375,8 +375,10 @@ function getOldestStudentMonthDue(item: StudentFinancialSummary): {
   return { hasDue: false, dueAmount: 0, monthKey: '' };
 }
 
+const filterClass = (active: boolean) => `min-h-10 max-w-[46%] cursor-pointer rounded-lg border px-2.5 text-sm font-semibold outline-none focus:border-emerald-600 disabled:opacity-40 sm:max-w-none ${active ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-300 bg-white text-slate-700'}`;
+
 export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
-  summaries,
+  summaries: allSummaries,
   schoolProfile,
   classList = [],
   tolerance,
@@ -386,8 +388,8 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   onOpenLedgerModal,
   onOpenReceiptModal,
   onOpenFeeStructureModal,
-  onEditStudent,
-  onToggleStudentActive,
+  filters,
+  onChangeFilters,
   onUpdateActionStatus,
   readOnly = false,
   isDataCurrent = true,
@@ -396,11 +398,12 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   const currencySymbol = schoolProfile?.currencySymbol || '₹';
   const todayDateStr = asOfDate || getKolkataToday();
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTier, setSelectedTier] = useState<ActionTier | 'ALL' | 'NO_ID_CARD'>('ALL');
-  const [selectedStatus, setSelectedStatus] = useState<StatusCategory | 'ALL'>('ALL');
+  const { selectedCategory: selectedTier, selectedStatus, selectedClass } = filters;
+  // Children who left are only on their own tab, never in the counts or totals.
+  const classSummaries = useMemo(() => allSummaries.filter((s) => selectedClass === 'ALL' || s.student.className === selectedClass), [allSummaries, selectedClass]);
+  const summaries = useMemo(() => classSummaries.filter((s) => (s.student.isActive === false) === (selectedTier === 'LEFT')), [classSummaries, selectedTier]);
   const [selectedDueMonth, setSelectedDueMonth] = useState<AcademicMonth>('ALL');
   const [monthSubFilter, setMonthSubFilter] = useState<'ALL' | 'X' | 'Y'>('ALL');
-  const [selectedStudentToEdit, setSelectedStudentToEdit] = useState<Student | null>(null);
   const [sortBy, setSortBy] = useState<SortField>('dueTillDate');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const pageSize = 0; // Continuous full view without clumsy rows dropdown
@@ -412,14 +415,10 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
 
   // Precomputed Workflow Tier counts
   const tierCounts = useMemo(() => {
-    return {
-      all: summaries.length,
-      idCard: summaries.filter((s) => s.actionTier === 'ID_CARD').length,
-      permission: summaries.filter((s) => s.actionTier === 'PERMISSION_SLIP').length,
-      action: summaries.filter((s) => s.actionTier === 'ACTION_REQUIRED').length,
-      noIdCard: summaries.filter((s) => s.actionTier !== 'ID_CARD').length,
-    };
-  }, [summaries]);
+    const active = classSummaries.filter((s) => s.student.isActive !== false);
+    const count = (tier: ActionTier) => active.filter((s) => s.actionTier === tier).length;
+    return { ALL: active.length, ACTION_REQUIRED: count('ACTION_REQUIRED'), PERMISSION_SLIP: count('PERMISSION_SLIP'), ID_CARD: count('ID_CARD'), NO_ID_CARD: active.length - count('ID_CARD'), LEFT: classSummaries.length - active.length };
+  }, [classSummaries]);
 
   // Precomputed Status counts
   const statusCounts = useMemo(() => {
@@ -462,7 +461,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   const exportVisibleColumns = async () => {
     const XLSX = await import('xlsx');
     const selected = (Object.keys(COLUMN_LABELS) as (keyof ColumnVisibilityState)[]).filter((key) => columns[key]);
-    const rows = filteredSummaries.map((item, index) => {
+    const rows = sortedSummaries.map((item, index) => {
       const fee = getStudentFeeBreakdown(item, hasStandardFeeBaseline);
       const values: Record<string, string | number> = {};
       selected.forEach((key) => {
@@ -483,15 +482,15 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
         else if (key === 'totalDue') values[COLUMN_LABELS[key]] = item.totalDue;
         else if (key === 'payableTillDate') values[COLUMN_LABELS[key]] = item.expectedTillDate;
         else if (key === 'dueTillDate') values[COLUMN_LABELS[key]] = item.dueTillDate;
-        else if (key === 'permissionDate') values[COLUMN_LABELS[key]] = item.student.permissionExpiresAt || (item.actionTier === 'ID_CARD' ? 'Issue ID Card' : 'Action');
-        else if (key === 'feeHealth') values[COLUMN_LABELS[key]] = item.statusCategory;
-        else if (key === 'actions') values[COLUMN_LABELS[key]] = item.actionTier;
+        else if (key === 'permissionDate') values[COLUMN_LABELS[key]] = item.student.permissionExpiresAt || (item.actionTier === 'ID_CARD' ? 'ID card' : 'Action');
+        else if (key === 'feeHealth') values[COLUMN_LABELS[key]] = getStatusCategoryMeta(item.statusCategory, tolerance, currencySymbol).label;
+        else if (key === 'actions') return;
       });
       return values;
     });
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Student Ledger');
-    XLSX.writeFile(book, `kakatiya_student_ledger_${todayDateStr}.xlsx`);
+    XLSX.writeFile(book, `${hasStandardFeeBaseline ? 'kakatiya' : 'sri_gayatri'}_students_${todayDateStr}.xlsx`);
   };
 
   const handleToggleColumn = (col: keyof ColumnVisibilityState) => {
@@ -534,7 +533,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
       if (selectedTier === 'NO_ID_CARD' && item.actionTier === 'ID_CARD') {
         return false;
       }
-      if (selectedTier !== 'ALL' && selectedTier !== 'NO_ID_CARD' && item.actionTier !== selectedTier) {
+      if (selectedTier !== 'ALL' && selectedTier !== 'NO_ID_CARD' && selectedTier !== 'LEFT' && item.actionTier !== selectedTier) {
         return false;
       }
 
@@ -847,13 +846,6 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
     setCurrentPage(1);
   };
 
-  const totalActiveInFiltered = useMemo(() => {
-    return filteredSummaries.filter((s) => s.student.isActive !== false).length;
-  }, [filteredSummaries]);
-
-  const totalInactiveInFiltered = useMemo(() => {
-    return filteredSummaries.filter((s) => s.student.isActive === false).length;
-  }, [filteredSummaries]);
 
   const totalVisibleCols = Object.values(columns).filter(Boolean).length;
 
@@ -869,97 +861,41 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
   return (
     <div
       id="master-student-table-container"
-      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-visible flex flex-col transition-colors"
+      className="flex flex-col rounded-2xl border border-slate-200 bg-white"
     >
-      {/* Table Top Toolbar */}
-      <div className="sticky top-[54px] z-30 p-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-white">
-        {/* Row 1: Search Box + Workflow Tiers + Column Visibility */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Left: Search Box */}
-
-          <div className="relative w-full sm:w-56 shrink-0">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              id="input-search-students"
-              type="text"
-              placeholder="Search student, roll no, phone, parent, class..."
-              value={searchQuery}
-              onChange={handleSearchChange}
-              className="w-full pl-9 pr-7 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold cursor-pointer"
-              >
-                ✕
-              </button>
-            )}
+      <div className="no-print rounded-t-2xl border-b border-slate-200">
+        <div role="tablist" aria-label="Student lists" className="flex gap-1 overflow-x-auto border-b border-slate-200 px-2 [scrollbar-width:none]">
+          {([['ALL', 'All students'], ['ACTION_REQUIRED', 'Action needed'], ['PERMISSION_SLIP', 'On permission'], ['ID_CARD', 'ID card'], ['NO_ID_CARD', 'Without ID card'], ['LEFT', 'Left school']] as [ListTab, string][]).filter(([key]) => key !== 'LEFT' || tierCounts.LEFT > 0 || selectedTier === 'LEFT').map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={selectedTier === key} onClick={() => { onChangeFilters({ selectedCategory: key }); if (key === 'LEFT') { onChangeFilters({ selectedStatus: 'ALL' }); setSelectedDueMonth('ALL'); } }}
+              className={`flex min-h-12 shrink-0 cursor-pointer items-center gap-2 border-b-[3px] px-3 text-sm font-bold ${selectedTier === key ? 'border-emerald-700 text-emerald-800' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>
+              {label}<span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${selectedTier === key ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-600'}`}>{tierCounts[key]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 p-3">
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input id="input-search-students" type="search" aria-label="Search students" placeholder="Name, roll no, phone or parent" value={searchQuery} onChange={handleSearchChange} className="field-input" style={{ paddingLeft: '2.25rem' }} />
           </div>
-
-          {/* Center: Fee Status, Stats & Monthwise Due Dropdowns */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* 1. Fee Status (Workflow Tiers) Dropdown */}
-            <div className="flex h-8 items-center gap-1 bg-slate-50 border border-slate-200 rounded px-2 text-xs">
-              <span className="font-bold text-slate-500 text-[11px] uppercase shrink-0">Fee Status:</span>
-              <select
-                value={selectedTier}
-                onChange={(e) => setSelectedTier(e.target.value as any)}
-                className="bg-transparent text-slate-800 dark:text-slate-200 font-bold text-xs focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">All Tiers ({tierCounts.all})</option>
-                <option value="ID_CARD">ID Card ({tierCounts.idCard})</option>
-                <option value="PERMISSION_SLIP">Permission Slip ({tierCounts.permission})</option>
-                <option value="ACTION_REQUIRED">Action Required ({tierCounts.action})</option>
-                <option value="NO_ID_CARD">No ID Card ({tierCounts.noIdCard})</option>
-              </select>
-            </div>
-
-            {/* 2. Stats (Status Breakdown) Dropdown */}
-            <div className="flex h-8 items-center gap-1 bg-slate-50 border border-slate-200 rounded px-2 text-xs">
-              <span className="font-bold text-slate-500 text-[11px] uppercase shrink-0">Stats:</span>
-              <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value as any)}
-                className="bg-transparent text-slate-800 dark:text-slate-200 font-bold text-xs focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">All Stats</option>
-                <option value="STRONG_GREEN">Cleared (0 Due): {statusCounts.strongGreen}</option>
-                <option value="LIGHT_GREEN">{getStatusCategoryMeta('LIGHT_GREEN', tolerance, currencySymbol).label}: {statusCounts.lightGreen}</option>
-                <option value="LIGHT_YELLOW">{getStatusCategoryMeta('LIGHT_YELLOW', tolerance, currencySymbol).label}: {statusCounts.lightYellow}</option>
-                <option value="LIGHT_RED">Zero Paid: {statusCounts.lightRed}</option>
-                <option value="STRONG_RED">Uncommitted Fee: {statusCounts.strongRed}</option>
-              </select>
-            </div>
-
-            {/* 3. Monthwise Due Dropdown */}
-            <div className="flex h-8 items-center gap-1 bg-slate-50 border border-slate-200 rounded px-2 text-xs">
-              <span className="font-bold text-slate-500 text-[11px] uppercase shrink-0">Month:</span>
-              <select
-                value={selectedDueMonth}
-                onChange={(e) => {
-                  setSelectedDueMonth(e.target.value as any);
-                  setMonthSubFilter('ALL');
-                  setCurrentPage(1);
-                }}
-                className="bg-transparent text-slate-800 dark:text-slate-200 font-bold text-xs focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">All Months ({summaries.length})</option>
-                {ACADEMIC_MONTHS.map((m) => {
-                  const counts = monthDueCounts[m.key];
-                  return (
-                    <option key={m.key} value={m.key}>
-                      {m.label} ({counts.exclusive}/{counts.total})
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-          </div>
-          {/* Right: Column Visibility */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button type="button" onClick={exportVisibleColumns} aria-label="Export visible student columns to Excel" className="inline-flex h-8 items-center gap-1.5 px-2 rounded bg-emerald-600 text-white text-xs font-bold"><FileSpreadsheet className="w-4 h-4"/> Excel</button>
+          <select aria-label="Class" value={selectedClass} onChange={(event) => onChangeFilters({ selectedClass: event.target.value })} className={filterClass(selectedClass !== 'ALL')}>
+            <option value="ALL">All classes</option>
+            {classList.filter((name) => name === selectedClass || allSummaries.some((s) => s.student.className === name)).map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+          <select aria-label="Due month" value={selectedDueMonth} disabled={selectedTier === 'LEFT'} onChange={(event) => { setSelectedDueMonth(event.target.value as AcademicMonth); setMonthSubFilter('ALL'); setCurrentPage(1); }} className={filterClass(selectedDueMonth !== 'ALL')}>
+            <option value="ALL">Any due month</option>
+            {ACADEMIC_MONTHS.map((m) => <option key={m.key} value={m.key}>{m.shortLabel} due ({monthDueCounts[m.key].total})</option>)}
+          </select>
+          <select aria-label="Fee status" value={selectedStatus} disabled={selectedTier === 'LEFT'} onChange={(event) => onChangeFilters({ selectedStatus: event.target.value as StatusCategory | 'ALL' })} className={filterClass(selectedStatus !== 'ALL')}>
+            <option value="ALL">Any fee status</option>
+            <option value="STRONG_GREEN">Nothing due ({statusCounts.strongGreen})</option>
+            <option value="LIGHT_GREEN">{getStatusCategoryMeta('LIGHT_GREEN', tolerance, currencySymbol).label} ({statusCounts.lightGreen})</option>
+            <option value="LIGHT_YELLOW">{getStatusCategoryMeta('LIGHT_YELLOW', tolerance, currencySymbol).label} ({statusCounts.lightYellow})</option>
+            <option value="LIGHT_RED">Nothing paid yet ({statusCounts.lightRed})</option>
+            <option value="STRONG_RED">Fee not set ({statusCounts.strongRed})</option>
+          </select>
+          {(selectedClass !== 'ALL' || selectedDueMonth !== 'ALL' || selectedStatus !== 'ALL' || searchQuery) && <button type="button" onClick={() => { onChangeFilters({ selectedClass: 'ALL', selectedStatus: 'ALL' }); setSelectedDueMonth('ALL'); setMonthSubFilter('ALL'); setSearchQuery(''); }} className="min-h-10 cursor-pointer rounded-lg px-3 text-sm font-bold text-emerald-800 hover:bg-emerald-50">Clear</button>}
+          <div className="ml-auto hidden items-center gap-2 sm:flex">
+            <button type="button" onClick={exportVisibleColumns} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileSpreadsheet className="h-4 w-4" />Excel</button>
 
             {/* Column Visibility Dropdown */}
 
@@ -968,7 +904,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                 id="btn-toggle-columns-menu"
                 type="button"
                 onClick={() => setShowColumnMenu(!showColumnMenu)}
-                className="flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                 title="Customize columns visibility"
               >
                 <Eye className="w-3.5 h-3.5 text-slate-500" />
@@ -1044,74 +980,17 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
         </div>
       </div>
 
-      {/* Active Filter Notification: Detailed Monthly Bifurcation X and Y */}
       {selectedDueMonth !== 'ALL' && monthBreakdownXY && (
-        <div className="bg-amber-50/90 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-900/60 p-3 px-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 text-xs">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="p-1 px-2.5 rounded bg-amber-600 text-white font-black text-[10px] uppercase tracking-wider shrink-0">
-                {selectedDueMonth} BIFURCATION
-              </span>
-              <span className="font-bold text-slate-900 dark:text-slate-100">
-                Showing <strong>{filteredSummaries.length} of {monthBreakdownXY.totalCount} student names</strong> in <strong>{monthBreakdownXY.monthLabel}</strong> (Total Dues: <strong>{formatCurrency(monthBreakdownXY.totalAmount, currencySymbol)}</strong>)
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap text-[11px]">
-              <button
-                type="button"
-                onClick={() => setMonthSubFilter(monthSubFilter === 'X' ? 'ALL' : 'X')}
-                className={`px-2.5 py-1 rounded border font-semibold transition-colors cursor-pointer shadow-2xs flex items-center gap-1.5 ${
-                  monthSubFilter === 'X'
-                    ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
-                    : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-emerald-50'
-                }`}
-              >
-                <span>🌱 <strong>{monthBreakdownXY.countX}</strong> students of only {monthBreakdownXY.monthLabel}:</span>
-                <strong className={monthSubFilter === 'X' ? 'text-white' : 'text-emerald-700 dark:text-emerald-400'}>
-                  {formatCurrency(monthBreakdownXY.amountX, currencySymbol)}
-                </strong>
-                {monthSubFilter === 'X' && <span className="text-[10px] bg-black/20 px-1 rounded">Active ✓</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMonthSubFilter(monthSubFilter === 'Y' ? 'ALL' : 'Y')}
-                className={`px-2.5 py-1 rounded border font-semibold transition-colors cursor-pointer shadow-2xs flex items-center gap-1.5 ${
-                  monthSubFilter === 'Y'
-                    ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
-                    : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-amber-50'
-                }`}
-              >
-                <span>🔄 <strong>{monthBreakdownXY.countY}</strong> from previous instalment + {monthBreakdownXY.monthLabel}:</span>
-                <strong className={monthSubFilter === 'Y' ? 'text-white' : 'text-amber-700 dark:text-amber-400'}>
-                  {formatCurrency(monthBreakdownXY.amountY, currencySymbol)}
-                </strong>
-                {monthSubFilter === 'Y' && <span className="text-[10px] bg-black/20 px-1 rounded">Active ✓</span>}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0 self-end lg:self-auto">
-            {(selectedDueMonth !== 'ALL' || monthSubFilter !== 'ALL') && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedDueMonth('ALL');
-                  setMonthSubFilter('ALL');
-                  setCurrentPage(1);
-                }}
-                className="px-3 py-1.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg font-bold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs cursor-pointer shadow-2xs"
-              >
-                Show All Students ({summaries.length})
-              </button>
-            )}
-          </div>
+        <div className="no-print flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+          <span className="mr-1 font-semibold text-slate-700">{monthBreakdownXY.monthLabel}: {formatCurrency(monthBreakdownXY.totalAmount, currencySymbol)} due</span>
+          {([['ALL', 'Everyone', monthBreakdownXY.totalCount, monthBreakdownXY.totalAmount], ['X', 'Only this month due', monthBreakdownXY.countX, monthBreakdownXY.amountX], ['Y', 'Earlier months also due', monthBreakdownXY.countY, monthBreakdownXY.amountY]] as ['ALL' | 'X' | 'Y', string, number, number][]).map(([key, label, count, amount]) => (
+            <button key={key} type="button" aria-pressed={monthSubFilter === key} onClick={() => setMonthSubFilter(key)} className={`min-h-9 cursor-pointer rounded-full border px-3 text-sm font-semibold ${monthSubFilter === key ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'}`}>{label} · {count} · {formatCurrency(amount, currencySymbol)}</button>
+          ))}
         </div>
       )}
 
       {/* Mobile collection cards: keep the balance and next action in view without sideways table scrolling. */}
-      <div className="space-y-2 sm:hidden" aria-label="Student fee collection list">
+      <div className="divide-y divide-slate-200 sm:hidden" aria-label="Student fee collection list">
         {paginatedSummaries.map((item) => {
           const { student } = item;
           const latestPayment = getLastPaidTransaction(item);
@@ -1120,12 +999,12 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
           const reminder = canSendReminder
             ? formatWhatsAppReminderMessage(student, item, schoolProfile, asOfDate, student.permissionExpiresAt, item.actionTier)
             : null;
-          const primaryActionLabel = item.dueTillDate > 0.01 ? 'Collect fee' : 'Open ledger';
+          const primaryActionLabel = item.dueTillDate > 0.01 ? 'Collect fee' : 'Collect advance';
           const actionLabel = item.actionTier === 'ACTION_REQUIRED'
-            ? 'Action required'
-            : item.actionTier === 'PERMISSION_SLIP' ? 'Permission active' : 'ID card';
+            ? 'Action needed'
+            : item.actionTier === 'PERMISSION_SLIP' ? 'On permission' : 'ID card';
           return (
-            <article key={`mobile-${student.id}`} className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <article key={`mobile-${student.id}`} className="p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h3 className="break-words text-sm font-bold text-slate-900 dark:text-white">{student.name}</h3>
@@ -1134,16 +1013,16 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                   </p>
                   {student.phone && <a href={`tel:${normalizePhoneNumber(student.phone)}`} onClick={(event) => event.stopPropagation()} className="mt-1 inline-block min-h-8 py-1 text-xs font-semibold text-sky-700 underline underline-offset-2">{student.phone}</a>}
                 </div>
-                <span className={`shrink-0 rounded-md border px-2 py-1 text-[10px] font-bold ${item.actionTier === 'ACTION_REQUIRED' ? 'border-rose-200 bg-rose-50 text-rose-800' : item.actionTier === 'PERMISSION_SLIP' ? 'border-indigo-200 bg-indigo-50 text-indigo-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{item.dueTillDate <= 0.01 ? 'No overdue' : actionLabel}</span>
+                <span className={`shrink-0 rounded-md border px-2 py-1 text-xs font-bold ${item.actionTier === 'ACTION_REQUIRED' ? 'border-rose-200 bg-rose-50 text-rose-800' : item.actionTier === 'PERMISSION_SLIP' ? 'border-indigo-200 bg-indigo-50 text-indigo-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{!student.isActive ? 'Left school' : item.dueTillDate <= 0.01 ? 'Nothing due' : actionLabel}</span>
               </div>
 
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <div className="rounded-lg bg-rose-50 px-2.5 py-2 dark:bg-rose-950/30">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">Due till date</div>
+                  <div className="text-xs font-semibold text-rose-700 dark:text-rose-300">Due now</div>
                   <div className="mt-0.5 text-sm font-black tabular-nums text-rose-800 dark:text-rose-200">{formatCurrency(item.dueTillDate, currencySymbol)}</div>
                 </div>
                 <div className="rounded-lg bg-slate-50 px-2.5 py-2 dark:bg-slate-800/70">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Total balance</div>
+                  <div className="text-xs font-semibold text-slate-500">Full balance</div>
                   <div className="mt-0.5 text-sm font-black tabular-nums text-slate-800 dark:text-slate-100">{formatCurrency(item.totalDue, currencySymbol)}</div>
                 </div>
               </div>
@@ -1151,22 +1030,22 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
                 {student.permissionExpiresAt
                   ? item.isPermissionExpired ? `Permission expired on ${formatDate(student.permissionExpiresAt)}` : `Permission valid till ${formatDate(student.permissionExpiresAt)}`
-                  : item.dueTillDate > 0.01 ? 'No permission date recorded' : 'No fee follow-up due today'}
+                  : item.dueTillDate > 0.01 ? 'No permission date' : 'Nothing due now'}
                 {item.nextDueDate ? ` · Next due ${formatDate(item.nextDueDate)}` : ''}
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Latest payment: {latestPayment ? `${formatCurrency(latestPayment.amount, currencySymbol)} on ${formatDate(latestPayment.date.split(' ')[0])}` : 'none recorded'}
+                Last paid: {latestPayment ? `${formatCurrency(latestPayment.amount, currencySymbol)} on ${formatDate(latestPayment.date.split(' ')[0])}` : 'nothing yet'}
               </p>
 
               <div className="mt-2 grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => readOnly || !isDataCurrent ? onOpenLedgerModal(student) : onOpenCollectModal(student)} className="min-h-11 rounded-lg bg-emerald-700 px-3 text-xs font-bold text-white active:bg-emerald-800">
-                  {readOnly || !isDataCurrent ? 'View ledger' : primaryActionLabel}
+                <button type="button" onClick={() => readOnly || !isDataCurrent || !student.isActive ? onOpenLedgerModal(student) : onOpenCollectModal(student)} className="min-h-11 rounded-lg bg-emerald-700 px-3 text-xs font-bold text-white active:bg-emerald-800">
+                  {readOnly || !isDataCurrent || !student.isActive ? 'Open ledger' : primaryActionLabel}
                 </button>
                 {!readOnly && <button type="button" disabled={!isDataCurrent} onClick={() => onOpenPermissionModal(student)} title={!isDataCurrent ? 'Wait until the latest school data has been checked.' : undefined} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                  {isDataCurrent ? item.actionTier === 'ID_CARD' ? 'ID card / permission' : 'Set permission' : 'Wait for update'}
+                  {isDataCurrent ? item.actionTier === 'ID_CARD' ? 'ID card / permission' : 'Give permission' : 'Please wait'}
                 </button>}
-                {reminder && <a href={`https://wa.me/${phone}?text=${encodeURIComponent(reminder.message)}`} target="_blank" rel="noreferrer" className="min-h-11 rounded-lg bg-emerald-50 px-3 py-3 text-center text-xs font-bold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">WhatsApp reminder</a>}
-                {reminder && getSmsHref(student.phone, reminder.message) && <a href={getSmsHref(student.phone, reminder.message)!} className="min-h-11 rounded-lg bg-sky-50 px-3 py-3 text-center text-xs font-bold text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">SMS reminder</a>}
+                {reminder && <a href={`https://wa.me/${phone}?text=${encodeURIComponent(reminder.message)}`} target="_blank" rel="noreferrer" className="min-h-11 rounded-lg bg-emerald-50 px-3 py-3 text-center text-xs font-bold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">WhatsApp</a>}
+                {reminder && getSmsHref(student.phone, reminder.message) && <a href={getSmsHref(student.phone, reminder.message)!} className="min-h-11 rounded-lg bg-sky-50 px-3 py-3 text-center text-xs font-bold text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">SMS</a>}
               </div>
             </article>
           );
@@ -1174,14 +1053,14 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
       </div>
 
       {/* Full sortable table for tablet and desktop. */}
-      <div className="hidden overflow-x-auto table-scroll sm:block">
-        <table id="table-students-master" className="w-full min-w-[1020px] text-left text-xs border-collapse">
+      <div className="hidden overflow-x-auto sm:block">
+        <table id="table-students-master" className="w-full min-w-[980px] border-collapse text-left text-sm">
           <thead>
-            <tr className="h-9 bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700 select-none tracking-tight">
+            <tr className="h-11 bg-slate-50 text-slate-600 select-none border-b border-slate-200 text-xs">
               {/* 1. S.NO */}
               {columns.sno && (
                 <th
-                  className="py-1.5 px-2 text-center w-12 cursor-pointer hover:text-emerald-600 transition-colors"
+                  className="px-3 py-2 text-center w-12 cursor-pointer hover:text-slate-900"
                   onClick={() => handleSort('sno')}
                   title="Sort by Serial Number"
                 >
@@ -1195,12 +1074,12 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 2. Student Details */}
               {columns.student && (
                 <th
-                  className="py-1.5 px-2 cursor-pointer hover:text-emerald-600 transition-colors min-w-[240px]"
+                  className="px-3 py-2 cursor-pointer hover:text-slate-900 min-w-[240px]"
                   onClick={() => handleSort('name')}
                   title="Sort by Student Name"
                 >
                   <div className="flex items-center gap-1">
-                    <span>Student Details</span>
+                    <span>Student</span>
                     {renderSortIndicator('name')}
                   </div>
                 </th>
@@ -1209,7 +1088,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 3. Class */}
               {columns.className && (
                 <th
-                  className="py-1.5 px-2 cursor-pointer hover:text-emerald-600 transition-colors whitespace-nowrap"
+                  className="px-3 py-2 cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('class')}
                   title="Sort by Class"
                 >
@@ -1223,7 +1102,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 4. Actual School Fees */}
               {columns.actualSchoolFee && (
                 <th
-                  className="py-1.5 px-2 text-right font-semibold cursor-pointer hover:text-emerald-600 transition-colors text-slate-600 dark:text-slate-400 whitespace-nowrap"
+                  className="px-3 py-2 text-right font-semibold cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('actualSchoolFee')}
                   title="Sort by Actual Standard School Fees"
                 >
@@ -1237,7 +1116,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 5. Discount */}
               {columns.discount && (
                 <th
-                  className="py-1.5 px-2 text-right font-semibold cursor-pointer hover:text-emerald-600 transition-colors text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+                  className="px-3 py-2 text-right font-semibold cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('discount')}
                   title="Sort by Discount / Concession"
                 >
@@ -1251,7 +1130,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 6. Committed School Fees */}
               {columns.committedSchoolFee && (
                 <th
-                  className="py-1.5 px-2 text-right font-bold cursor-pointer hover:text-emerald-600 transition-colors text-slate-900 dark:text-slate-100 whitespace-nowrap"
+                  className="px-3 py-2 text-right font-bold cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('committedSchoolFee')}
                   title="Sort by Committed School Fees"
                 >
@@ -1265,7 +1144,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 7. Old Fees */}
               {columns.oldFee && (
                 <th
-                  className="py-1.5 px-2 text-right font-semibold cursor-pointer hover:text-emerald-600 transition-colors text-rose-700 dark:text-rose-400 whitespace-nowrap"
+                  className="px-3 py-2 text-right font-semibold cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('oldFee')}
                   title="Sort by Old / Previous Year Due Fees"
                 >
@@ -1279,7 +1158,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 8. Transport Fees */}
               {columns.transportFee && (
                 <th
-                  className="py-1.5 px-2 text-right font-semibold cursor-pointer hover:text-emerald-600 transition-colors text-amber-700 dark:text-amber-400 whitespace-nowrap"
+                  className="px-3 py-2 text-right font-semibold cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('transportFee')}
                   title="Sort by Transport Fees"
                 >
@@ -1293,7 +1172,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 9. Net Payable */}
               {columns.netPayable && (
                 <th
-                  className="py-1.5 px-2 text-right font-black cursor-pointer hover:text-emerald-600 transition-colors text-slate-900 dark:text-white whitespace-nowrap bg-slate-200/50 dark:bg-slate-800/80"
+                  className="px-3 py-2 text-right font-bold cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('netPayable')}
                   title="Sort by Net Payable (Committed School Fees + Old Fees + Transport Fees)"
                 >
@@ -1307,7 +1186,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 10. Total Paid */}
               {columns.totalPaid && (
                 <th
-                  className="py-1.5 px-2 text-right font-bold cursor-pointer hover:text-emerald-600 transition-colors text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+                  className="px-3 py-2 text-right font-bold cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('totalPaid')}
                   title="Sort by Total Paid"
                 >
@@ -1320,7 +1199,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
 
               {columns.lastPaid && (
                 <th
-                  className="py-1.5 px-2 text-right font-bold cursor-pointer whitespace-nowrap text-slate-700 dark:text-slate-200"
+                  className="px-3 py-2 text-right font-bold cursor-pointer whitespace-nowrap"
                   onClick={() => handleSort('lastPaid')}
                   title="Sort by most recent successful payment"
                 >
@@ -1334,7 +1213,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 11. Total Due */}
               {columns.totalDue && (
                 <th
-                  className="py-1.5 px-2 text-right font-bold cursor-pointer hover:text-emerald-600 transition-colors text-slate-800 dark:text-slate-200 whitespace-nowrap"
+                  className="px-3 py-2 text-right font-bold cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('totalDue')}
                   title="Sort by Total Remaining Due"
                 >
@@ -1348,12 +1227,12 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* Payable till date */}
               {columns.payableTillDate && (
                 <th
-                  className="py-1.5 px-2 text-right font-black cursor-pointer bg-sky-50/80 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-950/60 transition-colors whitespace-nowrap"
+                  className="px-3 py-2 text-right font-bold cursor-pointer whitespace-nowrap"
                   onClick={() => handleSort('payableTillDate')}
                   title="Total scheduled installments payable till date (hover to see bifurcation)"
                 >
                   <div className="flex items-center justify-end gap-1">
-                    <span>Payable till date</span>
+                    <span>Payable by now</span>
                     {renderSortIndicator('payableTillDate')}
                   </div>
                 </th>
@@ -1362,39 +1241,39 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
               {/* 12. Due till date */}
               {columns.dueTillDate && (
                 <th
-                  className="py-1.5 px-2 text-right font-black cursor-pointer bg-rose-50/80 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/60 transition-colors whitespace-nowrap"
+                  className="px-3 py-2 text-right font-bold cursor-pointer whitespace-nowrap"
                   onClick={() => handleSort('dueTillDate')}
                   title="Sort by Overdue amount matured as of today"
                 >
                   <div className="flex items-center justify-end gap-1">
-                    <span>Due till date</span>
+                    <span>Due now</span>
                     {renderSortIndicator('dueTillDate')}
                   </div>
                 </th>
               )}
 
-              {columns.permissionDate && <th className="sticky top-0 z-20 py-1.5 px-2 text-center font-bold bg-indigo-50 text-indigo-800 whitespace-nowrap cursor-pointer" onClick={() => handleSort('permissionDate')}><span>Permission To Be Given Till Date</span>{renderSortIndicator('permissionDate')}</th>}
+              {columns.permissionDate && <th className="sticky top-0 z-20 px-3 py-2 text-center font-bold whitespace-nowrap cursor-pointer" onClick={() => handleSort('permissionDate')}><span>Permission till</span>{renderSortIndicator('permissionDate')}</th>}
 
               {/* 13. Fee health & Action */}
               {columns.feeHealth && (
                 <th
-                  className="py-1.5 px-2 text-center font-bold cursor-pointer hover:text-emerald-600 transition-colors whitespace-nowrap"
+                  className="px-3 py-2 text-center font-bold cursor-pointer hover:text-slate-900 whitespace-nowrap"
                   onClick={() => handleSort('feeHealth')}
                   title="Sort by Fee Health Status"
                 >
                   <div className="flex items-center justify-center gap-1">
-                    <span>Fee Health & Action</span>
+                    <span>Fee status</span>
                     {renderSortIndicator('feeHealth')}
                   </div>
                 </th>
               )}
 
               {/* 14. Actions */}
-              {columns.actions && <th className="py-1.5 px-2 text-center w-32 whitespace-nowrap">Actions</th>}
+              {columns.actions && <th className="px-3 py-2 text-center whitespace-nowrap">Actions</th>}
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+          <tbody className="divide-y divide-slate-100">
             {paginatedSummaries.length === 0 ? (
               <tr>
                 <td colSpan={totalVisibleCols} className="py-12 text-center text-slate-400">
@@ -1402,27 +1281,24 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {selectedDueMonth !== 'ALL' ? (
                       <CalendarClock className="w-8 h-8 text-rose-400" />
                     ) : (
-                      <Search className="w-8 h-8 text-slate-300 dark:text-slate-600" />
+                      <Search className="w-8 h-8 text-slate-300" />
                     )}
-                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      {selectedDueMonth !== 'ALL'
-                        ? `No students have pending dues in ${selectedDueMonth}!`
-                        : 'No students match your filter criteria.'}
+                    <p className="text-sm font-semibold text-slate-700">
+                      No students here
                     </p>
                     <p className="text-xs text-slate-500">
-                      {selectedDueMonth !== 'ALL'
-                        ? `All student installments for ${selectedDueMonth} are clear.`
-                        : 'Try adjusting your search query or filters.'}
+                      Nobody matches what you chose above.
                     </p>
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedDueMonth('ALL');
                         setSearchQuery('');
+                        onChangeFilters({ selectedClass: 'ALL', selectedStatus: 'ALL', selectedCategory: 'ALL' });
                       }}
-                      className="text-xs text-emerald-600 dark:text-emerald-400 hover:underline font-bold cursor-pointer"
+                      className="text-xs text-emerald-600 hover:underline font-bold cursor-pointer"
                     >
-                      {selectedDueMonth !== 'ALL' ? 'Show All Students' : 'Clear search filter'}
+                      Show all students
                     </button>
                   </div>
                 </td>
@@ -1437,7 +1313,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     : statusCategory === 'STRONG_GREEN' ? 'ID_CARD' : optimisticPermissionDate && optimisticPermissionDate >= todayDateStr ? 'PERMISSION_SLIP' : 'ACTION_REQUIRED'
                   : item.actionTier;
                 const statusMeta = getStatusCategoryMeta(statusCategory, tolerance, currencySymbol);
-                const latestTransaction = item.transactions[item.transactions.length - 1];
+                const latestTransaction = getLastPaidTransaction(item);
                 const lastPaidTransaction = getLastPaidTransaction(item);
                 const serialNumber =
                   pageSize === 0 ? index + 1 : (currentPage - 1) * pageSize + index + 1;
@@ -1446,26 +1322,26 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
 
                 // Row click handler to automatically trigger fee collection
                 const handleRowClick = () => {
-                  if (readOnly || !isDataCurrent) onOpenLedgerModal(student);
+                  if (readOnly || !isDataCurrent || !student.isActive) onOpenLedgerModal(student);
                   else onOpenCollectModal(student);
                 };
 
-  const cellPadding = 'py-1.5';
+  const cellPadding = 'py-2.5';
 
                 return (
                   <tr
                     key={student.id}
                     id={`row-student-${student.id}`}
                     onClick={handleRowClick}
-                    className={`align-middle transition-colors cursor-pointer text-slate-800 dark:text-slate-200 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 group ${
-                      !student.isActive ? 'bg-slate-100/60 dark:bg-slate-900/60 opacity-60' : ''
+                    className={`align-middle transition-colors cursor-pointer text-slate-800 hover:bg-emerald-50/50 group ${
+                      !student.isActive ? 'text-slate-500' : ''
                     }`}
-                    title="Click row to collect fees"
+                    
                   >
                     {/* 1. S.NO */}
                     {columns.sno && (
                       <td
-                        className={`${cellPadding} px-2 text-center font-mono text-slate-400 text-[11px] font-medium`}
+                        className={`${cellPadding} px-2 text-center font-mono text-slate-400 text-xs font-medium`}
                       >
                         {serialNumber}
                       </td>
@@ -1476,50 +1352,38 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                       <td className={`${cellPadding} px-3`}>
                         <div className="flex flex-col">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-slate-900 dark:text-white text-xs group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                            <span className="font-bold text-slate-900 text-sm">
                               {student.name}
                             </span>
                             {bk.hasTransport && (
-                              <span
-                                className="inline-flex items-center text-xs select-none"
-                                title="Transport / Bus Fee Assigned"
-                              >
-                                🚌
-                              </span>
+                              <span className="rounded bg-slate-100 px-1.5 text-xs font-semibold text-slate-600">Bus</span>
                             )}
                             {bk.hasOldFee && (
-                              <span
-                                className="inline-flex items-center text-xs select-none"
-                                title="Old / Previous Year Due Assigned"
-                              >
-                                ⏳
-                              </span>
+                              <span className="rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-900">Old fee</span>
                             )}
                             {!student.isActive && (
-                              <span className="px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded text-[9px] font-bold">
-                                Inactive
+                              <span className="rounded bg-slate-200 px-1.5 text-xs font-semibold text-slate-700">
+                                Left school
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                              #{student.rollNo}
+                          <div className="flex flex-wrap items-center gap-x-2.5 text-[13px] text-slate-500">
+                            <span className="font-mono font-semibold text-slate-700">
+                              {student.rollNo}
                             </span>
                             {student.parentName &&
                               !student.parentName.toLowerCase().startsWith('parent of') &&
                               student.parentName.trim().toLowerCase() !== 'parent' && (
                                 <>
-                                  <span>•</span>
-                                  <span>{student.parentName}</span>
+                                  <span className="order-last w-full">{student.parentName}</span>
                                 </>
                               )}
                             {student.phone && (
                               <>
-                                <span>•</span>
                                 <a
                                   href={`tel:${student.phone}`}
                                   onClick={(e) => e.stopPropagation()}
-                                  className="text-blue-600 dark:text-blue-400 hover:underline font-mono"
+                                  className="text-slate-700 hover:underline"
                                   title="Call parent"
                                 >
                                   {student.phone}
@@ -1536,7 +1400,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                               dueByMonth.set(monthName, (dueByMonth.get(monthName) || 0) + inst.balanceAmount);
                             });
                             const dues = [...dueByMonth.entries()];
-                            return dues.length > 0 ? <div className="text-[10px] leading-4 font-semibold text-rose-700 dark:text-rose-300"><strong>Dues:</strong> {dues.map(([month, amount]) => `${month}: ${formatCurrency(amount, currencySymbol)}`).join(' · ')}</div> : null;
+                            return dues.length > 0 ? <div className="mt-0.5 text-[13px] text-slate-500">{dues.map(([month, amount]) => `${month} ${formatCurrency(amount, currencySymbol)}`).join(' · ')}</div> : null;
                           })()}
                         </div>
                       </td>
@@ -1544,12 +1408,12 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
 
                     {/* 3. Class */}
                     {columns.className && (
-                      <td className={`${cellPadding} px-2.5 whitespace-nowrap`}>
-                        <span className="font-bold text-slate-900 dark:text-slate-100">
+                      <td className={`${cellPadding} px-3 whitespace-nowrap`}>
+                        <span className="font-bold text-slate-900">
                           {student.className}
                         </span>
                         {student.section && (
-                          <span className="text-slate-500 dark:text-slate-400 text-[11px] ml-1">
+                          <span className="text-slate-500 text-xs ml-1">
                             - {student.section}
                           </span>
                         )}
@@ -1559,7 +1423,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* 4. Actual School Fees */}
                     {columns.actualSchoolFee && (
                       <td
-                        className={`${cellPadding} px-2.5 text-right font-mono font-medium text-slate-500 dark:text-slate-400`}
+                        className={`${cellPadding} px-3 text-right font-mono font-medium text-slate-500`}
                       >
                         {hasStandardFeeBaseline ? formatCurrency(bk.actualSchoolFee, currencySymbol) : 'Not supplied'}
                       </td>
@@ -1568,7 +1432,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* 5. Discount */}
                     {columns.discount && (
                       <td
-                        className={`${cellPadding} px-2.5 text-right font-mono font-medium text-emerald-700 dark:text-emerald-400`}
+                        className={`${cellPadding} px-3 text-right font-mono font-medium text-emerald-700`}
                       >
                         {hasStandardFeeBaseline ? (bk.discount > 0 ? formatCurrency(bk.discount, currencySymbol) : '—') : 'Not supplied'}
                       </td>
@@ -1577,7 +1441,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* 6. Committed School Fees */}
                     {columns.committedSchoolFee && (
                       <td
-                        className={`${cellPadding} px-2.5 text-right font-mono font-semibold text-slate-900 dark:text-slate-100`}
+                        className={`${cellPadding} px-3 text-right font-mono font-semibold text-slate-900`}
                       >
                         {formatCurrency(bk.committedSchoolFee, currencySymbol)}
                       </td>
@@ -1586,7 +1450,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* 7. Old Fees */}
                     {columns.oldFee && (
                       <td
-                        className={`${cellPadding} px-2.5 text-right font-mono font-medium text-rose-700 dark:text-rose-400`}
+                        className={`${cellPadding} px-3 text-right font-mono font-medium text-rose-700`}
                       >
                         {bk.oldFee > 0 ? formatCurrency(bk.oldFee, currencySymbol) : '—'}
                       </td>
@@ -1595,7 +1459,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* 8. Transport Fees */}
                     {columns.transportFee && (
                       <td
-                        className={`${cellPadding} px-2.5 text-right font-mono font-medium text-amber-700 dark:text-amber-400`}
+                        className={`${cellPadding} px-3 text-right font-mono font-medium text-amber-700`}
                       >
                         {bk.transportFee > 0 ? formatCurrency(bk.transportFee, currencySymbol) : '—'}
                       </td>
@@ -1604,7 +1468,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* 9. Net Payable */}
                     {columns.netPayable && (
                       <td
-                        className={`${cellPadding} px-2.5 text-right font-mono font-black text-slate-900 dark:text-white bg-slate-100/50 dark:bg-slate-800/40`}
+                        className={`${cellPadding} px-3 text-right font-mono font-bold text-slate-900 `}
                       >
                         {formatCurrency(bk.netPayable, currencySymbol)}
                       </td>
@@ -1613,18 +1477,18 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* 10. Total Paid */}
                     {columns.totalPaid && (
                       <td
-                        className={`${cellPadding} px-2.5 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400`}
+                        className={`${cellPadding} px-3 text-right font-mono font-bold text-emerald-700`}
                       >
                         {formatCurrency(item.totalPaid, currencySymbol)}
                       </td>
                     )}
 
                     {columns.lastPaid && (
-                      <td className={`${cellPadding} px-2.5 text-right whitespace-nowrap`}>
+                      <td className={`${cellPadding} px-3 text-right whitespace-nowrap`}>
                         {lastPaidTransaction ? (
                           <div className="flex flex-col items-end leading-4">
-                            <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{formatCurrency(lastPaidTransaction.amount, currencySymbol)}</span>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400">{formatDate(lastPaidTransaction.date.split(' ')[0])}</span>
+                            <span className="font-mono font-bold text-emerald-700">{formatCurrency(lastPaidTransaction.amount, currencySymbol)}</span>
+                            <span className="text-xs text-slate-500">{formatDate(lastPaidTransaction.date.split(' ')[0])}</span>
                           </div>
                         ) : <span className="text-slate-400">—</span>}
                       </td>
@@ -1633,7 +1497,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* 11. Total Due */}
                     {columns.totalDue && (
                       <td
-                        className={`${cellPadding} px-2.5 text-right font-mono font-bold text-slate-800 dark:text-slate-200`}
+                        className={`${cellPadding} px-3 text-right font-mono font-bold text-slate-800`}
                       >
                         {formatCurrency(item.totalDue, currencySymbol)}
                       </td>
@@ -1642,7 +1506,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* Payable till date */}
                     {columns.payableTillDate && (
                       <td
-                        className={`${cellPadding} px-3 text-right font-mono font-black text-sky-800 dark:text-sky-300 bg-sky-50/40 dark:bg-sky-950/20`}
+                        className={`${cellPadding} px-3 text-right font-mono font-bold text-slate-600 `}
                         title={`Scheduled payable till selected date: ${formatCurrency(item.expectedTillDate, currencySymbol)}`}
                       >
                         {formatCurrency(item.expectedTillDate, currencySymbol)}
@@ -1652,7 +1516,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                     {/* 12. Due till date */}
                     {columns.dueTillDate && (
                       <td
-                        className={`${cellPadding} px-3 text-right font-mono font-black text-rose-700 dark:text-rose-400 bg-rose-50/40 dark:bg-rose-950/20`}
+                        className={`${cellPadding} px-3 text-right font-mono font-bold text-rose-700 `}
                       >
                         {formatCurrency(item.dueTillDate, currencySymbol)}
                       </td>
@@ -1678,7 +1542,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                             window.alert(error instanceof Error ? error.message : 'Unable to save permission date.');
                           }
                         })();
-                      }} className="h-7 w-[132px] cursor-pointer rounded border border-slate-300 bg-white px-1.5 text-[11px] text-slate-800 disabled:cursor-not-allowed disabled:opacity-50" />;
+                      }} className="h-9 w-[138px] cursor-pointer rounded border border-slate-300 bg-white px-1.5 text-xs text-slate-800 disabled:cursor-not-allowed disabled:opacity-50" />;
                       const idToggle = <button type="button" role="switch" aria-checked={idCardSelected} disabled={!isDataCurrent || !onUpdateActionStatus || !!idCardPendingIds[student.id]} title={!isDataCurrent ? 'Wait until the latest school data has been checked.' : idCardSelected ? 'ID Card valid through the next fee due date; click to remove' : 'Issue ID Card through the next fee due date'} onClick={(event) => {
                         event.stopPropagation();
                         const selected = !idCardSelected;
@@ -1699,17 +1563,18 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                             setPermissionDateDrafts((drafts) => { const next = { ...drafts }; delete next[student.id]; return next; });
                           }
                         })();
-                      }} className={`inline-flex h-7 min-w-[70px] items-center justify-center rounded border px-2 text-[10px] font-bold transition-colors duration-150 disabled:cursor-wait disabled:opacity-80 ${idCardSelected ? 'border-emerald-700 bg-emerald-600 text-white' : 'border-emerald-300 bg-white text-emerald-800'}`}>{idCardPendingIds[student.id] ? 'Saving…' : idCardSelected ? 'ID Card ✓' : 'ID Card'}</button>;
+                      }} className={`inline-flex h-9 min-w-[84px] items-center justify-center rounded border px-2 text-xs font-bold transition-colors duration-150 disabled:cursor-wait disabled:opacity-80 ${idCardSelected ? 'border-emerald-700 bg-emerald-600 text-white' : 'border-emerald-300 bg-white text-emerald-800'}`}>{idCardPendingIds[student.id] ? 'Saving…' : idCardSelected ? 'ID Card ✓' : 'ID Card'}</button>;
+                      if (readOnly || !onUpdateActionStatus) return <td className={`${cellPadding} px-2 text-center align-middle text-xs font-semibold`}>{idCardSelected ? 'ID card' : permissionActive ? formatDate(student.permissionExpiresAt || '') : hasDue ? <span className="text-rose-700">Action needed</span> : '—'}</td>;
                       return <td className={`${cellPadding} px-2 text-center align-middle`} onClick={(event) => event.stopPropagation()}>
-                        {!hasDue ? <div className="flex justify-center">{idToggle}</div> : withinTolerance || idCardSelected ? <div className="flex flex-col items-center gap-1">{permissionInput}{idToggle}</div> : permissionActive ? <div className="flex justify-center">{permissionInput}</div> : <div className="flex flex-col items-center gap-1"><span className="text-[10px] font-bold text-rose-700">Action</span>{permissionInput}</div>}
+                        {!hasDue ? <div className="flex justify-center">{idToggle}</div> : withinTolerance || idCardSelected ? <div className="flex flex-col items-center gap-1">{permissionInput}{idToggle}</div> : permissionActive ? <div className="flex justify-center">{permissionInput}</div> : <div className="flex flex-col items-center gap-1"><span className="text-xs font-bold text-rose-700">Action needed</span>{permissionInput}</div>}
                       </td>;
                     })()}
                     {/* 13. Fee Health & Action */}
                     {columns.feeHealth && (
-                      <td className={`${cellPadding} px-2.5 text-center whitespace-nowrap`}>
+                      <td className={`${cellPadding} px-3 text-center whitespace-nowrap`}>
                         <div className="inline-flex flex-col items-center gap-1">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${statusMeta.bgClass}`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold border ${statusMeta.bgClass}`}
                             title={statusMeta.label}
                           >
                             <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`}></span>
@@ -1717,21 +1582,21 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                           </span>
 
                           {actionTier === 'ID_CARD' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 font-bold text-[9px]">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-bold text-[9px]">
                               <Award className="w-2.5 h-2.5 text-emerald-600" />
                               ID Card
                             </span>
                           )}
 
                           {actionTier === 'PERMISSION_SLIP' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 font-bold text-[9px]">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 font-bold text-[9px]">
                               <CalendarClock className="w-2.5 h-2.5 text-indigo-600" />
                               Till {formatDate(student.permissionExpiresAt || '')}
                             </span>
                           )}
 
                           {actionTier === 'ACTION_REQUIRED' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded font-bold text-[9px] bg-rose-100 text-rose-900 dark:bg-rose-950/70 dark:text-rose-200">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded font-bold text-[9px] bg-rose-100 text-rose-900">
                               <Flame className="w-2.5 h-2.5 text-rose-600" />
                               Action
                             </span>
@@ -1747,6 +1612,7 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center justify-center gap-1 relative">
+                          {!readOnly && student.isActive && <button type="button" disabled={!isDataCurrent} onClick={(e) => { e.stopPropagation(); onOpenCollectModal(student); }} className="mr-1 inline-flex h-9 cursor-pointer items-center rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-40">Collect</button>}
                           {/* 1. Full Student Ledger Statement */}
                           <button
                             id={`btn-ledger-${student.id}`}
@@ -1755,10 +1621,10 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                               e.stopPropagation();
                               onOpenLedgerModal(student);
                             }}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-200 dark:border-blue-800 transition-colors cursor-pointer"
-                            title="Student Financial Ledger & Audit Statement (📋)"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 transition-colors cursor-pointer"
+                            title="Open ledger" aria-label="Open ledger"
                           >
-                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                            <FileSpreadsheet className="h-4 w-4" />
                           </button>
                           {/* 4. Settings (Edit Student Details & Fee Structure) */}
                           {!readOnly && <button
@@ -1769,10 +1635,10 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                               e.stopPropagation();
                               onOpenFeeStructureModal(student);
                             }}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                            title="Settings (Edit Student Profile, Fees & Discounts)"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            title="Edit student and fees" aria-label="Edit student and fees"
                           >
-                            <Settings className="w-3.5 h-3.5" />
+                            <Settings className="h-4 w-4" />
                           </button>}
 
                           {/* 5. Print Receipt */}
@@ -1788,21 +1654,21 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
                               }
                             }}
                             disabled={!latestTransaction}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                             title={
                               latestTransaction
-                                ? `Print Receipt (${latestTransaction.receiptNo})`
+                                ? `Last receipt ${latestTransaction.receiptNo}`
                                 : 'No payments recorded'
                             }
                           >
-                            <Printer className="w-3.5 h-3.5" />
+                            <Printer className="h-4 w-4" />
                           </button>
                           {/* 4. WhatsApp and SMS Reminders */}
                           {student.phone && (() => {
                             const { message, hasDue } = formatWhatsAppReminderMessage(student, item, schoolProfile, asOfDate, student.permissionExpiresAt, item.actionTier);
                             const phoneNum = normalizePhoneNumber(student.phone);
                             if (!isDataCurrent || !hasDue || !phoneNum) return null;
-                            return <><a href={`https://wa.me/${phoneNum}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex h-7 w-7 items-center justify-center rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" title="WhatsApp reminder"><MessageCircle className="w-3.5 h-3.5" /></a><a href={getSmsHref(student.phone, message) || undefined} onClick={(e) => e.stopPropagation()} className="inline-flex h-7 w-7 items-center justify-center rounded bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300" title="SMS reminder"><MessageCircle className="w-3.5 h-3.5" /></a></>;
+                            return <><a href={`https://wa.me/${phoneNum}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex h-9 w-9 items-center justify-center rounded bg-emerald-50 text-emerald-700" title="WhatsApp reminder"><MessageCircle className="h-4 w-4" /></a><a href={getSmsHref(student.phone, message) || undefined} onClick={(e) => e.stopPropagation()} className="inline-flex h-9 w-9 items-center justify-center rounded bg-sky-50 text-sky-700" title="SMS reminder"><MessageCircle className="h-4 w-4" /></a></>;
                           })()}
                         </div>
                       </td>
@@ -1816,26 +1682,26 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
           {/* Reconciliation Summary Footer */}
           {filteredSummaries.length > 0 && (
             <tfoot>
-          <tr className="bg-slate-100 dark:bg-slate-800 font-bold text-slate-900 dark:text-slate-100 border-t-2 border-slate-300 dark:border-slate-700">
+          <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300">
                 {/* 1. S.NO & Details & Class spanning label */}
                 {columns.sno && <td className="py-1.5 px-2 text-center text-slate-400 font-mono text-xs font-semibold">Σ</td>}
                 {columns.student && (
-                  <td className="py-1.5 px-2 uppercase tracking-wider text-xs font-black">
-                    Totals ({filteredSummaries.length} stds):
+                  <td className="py-1.5 px-2 text-sm font-bold">
+                    {filteredSummaries.length} students
                   </td>
                 )}
                 {columns.className && <td className="py-1.5 px-2"></td>}
 
                 {/* 4. Actual School Fees Total */}
                 {columns.actualSchoolFee && (
-                  <td className="py-1.5 px-2 text-right font-mono text-xs text-slate-600 dark:text-slate-400">
+                  <td className="py-1.5 px-2 text-right font-mono text-xs text-slate-600">
                     {hasStandardFeeBaseline ? formatCurrency(tableTotals.actualSchoolFee, currencySymbol) : 'Not supplied'}
                   </td>
                 )}
 
                 {/* 5. Discount Total */}
                 {columns.discount && (
-                  <td className="py-1.5 px-2 text-right font-mono text-xs text-emerald-700 dark:text-emerald-400">
+                  <td className="py-1.5 px-2 text-right font-mono text-xs text-emerald-700">
                     {hasStandardFeeBaseline ? formatCurrency(tableTotals.discount, currencySymbol) : 'Not supplied'}
                   </td>
                 )}
@@ -1849,28 +1715,28 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
 
                 {/* 7. Old Fees Total */}
                 {columns.oldFee && (
-                  <td className="py-1.5 px-2 text-right font-mono text-xs text-rose-700 dark:text-rose-400">
+                  <td className="py-1.5 px-2 text-right font-mono text-xs text-rose-700">
                     {formatCurrency(tableTotals.oldFee, currencySymbol)}
                   </td>
                 )}
 
                 {/* 8. Transport Fees Total */}
                 {columns.transportFee && (
-                  <td className="py-1.5 px-2 text-right font-mono text-xs text-amber-700 dark:text-amber-400">
+                  <td className="py-1.5 px-2 text-right font-mono text-xs text-amber-700">
                     {formatCurrency(tableTotals.transportFee, currencySymbol)}
                   </td>
                 )}
 
                 {/* 9. Net Payable Total */}
                 {columns.netPayable && (
-                  <td className="py-1.5 px-2 text-right font-mono text-xs font-black bg-slate-200/60 dark:bg-slate-700/60 text-slate-900 dark:text-white">
+                  <td className="py-1.5 px-2 text-right font-mono text-xs font-bold  text-slate-900">
                     {formatCurrency(tableTotals.netPayable, currencySymbol)}
                   </td>
                 )}
 
                 {/* 10. Total Paid Total */}
                 {columns.totalPaid && (
-                  <td className="py-1.5 px-2 text-right font-mono text-xs text-emerald-700 dark:text-emerald-400 font-bold">
+                  <td className="py-1.5 px-2 text-right font-mono text-xs text-emerald-700 font-bold">
                     {formatCurrency(tableTotals.totalPaid, currencySymbol)}
                   </td>
                 )}
@@ -1879,25 +1745,25 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
 
                 {/* 11. Total Due Total */}
                 {columns.totalDue && (
-                  <td className="py-1.5 px-2 text-right font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
+                  <td className="py-1.5 px-2 text-right font-mono text-xs font-bold text-slate-800">
                     {formatCurrency(tableTotals.totalDue, currencySymbol)}
                   </td>
                 )}
 
                 {/* Payable till date Total */}
                 {columns.payableTillDate && (
-                  <td className="py-1.5 px-2 text-right font-mono text-xs font-black text-sky-800 dark:text-sky-300 bg-sky-50/60 dark:bg-sky-950/30">
+                  <td className="py-1.5 px-2 text-right font-mono text-xs font-bold text-slate-600 ">
                     {formatCurrency(tableTotals.payableTillDate, currencySymbol)}
                   </td>
                 )}
 
                 {/* 12. Due till date Total */}
                 {columns.dueTillDate && (
-                  <td className="py-1.5 px-2 text-right font-mono text-xs font-black text-rose-700 dark:text-rose-400 bg-rose-50/60 dark:bg-rose-950/30">
+                  <td className="py-1.5 px-2 text-right font-mono text-xs font-bold text-rose-700 ">
                     {formatCurrency(tableTotals.dueTillDate, currencySymbol)}
                   </td>
                 )}
-                {columns.permissionDate && <td className="bg-indigo-100/60 dark:bg-indigo-950/60" />}
+                {columns.permissionDate && <td className="" />}
 
                 {/* 13. Fee Health */}
                 {columns.feeHealth && <td className="py-1.5 px-2"></td>}
@@ -1910,68 +1776,6 @@ export const MasterStudentTable: React.FC<MasterStudentTableProps> = ({
         </table>
       </div>
 
-      {/* Pagination Controls */}
-      {pageSize > 0 && totalPages > 1 && (
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/60 text-xs">
-          <div className="text-slate-500 dark:text-slate-400">
-            Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong> (
-            {(currentPage - 1) * pageSize + 1} -{' '}
-            {Math.min(currentPage * pageSize, sortedSummaries.length)} of {sortedSummaries.length})
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage(1)}
-              className="px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 dark:hover:bg-slate-700 font-semibold cursor-pointer"
-            >
-              First
-            </button>
-            <button
-              type="button"
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="p-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="px-2 font-bold text-slate-800 dark:text-slate-200">
-              {currentPage} / {totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={currentPage === totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className="p-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={currentPage === totalPages}
-              onClick={() => setCurrentPage(totalPages)}
-              className="px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 dark:hover:bg-slate-700 font-semibold cursor-pointer"
-            >
-              Last
-            </button>
-          </div>
-        </div>
-      )}
-      {/* Edit Student Details Modal */}
-      {selectedStudentToEdit && (
-        <EditStudentModal
-          student={selectedStudentToEdit}
-          classList={classList}
-          onSave={async (updated) => {
-            if (onEditStudent) {
-              await onEditStudent(updated);
-            }
-            setSelectedStudentToEdit(null);
-          }}
-          onClose={() => setSelectedStudentToEdit(null)}
-        />
-      )}
     </div>
   );
 };

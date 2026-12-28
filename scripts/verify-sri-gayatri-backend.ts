@@ -29,7 +29,8 @@ class MockSpreadsheet {
 const spreadsheet = new MockSpreadsheet();
 const context = {
   console,
-  SpreadsheetApp: { openById: () => spreadsheet },
+  SpreadsheetApp: { openById: () => spreadsheet, flush() {} },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: () => null, setProperty() {}, deleteProperty() {} }) },
   ContentService: { MimeType: { JSON: 'application/json' }, createTextOutput: (value: string) => ({ getContent: () => value, setMimeType() { return this; } }) },
   Session: { getActiveUser: () => ({ getEmail: () => 'isolated-test@example.invalid' }) },
   Utilities: { formatDate: () => '2026', getUuid: (() => { let serial = 0; return () => `isolated-uuid-${++serial}`; })() },
@@ -147,7 +148,7 @@ if ([...spreadsheet.sheets.keys()].some((name) => !name.startsWith('SG_'))) thro
 
 const legacyReadSpreadsheet = new MockSpreadsheet();
 const legacyTransactionSheet = new MockSheet(['id', 'date', 'amount', 'paymentMode', 'cashAmount', 'onlineAmount', 'studentId', 'studentName', 'studentRollNo', 'receiptNo', 'referenceNo', 'collectedBy', 'isCancelled']);
-legacyTransactionSheet.appendRow(['sgopening_005', '2026-12-10 12:00', 23000, 'Other', 14700, 8300, 'student-5', 'VIRINCHIT MANIKANTA NAVULURI', 5, 'SGS-2026-00005', 'LEGACY MERGED', 'Workbook opening balance', false]);
+legacyTransactionSheet.appendRow(['sgopening_005', '2026-12-10 12:00', 23000, 'Other', 14700, 8300, 'student-5', 'SAMPLE CHILD A', 5, 'SGS-2026-00005', 'LEGACY MERGED', 'Workbook opening balance', false]);
 legacyReadSpreadsheet.sheets.set('SG_Transactions', legacyTransactionSheet);
 api.configureSchool({ schoolId: 'SRI_GAYATRI' });
 const legacyRead = respond(api.gayatriGetFinanceData(legacyReadSpreadsheet));

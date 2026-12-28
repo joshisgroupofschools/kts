@@ -20,8 +20,7 @@ export class AppStartupErrorBoundary extends Component<Props, State> {
       localStorage.removeItem('sfc_active_school');
       localStorage.setItem('sfc_current_view', 'LEDGER');
       localStorage.setItem('sfc_sg_sfc_current_view', 'LEDGER');
-      ['2025', '2027', '3025', '3027', '1111'].forEach((pin) => sessionStorage.removeItem(`sfc_passcode_auth_${pin}`));
-      sessionStorage.removeItem('sfc_sg_login_pin');
+      sessionStorage.removeItem('kts_session');
     } catch {
       // Keep the visible recovery action available even if browser storage is blocked.
     }
@@ -38,10 +37,10 @@ export class AppStartupErrorBoundary extends Component<Props, State> {
         <section className="w-full max-w-lg rounded-2xl border border-rose-200 bg-white p-6 shadow-lg sm:p-8">
           <h1 className="text-xl font-extrabold text-rose-800">KTS could not open this screen</h1>
           <p className="mt-3 text-sm leading-6 text-slate-600">
-            Your student and payment records have not been changed. Return to school selection and sign in again.
+            Your student and payment records have not been changed. Go back and sign in again.
           </p>
           <button type="button" onClick={this.returnToSchoolChoice} className="mt-5 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-700">
-            Return to school selection
+            Sign in again
           </button>
           <details className="mt-5 text-xs text-slate-500">
             <summary className="cursor-pointer font-semibold">Error details</summary>

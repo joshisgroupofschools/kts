@@ -58,78 +58,301 @@ function configureSchool(payload) {
 var TARGET_SPREADSHEET_ID = '1mdQ2KDmMlfKs1vnYeiG0R0ZmPNrnPJF4w3qaUetXyQQ';
 
 function doGet(e) {
-  var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : 'getBootstrapData';
-  var schoolId = configureSchool(e ? e.parameter : {});
-  if (action === 'healthCheck') {
-    return createJsonResponse({ success: true, message: 'Google Sheets Apps Script API is operational.', spreadsheetId: TARGET_SPREADSHEET_ID, schoolId: schoolId, revision: getRevision(), serverTime: new Date().toISOString() });
-  }
-  var lock = LockService.getScriptLock();
-  try {
-    lock.waitLock(30000);
-    return handleAction(action, e ? e.parameter : {});
-  } finally {
-    try { lock.releaseLock(); } catch (ignore) {}
-  }
+  var params = e && e.parameter ? e.parameter : {};
+  var action = params.action || 'getBootstrapData';
+  // A link can only read. Every change needs a POST from the signed-in page.
+  if (READ_ACTIONS.indexOf(action) < 0) return failure_('This link cannot change school records.');
+  return handleRequest_(action, params);
 }
 
 function doPost(e) {
-  var lock = LockService.getScriptLock();
+  if (!e || !e.postData || !e.postData.contents) return failure_('No POST body provided.');
+  var payload = null;
+  try { payload = JSON.parse(e.postData.contents); } catch (parseErr) {}
+  if (!payload || typeof payload !== 'object') return failure_('Invalid JSON payload.');
+  return handleRequest_(String(payload.action || 'getBootstrapData'), payload);
+}
+
+var READ_ACTIONS = ['healthCheck', 'getBootstrapData', 'getChanges', 'getGayatriFinanceData', 'verifyMigration'];
+
+function failure_(error, extra) {
+  return createJsonResponse(Object.assign({ success: false, error: error, serverTime: new Date().toISOString() }, extra || {}));
+}
+
+function handleRequest_(action, payload) {
   try {
-    lock.waitLock(30000);
-  } catch (err) {
-    return createJsonResponse({ success: false, error: 'Server busy. Could not acquire write lock. Please retry.', serverTime: new Date().toISOString() });
-  }
+    var schoolId = configureSchool(payload);
+    if (action === 'healthCheck') return createJsonResponse({ success: true, message: 'Google Sheets Apps Script API is operational.', schoolId: schoolId, revision: getRevision(), serverTime: new Date().toISOString() });
+    if (action === 'getEdunidhiFollowupSnapshot') return getEdunidhiFollowupSnapshot_(payload);
+    if (action === 'login') return loginHandler_(payload);
+    if (action === 'ownerControl') return ownerControlHandler_(payload);
 
-  try {
-    if (!e || !e.postData || !e.postData.contents) {
-      return createJsonResponse({ success: false, error: 'No POST body provided.', serverTime: new Date().toISOString() });
-    }
-
-    var payload = {};
-    try {
-      payload = JSON.parse(e.postData.contents);
-    } catch (parseErr) {
-      return createJsonResponse({ success: false, error: 'Invalid JSON payload.', serverTime: new Date().toISOString() });
-    }
-
-    var action = payload.action || 'getBootstrapData';
-    configureSchool(payload);
-    var response = handleAction(action, payload);
-    if (action !== 'getBootstrapData' && action !== 'getChanges' && action !== 'healthCheck' && action !== 'verifyMigration') {
-      bumpRevision();
-    }
-    return response;
+    var access = checkAccess_(action, payload);
+    if (access.error) return failure_(access.error, { authRequired: access.authRequired === true });
+    ACTIVE_OPERATOR = access.role || 'SYSTEM';
+    if (action === 'changePasscode') return changePasscodeHandler_(payload, access);
+    if (READ_ACTIONS.indexOf(action) >= 0) return handleRead_(action, payload);
+    return handleWrite_(action, payload);
   } catch (globalErr) {
-    return createJsonResponse({ success: false, error: globalErr.toString(), serverTime: new Date().toISOString() });
-  } finally {
-    try { lock.releaseLock(); } catch(e){}
+    return failure_(globalErr.toString());
   }
 }
 
-function handleAction(action, payload) {
+function handleRead_(action, payload) {
+  // The usual background check: nothing changed. It answers without waiting
+  // for a payment being saved and without opening the workbook.
+  if (action === 'getChanges') {
+    var currentRevision = getRevision();
+    if (String(payload.since || '') === String(currentRevision)) {
+      return createJsonResponse({ success: true, data: { unchanged: true, revision: currentRevision }, revision: currentRevision, serverTime: new Date().toISOString() });
+    }
+  }
+  return readConsistently_(function(revision) {
+    var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
+    if (action === 'getGayatriFinanceData') {
+      if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI') return failure_('Sri Gayatri finance actions require the Sri Gayatri workspace.');
+      return gayatriGetFinanceData(ss);
+    }
+    return action === 'verifyMigration' ? verifyMigrationHandler(ss) : getBootstrapData(ss, revision);
+  });
+}
+
+// Reading takes many seconds, so it does not hold the lock that payments need.
+// A copy is only used when no change was saved while it was being read.
+function readConsistently_(read) {
+  var lock = LockService.getScriptLock();
+  for (var attempt = 0; attempt < 2; attempt++) {
+    var before = getRevision();
+    var result = read(before);
+    if (!lock.tryLock(15000)) break;
+    var unchanged;
+    try { unchanged = getRevision() === before; } finally { lock.releaseLock(); }
+    if (unchanged) return result;
+  }
+  if (!lock.tryLock(30000)) return failure_('Another change is being saved. Please try again.', { retryable: true });
+  try { return read(getRevision()); } finally { lock.releaseLock(); }
+}
+
+function handleWrite_(action, payload) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return failure_('Another change is being saved. Please try again.', { retryable: true });
+  var changed = true;
+  try {
+    var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
+    if (finishPendingMoney_(ss)) bumpRevision();
+    var previousRevision = getRevision();
+    ensureTabsOnce_(ss);
+    if (payload.schoolRole_ === 'PRINCIPAL' && !principalMayChange_(ss, action, payload)) { changed = false; return failure_('This sign-in can change school expenses and refunds only.'); }
+    var response = handleAction(action, payload, ss);
+    var body = JSON.parse(response.getContent());
+    changed = body.success === true;
+    if (!changed) return response;
+    SpreadsheetApp.flush();
+    body.previousRevision = previousRevision;
+    body.revision = bumpRevision();
+    changed = false;
+    return createJsonResponse(body);
+  } catch (writeError) {
+    return failure_(writeError.toString());
+  } finally {
+    // A stopped save may have written some rows: every screen must reload.
+    if (changed) { try { SpreadsheetApp.flush(); } catch (ignoreFlush) {} bumpRevision(); }
+    try { lock.releaseLock(); } catch (ignoreRelease) {}
+  }
+}
+
+// Tab headings change only with a new version of this script.
+function ensureTabsOnce_(ss) {
+  var cache = CacheService.getScriptCache(), key = 'tabs_v39_' + ACTIVE_SCHOOL_ID;
+  if (cache.get(key)) return;
+  ensureTabsExist(ss);
+  cache.put(key, '1', 21600);
+}
+
+// -------------------------------------------------------------------------
+// Sign-in. Passcodes and the signing secret are in Script Properties only.
+// -------------------------------------------------------------------------
+var ACTIVE_OPERATOR = 'SYSTEM';
+var OWNER_KEY_SHA256 = '3e3cb19347e4b0e58fc0c40cd2f1259d2916ff093fae5d386d8e55415f589d79';
+var EDUNIDHI_EXPORT_KEY_SHA256 = '0a15408880934729fd73e62b3bbe28d15b361f33cee1d6d5da433d198f961c56';
+var SCHOOL_ROLES = { KAKATIYA: ['STAFF', 'MANAGEMENT'], SRI_GAYATRI: ['MANAGEMENT_EDIT', 'MANAGEMENT_VIEW', 'PRINCIPAL'] };
+var PRINCIPAL_ENTRY_TYPES = ['SCHOOL_EXPENSE', 'REFUND'];
+var SESSION_HOURS = 16;
+
+function hex_(bytes) { return bytes.map(function(value) { return ('0' + (value & 255).toString(16)).slice(-2); }).join(''); }
+function sha256_(text) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(text), Utilities.Charset.UTF_8)); }
+function hmac_(text, secret) { return hex_(Utilities.computeHmacSha256Signature(String(text), String(secret), Utilities.Charset.UTF_8)); }
+function sameText_(left, right) {
+  left = String(left || ''); right = String(right || '');
+  if (!right || left.length !== right.length) return false;
+  var difference = 0;
+  for (var i = 0; i < right.length; i++) difference |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return difference === 0;
+}
+
+function accessConfig_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ACCESS_CONFIG') || '{}') || {}; } catch (error) { return { required: true, broken: true }; }
+}
+function saveAccessConfig_(config) { PropertiesService.getScriptProperties().setProperty('ACCESS_CONFIG', JSON.stringify(config)); }
+function pinHash_(config, schoolId, pin) { return hmac_('pin|' + schoolId + '|' + pin, config.secret); }
+function accessUser_(config, schoolId, role) {
+  return (config.users || []).filter(function(user) { return user.school === schoolId && user.role === role; })[0] || null;
+}
+
+function sessionToken_(config, user) {
+  var body = Utilities.base64EncodeWebSafe(JSON.stringify({ s: user.school, r: user.role, v: user.version, e: Date.now() + SESSION_HOURS * 3600000 }));
+  return body + '.' + hmac_('session|' + body, config.secret);
+}
+
+function readSession_(config, token) {
+  var parts = String(token || '').split('.');
+  if (parts.length !== 2 || !config.secret || !sameText_(parts[1], hmac_('session|' + parts[0], config.secret))) return null;
+  try {
+    var data = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
+    var user = accessUser_(config, data.s, data.r);
+    return user && user.version === data.v && Number(data.e) > Date.now() ? { school: data.s, role: data.r } : null;
+  } catch (error) { return null; }
+}
+
+function checkAccess_(action, payload) {
+  var config = accessConfig_(), session = readSession_(config, payload.sessionToken);
+  delete payload.schoolRole_;
+  if (!session) {
+    if (config.required || payload.sessionToken || action === 'changePasscode') return { error: 'Please sign in again.', authRequired: true };
+    return { role: '' };
+  }
+  if (session.school !== ACTIVE_SCHOOL_ID) return { error: 'Please sign in to this school.', authRequired: true };
+  payload.schoolRole_ = session.role;
+  if (READ_ACTIONS.indexOf(action) < 0) {
+    if (session.role === 'MANAGEMENT_VIEW') return { error: 'This sign-in can only view records.' };
+    if (session.role === 'PRINCIPAL' && ['addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry'].indexOf(action) < 0) return { error: 'This sign-in can change school expenses and refunds only.' };
+  }
+  return { role: session.role };
+}
+
+function principalMayChange_(ss, action, payload) {
+  var id = action === 'cancelGayatriFinanceEntry' ? payload.entryId : (payload.entry || {}).id;
+  if (action !== 'cancelGayatriFinanceEntry' && PRINCIPAL_ENTRY_TYPES.indexOf(String((payload.entry || {}).entryType || '')) < 0) return false;
+  var saved = gayatriFindById(gayatriGetSheetData(ss, 'SG_FinanceEntries'), id);
+  return !saved || PRINCIPAL_ENTRY_TYPES.indexOf(String(saved.entryType || '')) >= 0;
+}
+
+// Ten wrong passcodes stop new attempts for fifteen minutes. A computer that
+// signed in before has its own count, so a stranger cannot lock the office out.
+function loginHandler_(payload) {
+  var config = accessConfig_(), pin = String(payload.pin || ''), known = String(payload.deviceToken || '').split('.');
+  if (!config.secret || !(config.users || []).length) return failure_('Sign-in is not set up yet.');
+  var device = known.length === 2 && sameText_(known[1], hmac_('device|' + known[0], config.secret)) ? known[0] : '';
+  var cache = CacheService.getScriptCache(), key = 'login_' + ACTIVE_SCHOOL_ID + '_' + (device || 'new'), lock = LockService.getUserLock();
+  if (!lock.tryLock(20000)) return failure_('Please try again.', { retryable: true });
+  try {
+    var wrong = Number(cache.get(key) || 0);
+    if (wrong >= 10) return failure_('Too many wrong passcodes. Please wait 15 minutes.');
+    var hash = /^\d{4}$/.test(pin) ? pinHash_(config, ACTIVE_SCHOOL_ID, pin) : '';
+    var user = config.users.filter(function(item) { return item.school === ACTIVE_SCHOOL_ID && sameText_(hash, item.hash); })[0];
+    if (!user) { cache.put(key, String(wrong + 1), 900); return failure_('Wrong passcode.'); }
+    if (device) cache.remove(key);
+    if (!device) device = Utilities.getUuid().replace(/-/g, '');
+    return createJsonResponse({ success: true, data: { schoolId: user.school, role: user.role, sessionToken: sessionToken_(config, user), deviceToken: device + '.' + hmac_('device|' + device, config.secret) }, serverTime: new Date().toISOString() });
+  } finally { lock.releaseLock(); }
+}
+
+function setPasscode_(config, schoolId, role, pin) {
+  if ((SCHOOL_ROLES[schoolId] || []).indexOf(role) < 0) return 'Unknown sign-in.';
+  if (!/^\d{4}$/.test(String(pin || ''))) return 'A passcode has 4 digits.';
+  var hash = pinHash_(config, schoolId, String(pin)), user = accessUser_(config, schoolId, role);
+  if ((config.users || []).some(function(item) { return item.school === schoolId && item.role !== role && item.hash === hash; })) return 'Another sign-in of this school uses this passcode.';
+  if (!user) { user = { school: schoolId, role: role }; config.users = (config.users || []).concat([user]); }
+  user.hash = hash;
+  // Everyone signed in with the old passcode has to sign in again.
+  user.version = Date.now();
+  return '';
+}
+
+function changePasscodeHandler_(payload, access) {
+  if (access.role !== 'MANAGEMENT' && access.role !== 'MANAGEMENT_EDIT') return failure_('Only management can change passcodes.');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return failure_('Please try again.', { retryable: true });
+  try {
+    var config = accessConfig_(), role = String(payload.role || ''), error = setPasscode_(config, ACTIVE_SCHOOL_ID, role, payload.newPin);
+    if (error) return failure_(error);
+    saveAccessConfig_(config);
+    try { logAudit(SpreadsheetApp.openById(TARGET_SPREADSHEET_ID), { action: 'CHANGE_PASSCODE', entityType: 'SIGN_IN', entityId: role, afterSummary: 'Passcode changed' }); } catch (ignoreAudit) {}
+    return createJsonResponse({ success: true, data: { role: role, sessionToken: role === access.role ? sessionToken_(config, accessUser_(config, ACTIVE_SCHOOL_ID, role)) : '' }, message: 'Passcode changed.', serverTime: new Date().toISOString() });
+  } finally { lock.releaseLock(); }
+}
+
+// Used only by the owner's tool. The key itself is never stored here.
+function ownerControlHandler_(payload) {
+  if (String(payload.proof || '').length < 32 || !sameText_(sha256_(payload.proof), OWNER_KEY_SHA256)) return failure_('Access denied.');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return failure_('Please try again.');
+  try {
+    var config = accessConfig_(), command = String(payload.command || '');
+    if (command === 'setPasscodes') {
+      if (!config.secret) config.secret = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid();
+      var list = Array.isArray(payload.passcodes) ? payload.passcodes : [];
+      for (var i = 0; i < list.length; i++) {
+        var error = setPasscode_(config, String(list[i].school), String(list[i].role), list[i].pin);
+        if (error) return failure_(error);
+      }
+      saveAccessConfig_(config);
+    } else if (command === 'require') {
+      var complete = Object.keys(SCHOOL_ROLES).every(function(school) { return SCHOOL_ROLES[school].every(function(role) { return accessUser_(config, school, role); }); });
+      if (payload.required === true && !complete) return failure_('Set every passcode first.');
+      config.required = payload.required === true;
+      saveAccessConfig_(config);
+    } else if (command !== 'status') return failure_('Unknown control command.');
+    return createJsonResponse({ success: true, data: { required: config.required === true, signIns: (config.users || []).map(function(user) { return user.school + ':' + user.role; }), pendingMoney: Object.keys(SCHOOL_ROLES).filter(function(school) { return PropertiesService.getScriptProperties().getProperty('PENDING_MONEY_' + school); }) }, serverTime: new Date().toISOString() });
+  } finally { lock.releaseLock(); }
+}
+
+// -------------------------------------------------------------------------
+// Read-only fee export for Edunidhi. It never writes to the workbook.
+// -------------------------------------------------------------------------
+function pickFields_(rows, fields) {
+  return rows.map(function(row) { var item = {}; fields.forEach(function(field) { item[field] = row[field]; }); return item; });
+}
+
+function getEdunidhiFollowupSnapshot_(payload) {
+  var schoolToken = PropertiesService.getScriptProperties().getProperty('EDUNIDHI_FOLLOWUP_TOKEN_' + ACTIVE_SCHOOL_ID) || '';
+  var supplied = String(payload.accessToken || '');
+  if (supplied.length < 32 || !(sameText_(supplied, schoolToken) || sameText_(sha256_(supplied), EDUNIDHI_EXPORT_KEY_SHA256))) return failure_('Follow-up export access denied.');
+  var known = String(payload.knownRevision || '').trim(), now = getRevision();
+  if (known && known === String(now)) return createJsonResponse({ success: true, unchanged: true, data: { schemaVersion: 1, schoolId: ACTIVE_SCHOOL_ID, revision: now }, serverTime: new Date().toISOString() });
+  return readConsistently_(function(revision) {
+    var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
+    var rows = function(tab) { return getSheetDataAsJson(ss.getSheetByName(tab)); };
+    var students = pickFields_(rows(TAB_NAMES.STUDENTS), ['id', 'rollNo', 'name', 'classId', 'className', 'section', 'parentName', 'phone', 'altPhone', 'isActive', 'permissionExpiresAt', 'manualCategoryOverride']);
+    if (!students.length) return failure_('The source school roster is empty; no snapshot was returned.');
+    var allocated = {};
+    rows(TAB_NAMES.PAYMENT_ALLOCATIONS).forEach(function(row) { allocated[row.transactionId] = (allocated[row.transactionId] || 0) + Number(row.allocatedAmount || 0); });
+    var transactions = pickFields_(rows(TAB_NAMES.TRANSACTIONS), ['id', 'receiptNo', 'studentId', 'studentName', 'studentRollNo', 'studentClass', 'date', 'amount', 'paymentMode', 'isCancelled', 'status', 'permissionDate', 'slipGiven', 'permissionUpdated']);
+    transactions.forEach(function(row) { row.allocatedAmount = allocated[row.id] || 0; });
+    var settings = rows(TAB_NAMES.SETTINGS), academicYear = '';
+    try { academicYear = JSON.parse(settings[0].schoolProfileJson).academicYear || ''; } catch (ignoredProfile) {}
+    return createJsonResponse({
+      success: true,
+      data: {
+        schemaVersion: 1, schoolId: ACTIVE_SCHOOL_ID, revision: revision, syncedAt: new Date().toISOString(), academicYear: academicYear, students: students,
+        structures: pickFields_(rows(TAB_NAMES.FEE_STRUCTURES), ['id', 'studentId', 'headName', 'actualFee', 'committedFee', 'concession', 'isSpotFee', 'installmentsCount']),
+        installments: pickFields_(rows(TAB_NAMES.INSTALLMENTS), ['id', 'feeStructureId', 'studentId', 'headName', 'installmentName', 'installmentNumber', 'totalInstallments', 'amount', 'dueDate', 'paidAmount', 'balanceAmount', 'status']),
+        transactions: transactions
+      },
+      message: 'Read-only follow-up snapshot.', serverTime: new Date().toISOString()
+    });
+  });
+}
+
+function handleAction(action, payload, openWorkbook) {
   configureSchool(payload);
-  var ss = SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
-  var financeActions = ['getGayatriFinanceData', 'addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry', 'saveGayatriForecast', 'payGayatriForecast', 'commitGayatriFinanceImport', 'flagGayatriBooksForVerification', 'repairGayatriOpeningForecasts', 'storeGayatriStudentReceiptReferences', 'applyGayatri15DecUpdate', 'repairGayatri15DecOnlineHandoverLinks'];
-  if (financeActions.indexOf(String(action || '')) >= 0) {
-    if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI') return createJsonResponse({ success: false, error: 'Sri Gayatri finance actions require the Sri Gayatri workspace.', serverTime: new Date().toISOString() });
+  var ss = openWorkbook || SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
+  if (/Gayatri/.test(action)) {
+    if (ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI') return failure_('Sri Gayatri finance actions require the Sri Gayatri workspace.');
     return handleGayatriFinanceAction(ss, action, payload || {});
   }
-  ensureTabsExist(ss);
 
   switch (action) {
-    case 'healthCheck':
-      return createJsonResponse({ success: true, message: 'OK', serverTime: new Date().toISOString() });
-
-    case 'getBootstrapData':
-      return getBootstrapData(ss);
-
-    case 'getChanges':
-      var currentRevision = getRevision();
-      if (String(payload.since || '') === String(currentRevision)) {
-        return createJsonResponse({ success: true, data: { unchanged: true, revision: currentRevision }, revision: currentRevision, serverTime: new Date().toISOString() });
-      }
-      return getBootstrapData(ss);
-
     case 'addStudent':
       return addStudentHandler(ss, payload);
 
@@ -153,9 +376,6 @@ function handleAction(action, payload) {
 
     case 'cancelPayment':
       return cancelPaymentHandler(ss, payload);
-
-    case 'repairAllPaymentAllocations':
-      return repairAllPaymentAllocationsHandler(ss, payload);
 
     case 'updateTransactionSlip':
       return updateTransactionSlipHandler(ss, payload);
@@ -202,9 +422,6 @@ function handleAction(action, payload) {
 
     case 'importChunk':
       return importChunkHandler(ss, payload);
-
-    case 'verifyMigration':
-      return verifyMigrationHandler(ss);
 
     default:
       return createJsonResponse({ success: false, error: 'Unknown action: ' + action, serverTime: new Date().toISOString() });
@@ -343,7 +560,7 @@ function upsertRows(sheet, idColumnIndex, rows) {
 function normalizeFeeHeadForOrder(headName) {
   var value = String(headName || '').toLowerCase();
   if (/(book|stationery)/.test(value)) return 'Books';
-  if (/(transport|bus|van)/.test(value)) return 'Transport';
+  if (/(transport|bus|\bvan\b)/.test(value)) return 'Transport';
   if (/(old|previous|arrear|carryover)/.test(value)) return 'Old Fees';
   if (/(school|tuition|academic)/.test(value)) return 'School Fees';
   return String(headName || '').trim() || 'Fees';
@@ -361,7 +578,7 @@ function officialInstallmentOrder(item) {
     return transportOrder[month] || 900;
   }
   if (head === 'School Fees') {
-    var schoolOrder = { 7: 20, 8: 40, 9: 60, 10: 80, 11: 100, 12: 120, 1: 140 };
+    var schoolOrder = { 6: 15, 7: 20, 8: 40, 9: 60, 10: 80, 11: 100, 12: 120, 1: 140, 2: 155, 3: 165 };
     return schoolOrder[month] || 890;
   }
   if (head === 'Old Fees') return 1000 + installmentNumber;
@@ -472,7 +689,7 @@ function logAudit(ss, entry) {
       escapeFormula(entry.entityId || ''),
       escapeFormula(entry.studentId || ''),
       escapeFormula(entry.receiptNo || ''),
-      escapeFormula(entry.operator || 'SYSTEM'),
+      escapeFormula(entry.operator || ACTIVE_OPERATOR),
       escapeFormula(entry.deviceId || 'WEB'),
       escapeFormula(entry.beforeSummary || ''),
       escapeFormula(entry.afterSummary || ''),
@@ -486,7 +703,7 @@ function logAudit(ss, entry) {
 // -------------------------------------------------------------------------
 // Action Handlers
 // -------------------------------------------------------------------------
-function getBootstrapData(ss) {
+function getBootstrapData(ss, revision) {
   var students = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.STUDENTS));
   var structures = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.FEE_STRUCTURES));
   var installments = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.INSTALLMENTS));
@@ -602,10 +819,10 @@ function getBootstrapData(ss) {
       cashAccountingVersion: 5,
       nextReceiptSequence: nextReceiptSequence,
       syncedAt: new Date().toISOString(),
-      revision: getRevision()
+      revision: revision
     },
     message: 'Bootstrap data loaded from Google Sheets successfully.',
-    revision: getRevision(),
+    revision: revision,
     serverTime: new Date().toISOString()
   });
 }
@@ -676,12 +893,13 @@ function recordPaymentHandler(ss, payload) {
         if (isExistingCancelled) {
           return createJsonResponse({ success: true, data: { transaction: existingTransaction, duplicateDetected: true }, message: 'Payment was already cancelled.', serverTime: new Date().toISOString() });
         }
-        var repairResult = repairSavedPaymentAfterRetry(ss, existingTransaction, txn);
-        if (!repairResult.success) return createJsonResponse({ success: false, error: repairResult.error, serverTime: new Date().toISOString() });
+        if (String(existingTransaction.studentId) !== String(txn.studentId) || Math.abs(Number(existingTransaction.amount || 0) - Number(txn.amount || 0)) > 0.01) {
+          return failure_('This payment number is already attached to a different payment. Refresh the page and check the student.');
+        }
         return createJsonResponse({
           success: true,
           data: { transaction: existingTransaction, duplicateDetected: true },
-          message: 'Payment already recorded; its allocations and balances were checked.',
+          message: 'Payment was already recorded.',
           serverTime: new Date().toISOString()
         });
       }
@@ -705,7 +923,7 @@ function recordPaymentHandler(ss, payload) {
   if (!allocationsMatchOfficialFifo(allocations, officialAllocations)) {
     return createJsonResponse({
       success: false,
-      error: 'Payment allocation order is stale/wrong. Refresh the page and collect again. Fees must be allocated in official 21-head order before Old Fees.',
+      error: 'The dues changed on another computer. Refresh and collect again.',
       data: { expectedAllocations: officialAllocations },
       serverTime: new Date().toISOString()
     });
@@ -713,7 +931,7 @@ function recordPaymentHandler(ss, payload) {
 
   var seenInstIds = {};
   var sumAllocated = 0;
-  var updatedInstallmentRows = [];
+  var paidChanges = [];
 
   for (var a = 0; a < allocations.length; a++) {
     var alc = allocations[a];
@@ -743,16 +961,8 @@ function recordPaymentHandler(ss, payload) {
 
     sumAllocated += alcAmt;
 
-    // Apply update to installment object
-    var newPaid = Number(inst.paidAmount || 0) + alcAmt;
-    var newBalance = Math.max(0, Number(inst.amount || 0) - newPaid);
-    var newStatus = newBalance <= 0.01 ? 'paid' : (newPaid > 0 ? 'partial' : 'unpaid');
-
-    inst.paidAmount = newPaid;
-    inst.balanceAmount = newBalance;
-    inst.status = newStatus;
-
-    updatedInstallmentRows.push(inst);
+    var paidBefore = Number(inst.paidAmount || 0);
+    paidChanges.push([inst.id, paidBefore, Math.round((paidBefore + alcAmt) * 100) / 100]);
   }
 
   if (Math.abs(sumAllocated - Number(txn.amount)) > 0.01) {
@@ -784,52 +994,15 @@ function recordPaymentHandler(ss, payload) {
   txn.idempotencyKey = idempotencyKey || txn.id;
   txn.isCancelled = false;
 
-  // Update counter tab
+  var savedInstallments = saveMoneyChange_(ss, { transaction: txn, allocations: allocations.map(function(row) { return [row.installmentId, String(row.headName || ''), Number(row.allocatedAmount)]; }), paid: paidChanges });
+
+  // The next number is always checked against the saved receipts as well.
   upsertRows(counterSheet, 1, [{
     id: 'main_counter',
     nextReceiptSequence: nextSeq + 1,
     lastReceiptNo: receiptNo,
     updatedAt: new Date().toISOString()
   }]);
-
-  // Update Settings tab receipt sequence if profile exists
-  var settingsSheet = ss.getSheetByName(TAB_NAMES.SETTINGS);
-  var settingsRows = getSheetDataAsJson(settingsSheet);
-  if (settingsRows.length > 0 && settingsRows[0].schoolProfileJson) {
-    try {
-      var prof = JSON.parse(settingsRows[0].schoolProfileJson);
-      prof.nextReceiptSequence = nextSeq + 1;
-      settingsRows[0].schoolProfileJson = JSON.stringify(prof);
-      upsertRows(settingsSheet, 1, [settingsRows[0]]);
-    } catch(e){}
-  }
-
-  // 4. Save Transaction & Allocations
-  upsertRows(txnsSheet, 1, [txn]);
-  if (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI') {
-    var onlineAmount = Number(txn.onlineAmount || 0);
-    if (!onlineAmount && ['online','upi','bank','bank transfer'].indexOf(String(txn.paymentMode || '').toLowerCase()) >= 0) onlineAmount = Number(txn.amount || 0);
-    if (onlineAmount > 0) gayatriSyncOnlineHandover(ss, { sourceKey: 'AUTO-ONLINE:FEE:' + String(txn.id), sourceRef: String(txn.receiptNo || txn.id), date: String(txn.date || '').slice(0,10), amount: onlineAmount, category: 'School fee online receipt', cancelled: false });
-  }
-
-  var allocSheet = ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS);
-  var allocRowsToSave = [];
-  for (var j = 0; j < allocations.length; j++) {
-    var aObj = allocations[j];
-    allocRowsToSave.push({
-      id: 'alc_' + txn.id + '_' + aObj.installmentId,
-      transactionId: txn.id,
-      installmentId: aObj.installmentId,
-      studentId: txn.studentId,
-      headName: aObj.headName || '',
-      allocatedAmount: aObj.allocatedAmount,
-      createdAt: txn.date || new Date().toISOString()
-    });
-  }
-  upsertRows(allocSheet, 1, allocRowsToSave);
-
-  // 5. Save Updated Installments
-  upsertRows(instSheet, 1, updatedInstallmentRows);
 
   logAudit(ss, {
     eventId: 'evt_pay_' + txn.id,
@@ -844,208 +1017,81 @@ function recordPaymentHandler(ss, payload) {
 
   return createJsonResponse({
     success: true,
-    data: { transaction: txn, nextReceiptSequence: nextSeq + 1 },
+    data: { transaction: txn, installments: savedInstallments, nextReceiptSequence: nextSeq + 1 },
     message: 'Payment recorded successfully with Receipt No. ' + receiptNo,
     serverTime: new Date().toISOString()
   });
 }
 
-function repairSavedPaymentAfterRetry(ss, savedTransaction, retryTransaction) {
-  if (String(savedTransaction.studentId) !== String(retryTransaction.studentId) || Math.abs(Number(savedTransaction.amount || 0) - Number(retryTransaction.amount || 0)) > 0.01) {
-    return { success: false, error: 'This payment number is already attached to a different payment. Refresh the page and contact an administrator.' };
-  }
-  var transactionId = String(savedTransaction.id || '');
-  var instSheet = ss.getSheetByName(TAB_NAMES.INSTALLMENTS);
-  var allocSheet = ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS);
-  var installments = getSheetDataAsJson(instSheet);
-  var installmentMap = {};
-  installments.forEach(function(inst) { installmentMap[String(inst.id)] = inst; });
-  var savedAllocationRows = getSheetDataAsJson(allocSheet).filter(function(row) { return String(row.transactionId) === transactionId; });
-  var allocations = Array.isArray(retryTransaction.allocations) && retryTransaction.allocations.length
-    ? retryTransaction.allocations
-    : savedAllocationRows.map(function(row) { return { installmentId: row.installmentId, headName: row.headName, allocatedAmount: row.allocatedAmount }; });
-  var seen = {};
-  var total = 0;
-  for (var i = 0; i < allocations.length; i++) {
-    var allocation = allocations[i];
-    var instId = String(allocation.installmentId || '');
-    var inst = installmentMap[instId];
-    var amount = Number(allocation.allocatedAmount || 0);
-    if (!inst || String(inst.studentId) !== String(savedTransaction.studentId) || !amount || !isFinite(amount) || amount < 0 || seen[instId]) {
-      return { success: false, error: 'The saved payment needs an administrator to review its fee allocations before it can be retried.' };
-    }
-    seen[instId] = true;
-    total += amount;
-  }
-  if (!allocations.length || Math.abs(total - Number(savedTransaction.amount || 0)) > 0.01) {
-    return { success: false, error: 'The saved payment is incomplete and its allocation details are unavailable. Please contact an administrator before retrying.' };
-  }
+// -------------------------------------------------------------------------
+// Saving money. A receipt, its fee split and the instalment balances are on
+// different tabs. The whole change is noted first, so if Google stops in the
+// middle, the next save completes it exactly once.
+// -------------------------------------------------------------------------
+function installmentStatus_(balance, paid) { return balance <= 0.01 ? 'paid' : (paid > 0 ? 'partial' : 'unpaid'); }
 
-  var rowsToSave = allocations.map(function(allocation) {
-    var inst = installmentMap[String(allocation.installmentId)];
-    return {
-      id: 'alc_' + transactionId + '_' + allocation.installmentId,
-      transactionId: transactionId,
-      installmentId: allocation.installmentId,
-      studentId: savedTransaction.studentId,
-      headName: allocation.headName || inst.headName || '',
-      allocatedAmount: Number(allocation.allocatedAmount),
-      createdAt: savedTransaction.date || new Date().toISOString()
-    };
-  });
-  upsertRows(allocSheet, 1, rowsToSave);
-
-  var activeTransactions = {};
-  getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.TRANSACTIONS)).forEach(function(transaction) {
-    if (transaction.isCancelled !== true && String(transaction.isCancelled).toLowerCase() !== 'true') activeTransactions[String(transaction.id)] = true;
-  });
-  var targetInstallmentIds = {};
-  allocations.forEach(function(allocation) { targetInstallmentIds[String(allocation.installmentId)] = true; });
-  var paidByInstallment = {};
-  getSheetDataAsJson(allocSheet).forEach(function(row) {
-    var instId = String(row.installmentId || '');
-    if (targetInstallmentIds[instId] && activeTransactions[String(row.transactionId)]) {
-      paidByInstallment[instId] = (paidByInstallment[instId] || 0) + Number(row.allocatedAmount || 0);
-    }
-  });
-  var updated = [];
-  Object.keys(targetInstallmentIds).forEach(function(instId) {
-    var inst = installmentMap[instId];
-    var paid = Math.min(Number(inst.amount || 0), Number(paidByInstallment[instId] || 0));
-    inst.paidAmount = paid;
-    inst.balanceAmount = Math.max(0, Number(inst.amount || 0) - paid);
-    inst.status = inst.balanceAmount <= 0.01 ? 'paid' : (paid > 0 ? 'partial' : 'unpaid');
-    updated.push(inst);
-  });
-  upsertRows(instSheet, 1, updated);
-  return { success: true };
+function setInstallmentPaid_(inst, paid) {
+  var amount = Number(inst.amount || 0);
+  inst.paidAmount = Math.min(Math.max(0, amount), Math.max(0, Math.round(paid * 100) / 100));
+  inst.balanceAmount = Math.max(0, Math.round((amount - inst.paidAmount) * 100) / 100);
+  inst.status = installmentStatus_(inst.balanceAmount, inst.paidAmount);
+  return inst;
 }
 
-function repairAllPaymentAllocationsHandler(ss, payload) {
-  var confirm = payload && payload.confirm === 'REBUILD_ALLOCATIONS_OFFICIAL_FIFO';
-  if (!confirm) {
-    return createJsonResponse({
-      success: false,
-      error: 'Repair confirmation missing. This action rebuilds PaymentAllocations and installment balances from saved receipts.',
-      serverTime: new Date().toISOString()
-    });
-  }
+// change: { transaction, allocations: [allocation rows], paid: [[instalment ID, before, after]] }
+function saveMoneyChange_(ss, change) {
+  change.transaction = Object.assign({}, change.transaction);
+  delete change.transaction.allocations;
+  PropertiesService.getScriptProperties().setProperty('PENDING_MONEY_' + ACTIVE_SCHOOL_ID, JSON.stringify(change));
+  return finishPendingMoney_(ss);
+}
 
-  var instSheet = ss.getSheetByName(TAB_NAMES.INSTALLMENTS);
-  var allocSheet = ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS);
-  var txnsSheet = ss.getSheetByName(TAB_NAMES.TRANSACTIONS);
-
-  var installments = getSheetDataAsJson(instSheet);
-  var transactions = getSheetDataAsJson(txnsSheet);
-
-  for (var i = 0; i < installments.length; i++) {
-    var inst = installments[i];
-    var amount = Number(inst.amount || 0);
-    inst.paidAmount = 0;
-    inst.balanceAmount = amount;
-    inst.status = amount <= 0 ? 'paid' : 'unpaid';
-  }
-
-  transactions.sort(function(a, b) {
-    var dateDiff = String(a.date || '').localeCompare(String(b.date || ''));
-    if (dateDiff) return dateDiff;
-    var aReceipt = String(a.receiptNo || '').match(/(\d+)$/);
-    var bReceipt = String(b.receiptNo || '').match(/(\d+)$/);
-    return Number(aReceipt ? aReceipt[1] : 0) - Number(bReceipt ? bReceipt[1] : 0);
+function finishPendingMoney_(ss) {
+  var key = 'PENDING_MONEY_' + ACTIVE_SCHOOL_ID, store = PropertiesService.getScriptProperties(), text = store.getProperty(key);
+  if (!text) return null;
+  var change = JSON.parse(text), txn = change.transaction;
+  upsertRows(ss.getSheetByName(TAB_NAMES.TRANSACTIONS), 1, [txn]);
+  if (change.allocations.length) upsertRows(ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS), 1, change.allocations.map(function(row) {
+    return { id: 'alc_' + txn.id + '_' + row[0], transactionId: txn.id, installmentId: row[0], studentId: txn.studentId, headName: row[1], allocatedAmount: row[2], createdAt: txn.date || new Date().toISOString() };
+  }));
+  var paid = {}, updated = [];
+  change.paid.forEach(function(row) { paid[String(row[0])] = row; });
+  var sheet = ss.getSheetByName(TAB_NAMES.INSTALLMENTS);
+  getSheetDataAsJson(sheet).forEach(function(inst) {
+    var row = paid[String(inst.id)];
+    if (!row) return;
+    // Already written before the stop: leave it.
+    if (Math.abs(Number(inst.paidAmount || 0) - row[1]) < 0.01) setInstallmentPaid_(inst, row[2]);
+    updated.push(inst);
   });
-
-  var installmentMap = {};
-  for (var m = 0; m < installments.length; m++) {
-    installmentMap[installments[m].id] = installments[m];
+  upsertRows(sheet, 1, updated);
+  if (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI') {
+    var online = Number(txn.onlineAmount || 0);
+    if (!online && ['online', 'upi', 'bank', 'bank transfer'].indexOf(String(txn.paymentMode || '').toLowerCase()) >= 0) online = Number(txn.amount || 0);
+    if (txn.isCancelled || online > 0) gayatriSyncOnlineHandover(ss, { sourceKey: 'AUTO-ONLINE:FEE:' + String(txn.id), sourceRef: String(txn.receiptNo || txn.id), date: String(txn.date || '').slice(0, 10), amount: txn.isCancelled ? 0 : online, category: 'School fee online receipt', cancelled: !!txn.isCancelled });
   }
+  SpreadsheetApp.flush();
+  store.deleteProperty(key);
+  return updated;
+}
 
-  var newAllocationRows = [];
-  var totalReceiptAmount = 0;
-  var totalAllocatedAmount = 0;
-  var unmappedReceipts = [];
-
-  for (var t = 0; t < transactions.length; t++) {
-    var txn = transactions[t];
-    if (txn.isCancelled === true || String(txn.isCancelled).toLowerCase() === 'true') continue;
-    var txnAmount = Number(txn.amount || 0);
-    if (txnAmount <= 0) continue;
-    totalReceiptAmount += txnAmount;
-
-    var officialAllocations = calculateOfficialFifoAllocationsForStudent(installments, txn.studentId, txnAmount);
-    var allocatedForTxn = 0;
-
-    for (var a = 0; a < officialAllocations.length; a++) {
-      var alloc = officialAllocations[a];
-      var targetInst = installmentMap[alloc.installmentId];
-      if (!targetInst) continue;
-
-      var allocAmount = Number(alloc.allocatedAmount || 0);
-      if (allocAmount <= 0) continue;
-      targetInst.paidAmount = Number(targetInst.paidAmount || 0) + allocAmount;
-      targetInst.balanceAmount = Math.max(0, Number(targetInst.amount || 0) - Number(targetInst.paidAmount || 0));
-      targetInst.status = targetInst.balanceAmount <= 0.01 ? 'paid' : (targetInst.paidAmount > 0 ? 'partial' : 'unpaid');
-
-      allocatedForTxn += allocAmount;
-      totalAllocatedAmount += allocAmount;
-      newAllocationRows.push({
-        id: 'alc_' + txn.id + '_' + alloc.installmentId,
-        transactionId: txn.id,
-        installmentId: alloc.installmentId,
-        studentId: txn.studentId,
-        headName: targetInst.headName || alloc.headName || '',
-        allocatedAmount: allocAmount,
-        createdAt: txn.date || new Date().toISOString()
-      });
-    }
-
-    var unmapped = Math.max(0, txnAmount - allocatedForTxn);
-    if (unmapped > 0.01) {
-      unmappedReceipts.push({
-        receiptNo: txn.receiptNo,
-        studentId: txn.studentId,
-        amount: txnAmount,
-        unmappedAmount: unmapped
-      });
-    }
-  }
-
-  upsertRows(instSheet, 1, installments);
-
-  clearSheetDataRows(allocSheet);
-  if (newAllocationRows.length > 0) {
-    var headers = allocSheet.getRange(1, 1, 1, allocSheet.getLastColumn()).getValues()[0];
-    var values = [];
-    for (var r = 0; r < newAllocationRows.length; r++) {
-      var row = [];
-      for (var h = 0; h < headers.length; h++) {
-        row.push(escapeFormula(newAllocationRows[r][headers[h]]));
-      }
-      values.push(row);
-    }
-    allocSheet.getRange(2, 1, values.length, headers.length).setValues(values);
-  }
-
-  logAudit(ss, {
-    eventId: 'evt_repair_fifo_' + Date.now(),
-    action: 'REPAIR_ALLOCATIONS_OFFICIAL_FIFO',
-    entityType: 'PAYMENT_ALLOCATIONS',
-    entityId: 'ALL',
-    afterSummary: 'Rebuilt ' + newAllocationRows.length + ' allocation rows from ' + transactions.length + ' receipts. Unmapped receipts: ' + unmappedReceipts.length,
-    success: true
+// Money already paid stays with its own fee; what is left over (a fee was
+// removed or reduced) pays the other instalments in the usual order.
+function carryPaidMoney_(previous, next) {
+  var pool = {}, spare = 0;
+  previous.forEach(function(inst) { pool[inst.headName] = (pool[inst.headName] || 0) + Math.max(0, Number(inst.paidAmount || 0)); });
+  var ordered = next.slice().sort(compareOfficialInstallments);
+  ordered.forEach(function(inst) {
+    var used = Math.min(Number(inst.amount || 0), pool[inst.headName] || 0);
+    if (used > 0) pool[inst.headName] -= used;
+    setInstallmentPaid_(inst, used);
   });
-
-  return createJsonResponse({
-    success: true,
-    data: {
-      allocationRows: newAllocationRows.length,
-      installmentRows: installments.length,
-      receiptAmount: totalReceiptAmount,
-      allocatedAmount: totalAllocatedAmount,
-      unmappedReceipts: unmappedReceipts
-    },
-    message: 'All payment allocations rebuilt using official 21-head FIFO order.',
-    serverTime: new Date().toISOString()
+  Object.keys(pool).forEach(function(head) { spare += pool[head]; });
+  ordered.forEach(function(inst) {
+    var used = Math.min(inst.balanceAmount, spare);
+    if (used > 0.004) { spare -= used; setInstallmentPaid_(inst, inst.paidAmount + used); }
   });
+  return Math.round(spare * 100) / 100;
 }
 
 function cancelPaymentHandler(ss, payload) {
@@ -1073,81 +1119,66 @@ function cancelPaymentHandler(ss, payload) {
 
   var alreadyCancelled = targetTxn.isCancelled === true || String(targetTxn.isCancelled).toLowerCase() === 'true';
 
-  // Restore installment balances
-  var allocSheet = ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS);
-  var allAllocations = getSheetDataAsJson(allocSheet);
-  var txnAllocations = [];
-  for (var a = 0; a < allAllocations.length; a++) {
-    if (allAllocations[a].transactionId === transactionId) {
-      txnAllocations.push(allAllocations[a]);
-    }
-  }
+  if (alreadyCancelled) return createJsonResponse({ success: true, data: { transaction: targetTxn, installments: [] }, message: 'Receipt was already cancelled.', serverTime: new Date().toISOString() });
 
-  var instSheet = ss.getSheetByName(TAB_NAMES.INSTALLMENTS);
-  var allInstallments = getSheetDataAsJson(instSheet);
-  var instMap = {};
-  for (var k = 0; k < allInstallments.length; k++) {
-    instMap[allInstallments[k].id] = allInstallments[k];
-  }
-
-  // Recalculate affected installments from all surviving allocations. This is
-  // safe to repeat if the receipt was marked cancelled but a previous balance
-  // write failed midway.
-  var activeTxnIds = {};
-  txns.forEach(function(txn) {
-    var isCancelled = txn.id === transactionId || txn.isCancelled === true || String(txn.isCancelled).toLowerCase() === 'true';
-    if (!isCancelled) activeTxnIds[String(txn.id)] = true;
+  // Take this receipt's money off the instalments it paid. After a fee plan
+  // was edited, the same money may be on other instalments: those paid last
+  // give it back. Money that never reached an instalment is not taken twice.
+  var active = {};
+  txns.forEach(function(txn) { if (!(txn.isCancelled === true || String(txn.isCancelled).toLowerCase() === 'true')) active[String(txn.id)] = true; });
+  var studentAllocations = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.PAYMENT_ALLOCATIONS)).filter(function(row) { return String(row.studentId) === String(targetTxn.studentId) && active[String(row.transactionId)]; });
+  var insts = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.INSTALLMENTS)).filter(function(row) { return String(row.studentId) === String(targetTxn.studentId); });
+  var before = {}, after = {}, totalPaid = 0, totalAllocated = 0, remaining = 0;
+  insts.forEach(function(inst) { before[inst.id] = after[inst.id] = Number(inst.paidAmount || 0); totalPaid += before[inst.id]; });
+  studentAllocations.forEach(function(row) {
+    var amount = Number(row.allocatedAmount || 0);
+    totalAllocated += amount;
+    if (String(row.transactionId) !== String(transactionId)) return;
+    var taken = Math.min(after[row.installmentId] || 0, amount);
+    if (taken > 0) after[row.installmentId] -= taken;
+    remaining += amount - taken;
   });
-  var affectedInstallmentIds = {};
-  txnAllocations.forEach(function(allocation) { affectedInstallmentIds[String(allocation.installmentId)] = true; });
-  var activePaidByInstallment = {};
-  allAllocations.forEach(function(allocation) {
-    if (activeTxnIds[String(allocation.transactionId)]) {
-      var installmentId = String(allocation.installmentId);
-      activePaidByInstallment[installmentId] = (activePaidByInstallment[installmentId] || 0) + Number(allocation.allocatedAmount || 0);
-    }
-  });
-  var updatedInsts = [];
-  Object.keys(affectedInstallmentIds).forEach(function(installmentId) {
-    var inst = instMap[installmentId];
-    if (!inst) return;
-    var newPaid = Math.min(Math.max(0, Number(inst.amount || 0)), Math.max(0, activePaidByInstallment[installmentId] || 0));
-    var newBal = Math.max(0, Number(inst.amount || 0) - newPaid);
-    inst.paidAmount = newPaid;
-    inst.balanceAmount = newBal;
-    inst.status = newBal <= 0.01 ? 'paid' : (newPaid > 0 ? 'partial' : 'unpaid');
-    updatedInsts.push(inst);
+  remaining = Math.max(0, remaining - Math.max(0, totalAllocated - totalPaid));
+  insts.sort(compareOfficialInstallments).reverse().forEach(function(inst) {
+    var taken = Math.min(after[inst.id], remaining);
+    if (taken > 0) { after[inst.id] -= taken; remaining -= taken; }
   });
 
-  if (!alreadyCancelled) {
-    targetTxn.isCancelled = true;
-    targetTxn.cancellationReason = reason;
-    targetTxn.cancelledAt = new Date().toISOString();
-    targetTxn.status = 'CANCELLED';
-    upsertRows(txnsSheet, 1, [targetTxn]);
-    if (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI') gayatriSyncOnlineHandover(ss, { sourceKey: 'AUTO-ONLINE:FEE:' + String(targetTxn.id), sourceRef: String(targetTxn.receiptNo || targetTxn.id), date: String(targetTxn.date || '').slice(0,10), amount: 0, category: 'School fee online receipt', cancelled: true });
-  }
-  if (updatedInsts.length > 0) upsertRows(instSheet, 1, updatedInsts);
-
-  if (!alreadyCancelled) {
-    logAudit(ss, {
-      eventId: 'evt_cancel_' + transactionId,
-      action: 'CANCEL_PAYMENT',
-      entityType: 'TRANSACTION',
-      entityId: transactionId,
-      studentId: targetTxn.studentId,
-      receiptNo: targetTxn.receiptNo,
-      afterSummary: 'Cancelled receipt ' + targetTxn.receiptNo + ' (Reason: ' + reason + ')',
-      success: true
-    });
-  }
+  targetTxn.isCancelled = true;
+  targetTxn.cancellationReason = reason;
+  targetTxn.cancelledAt = new Date().toISOString();
+  targetTxn.status = 'CANCELLED';
+  var savedInstallments = saveMoneyChange_(ss, { transaction: targetTxn, allocations: [], paid: insts.filter(function(inst) { return Math.abs(after[inst.id] - before[inst.id]) > 0.004; }).map(function(inst) { return [inst.id, before[inst.id], Math.round(after[inst.id] * 100) / 100]; }) });
+  logAudit(ss, {
+    eventId: 'evt_cancel_' + transactionId,
+    action: 'CANCEL_PAYMENT',
+    entityType: 'TRANSACTION',
+    entityId: transactionId,
+    studentId: targetTxn.studentId,
+    receiptNo: targetTxn.receiptNo,
+    afterSummary: 'Cancelled receipt ' + targetTxn.receiptNo + ' (Reason: ' + reason + ')',
+    success: true
+  });
 
   return createJsonResponse({
     success: true,
-    data: { transaction: targetTxn },
-    message: alreadyCancelled ? 'Receipt was already cancelled; installment balances were checked and repaired.' : 'Receipt ' + targetTxn.receiptNo + ' cancelled and installment balances restored.',
+    data: { transaction: targetTxn, installments: savedInstallments },
+    message: 'Receipt ' + targetTxn.receiptNo + ' cancelled and installment balances restored.',
     serverTime: new Date().toISOString()
   });
+}
+
+function rollKey_(student) { return String(student.rollNo === null || student.rollNo === undefined ? '' : student.rollNo).trim().toLowerCase(); }
+
+function duplicateRoll_(savedRows, students) {
+  var owner = {};
+  savedRows.forEach(function(row) { if (rollKey_(row)) owner[rollKey_(row)] = String(row.id); });
+  for (var i = 0; i < students.length; i++) {
+    var roll = rollKey_(students[i]);
+    if (roll && owner[roll] && owner[roll] !== String(students[i].id)) return String(students[i].rollNo);
+    if (roll) owner[roll] = String(students[i].id);
+  }
+  return '';
 }
 
 function updateStudentHandler(ss, payload) {
@@ -1155,8 +1186,15 @@ function updateStudentHandler(ss, payload) {
   if (!student || !student.id) {
     return createJsonResponse({ success: false, error: 'Student data and student.id required.', serverTime: new Date().toISOString() });
   }
+  var sheet = ss.getSheetByName(TAB_NAMES.STUDENTS), rows = getSheetDataAsJson(sheet);
+  var saved = rows.filter(function(row) { return String(row.id) === String(student.id); })[0];
+  if (!saved) return failure_('Student not found.');
+  // The page sends only the fields it changed, so two computers cannot undo
+  // each other's work. An older page sends the whole student.
+  if (payload.patch === true) student = Object.assign({}, saved, student);
+  if (rollKey_(student) !== rollKey_(saved) && duplicateRoll_(rows, [student])) return failure_('Admission / Roll No. ' + student.rollNo + ' is already assigned to another student.');
   student.updatedAt = new Date().toISOString();
-  upsertRows(ss.getSheetByName(TAB_NAMES.STUDENTS), 1, [student]);
+  upsertRows(sheet, 1, [student]);
   return createJsonResponse({ success: true, data: { student: student }, message: 'Student updated.', serverTime: new Date().toISOString() });
 }
 
@@ -1201,6 +1239,13 @@ function bulkAddStudentsHandler(ss, payload) {
   var structures = payload.structures || [];
   var installments = payload.installments || [];
 
+  var saved = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.STUDENTS));
+  var savedIds = {};
+  saved.forEach(function(row) { savedIds[String(row.id)] = true; });
+  if (students.some(function(student) { return !student || !student.id || savedIds[String(student.id)]; })) return failure_('A student in this list is already saved. Nothing was added.');
+  var duplicate = duplicateRoll_(saved, students);
+  if (duplicate) return failure_('Admission / Roll No. ' + duplicate + ' is already assigned to another student. Nothing was added.');
+
   if (students.length > 0) upsertRows(ss.getSheetByName(TAB_NAMES.STUDENTS), 1, students);
   if (structures.length > 0) upsertRows(ss.getSheetByName(TAB_NAMES.FEE_STRUCTURES), 1, structures);
   if (installments.length > 0) upsertRows(ss.getSheetByName(TAB_NAMES.INSTALLMENTS), 1, installments);
@@ -1230,6 +1275,10 @@ function saveFeeStructureHandler(ss, payload) {
   studentIdList.forEach(function(id) { studentIdLookup[String(id)] = true; });
   var previousStructures = getSheetDataAsJson(structureSheet).filter(function(row) { return studentIdLookup[String(row.studentId)]; });
   var previousInstallments = getSheetDataAsJson(installmentSheet).filter(function(row) { return studentIdLookup[String(row.studentId)]; });
+  studentIdList.forEach(function(id) {
+    var own = function(row) { return String(row.studentId) === id; }, previous = previousInstallments.filter(own);
+    if (previous.length) carryPaidMoney_(previous, installments.filter(own));
+  });
   try {
     // Save both replacement sets before pruning so a failed write cannot leave
     // a partially replaced fee plan. If any step fails, restore the old rows.
@@ -1729,6 +1778,13 @@ function importChunkHandler(ss, payload) {
       return createJsonResponse({ success: false, error: 'Backup has an invalid daily closing record. No data was imported.', serverTime: new Date().toISOString() });
     }
   }
+  // An old backup would put back old balances under newer receipts.
+  if (payload.fullBackup === true) {
+    var inBackup = {};
+    data.transactions.forEach(function(txn) { inBackup[String(txn.id)] = true; });
+    var newer = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.TRANSACTIONS)).filter(function(txn) { return !inBackup[String(txn.id)]; }).length;
+    if (newer) return failure_('This backup is older than the saved data: ' + newer + ' receipt(s) were added after it. Nothing was imported.');
+  }
   var recordsProcessed = 0;
 
   if (data.students && data.students.length > 0) {
@@ -1954,106 +2010,6 @@ function gayatriGetFinanceData(ss) {
     },
     serverTime: new Date().toISOString()
   });
-}
-
-function gayatriApply15DecUpdate(ss, payload) {
-  var importId = 'SG-UPDATE-2026-12-15-v1';
-  if (String(payload.importId || '') !== importId || payload.reviewConfirmed !== true) return createJsonResponse({ success: false, error: 'Approved import confirmation is required.', serverTime: new Date().toISOString() });
-  var batchesSheet = ss.getSheetByName('SG_FinanceImportBatches');
-  var batches = getSheetDataAsJson(batchesSheet);
-  var priorBatch = gayatriFindById(batches, importId);
-  if (priorBatch) return createJsonResponse({ success: true, data: { alreadyApplied: true, importId: importId }, message: 'The 15-Dec update was already applied; no records were added.', serverTime: new Date().toISOString() });
-  var schema = ensureGayatriFinanceSheets(ss);
-  var settingsSheet = ss.getSheetByName('SG_FinanceSettings');
-  var settings = getSheetDataAsJson(settingsSheet);
-  var opening = gayatriGetSheetData(ss, 'SG_FeeOpening');
-  var existingEntries = gayatriGetSheetData(ss, 'SG_FinanceEntries');
-  var books = gayatriGetSheetData(ss, 'SG_BooksDressHistory');
-  var forecasts = gayatriGetSheetData(ss, 'SG_Forecasts');
-  var transactions = gayatriGetSheetData(ss, TAB_NAMES.TRANSACTIONS);
-  if (!settings.length || String(settings[0].openingAsOf).slice(0,10) !== '2026-12-08' || opening.length !== 58) return createJsonResponse({ success: false, error: 'Safety check stopped: the approved 08-Dec opening snapshot differs from the expected 58 students.', serverTime: new Date().toISOString() });
-  var openingTotal = opening.reduce(function(sum,row){return sum + Number(row.totalPaid || 0);},0);
-  var activeCommitment = opening.filter(function(row){return row.isActive === true || String(row.isActive).toLowerCase() === 'true';}).reduce(function(sum,row){return sum + Number(row.committedFees || 0);},0);
-  var schoolExpenseTotal = existingEntries.filter(function(row){return !row.isCancelled && ['SCHOOL_EXPENSE','REFUND'].indexOf(String(row.entryType)) >= 0;}).reduce(function(sum,row){return sum + Number(row.amount || 0);},0);
-  var investorBaselineIds = {'SG-OPEN-INVESTMENT-JAGADISH':true,'SG-OPEN-INVESTMENT-RAJESH':true,'SG-OPEN-INVESTMENT-JAIPAL':true};
-  var investorBaseline = existingEntries.filter(function(row){return !!investorBaselineIds[String(row.id||'').toUpperCase()];}).reduce(function(sum,row){return sum + Number(row.amount || 0);},0);
-  var pendingForecastTotal = forecasts.filter(function(row){return String(row.status) === 'PENDING';}).reduce(function(sum,row){return sum + Number(row.amount || 0);},0);
-  if (openingTotal !== 861395 || activeCommitment !== 1340740 || schoolExpenseTotal !== 197610 || investorBaseline !== 5071510 || pendingForecastTotal !== 3322381 || transactions.length < 58) return createJsonResponse({ success: false, error: 'Safety check stopped: one or more approved 08-Dec totals changed. No import was applied.', serverTime: new Date().toISOString() });
-  if (!books.some(function(row){return String(row.receiptReference) === '94' && Number(row.onlinePaid) === 580 && (row.needsVerification === true || String(row.needsVerification).toLowerCase() === 'true');})) return createJsonResponse({ success: false, error: 'Safety check stopped: expected undated ₹580 books record is missing or changed.', serverTime: new Date().toISOString() });
-  var sources = ['SG-15DEC-FEE-168','SG-15DEC-FEE-169','SG-15DEC-FEE-170','SG-15DEC-FEE-171','SG-15DEC-FEE-172','SG-15DEC-FEE-173','SG-15DEC-FEE-174','SG-15DEC-FEE-175','SG-15DEC-FEE-176','SG-15DEC-FEE-177'];
-  if (sources.some(function(id){return gayatriFindById(transactions,id);})) return createJsonResponse({ success: false, error: 'Safety check stopped: one or more 15-Dec fee transaction IDs already exist without a matching import batch.', serverTime: new Date().toISOString() });
-  var byId = {}; opening.forEach(function(row){byId[String(row.id)] = row;});
-  var feeData = [
-    ['168','2026-12-08','22',5000,'Cash','BANOTH MARUTHI NANDAN'],['169','2026-12-09','39',6000,'Online','M.JESHWIN'],
-    ['170','2026-12-09','19',4000,'Cash','SRIMANI'],['171','2026-12-09','6',4000,'Cash','SRIHARSHA'],
-    ['172','2026-12-09','15',5000,'Online','G.RISHITHA'],['173','2026-12-09','16',5000,'Online','G.KOUSHIK'],
-    ['174','2026-12-10','47',4000,'Online','MOHAMMAD ADBUL AARYAN'],['175','2026-12-10','46',4000,'Online','MOHAMMAD ADBUL AARHAN'],
-    ['176','2026-12-10','5',4000,'Cash','VIRINCHIT MANIKANTA NAVULURI'],['177','2026-12-10','7',5000,'Online','AYANK D.CHOWDANAR']
-  ];
-  var knownRefs = {};
-  gayatriGetSheetData(ss,'SG_FeeReceiptRefs').forEach(function(ref){String(ref.receiptNumbers||'').split(/[^0-9]+/).forEach(function(n){if(n)knownRefs[n]=true;});});
-  if (feeData.some(function(row){return knownRefs[row[0]];})) return createJsonResponse({success:false,error:'Safety check stopped: at least one approved receipt reference already exists in the historical receipt list. Compare the source receipt before importing.',serverTime:new Date().toISOString()});
-  for (var f=0; f<feeData.length; f++) if (!byId['SG-OPEN-STUDENT-'+feeData[f][2]] || !transactions.some(function(tx){return String(tx.studentRollNo||'').replace(/^0+/,'')===String(feeData[f][2]);})) return createJsonResponse({ success:false,error:'Safety check stopped: student mapping missing for receipt '+feeData[f][0]+'.',serverTime:new Date().toISOString() });
-  var now = new Date().toISOString();
-  var feeRows = feeData.map(function(row){var student=byId['SG-OPEN-STUDENT-'+row[2]],existingStudentTxn=transactions.filter(function(tx){return String(tx.studentRollNo||'').replace(/^0+/,'')===String(row[2]);})[0];return {id:'SG-15DEC-FEE-'+row[0],date:row[1],amount:row[3],paymentMode:row[4],cashAmount:row[4]==='Cash'?row[3]:0,onlineAmount:row[4]==='Online'?row[3]:0,studentId:String(existingStudentTxn.studentId),studentName:student.studentName,studentRollNo:String(row[2]),receiptNo:'',referenceNo:row[0],collectedBy:'15-Dec approved workbook',idempotencyKey:importId+'-'+row[0],isCancelled:false};});
-  var changesSheet = ss.getSheetByName('SG_StudentChanges');
-  var changes = [
-    {id:'SG-15DEC-STUDENT-28',studentId:'SG-OPEN-STUDENT-28',effectiveDate:'2026-12-15',isActive:true,committedFees:35000,remarks:'Reactivated per approved 15-Dec accounts; historic ₹3,500 retained, not re-imported.',sourceRef:'Approved 15-Dec workbook',sourceKey:importId+'-STUDENT-28'},
-    {id:'SG-15DEC-STUDENT-29',studentId:'SG-OPEN-STUDENT-29',effectiveDate:'2026-12-15',isActive:true,committedFees:37000,remarks:'Reactivated per approved 15-Dec accounts; historic ₹3,700 retained, not re-imported.',sourceRef:'Approved 15-Dec workbook',sourceKey:importId+'-STUDENT-29'}
-  ];
-  var refsSheet=ss.getSheetByName('SG_FeeReceiptRefs'), refs=getSheetDataAsJson(refsSheet);
-  var refRows=feeRows.map(function(tx){var old=refs.filter(function(r){return String(r.studentId)===String(tx.studentId);})[0]||{id:'SG-REF-'+tx.studentId,studentId:tx.studentId,sourceKey:importId};return Object.assign({},old,{receiptNumbers:(String(old.receiptNumbers||'').trim()?String(old.receiptNumbers).trim()+', ':'')+tx.referenceNo,paymentDates:(String(old.paymentDates||'').trim()?String(old.paymentDates).trim()+', ':'')+String(tx.date).slice(8,10)+' Dec 2026',sourceRef:'Approved 15-Dec workbook',updatedAt:now});});
-  var booksRow=books.filter(function(row){return String(row.receiptReference)==='94' && Number(row.onlinePaid)===580;})[0];
-  booksRow.needsVerification=false; booksRow.effectiveAsOfDate='2026-12-15'; booksRow.remarks='Undated online books/dress receipt ₹580. Included in 15-Dec accounts by approval; source date was not provided.';
-  var addEntries=[];
-  function schoolExpense(id,date,category,amount,remarks){addEntries.push({id:id,date:date,entryType:'SCHOOL_EXPENSE',category:category,amount:amount,channel:'Cash',paidTo:category,remarks:remarks,sourceRef:'Approved 15-Dec workbook',sourceKey:importId+'-'+id,isCancelled:false,createdAt:now,updatedAt:now});}
-  schoolExpense('SG-15DEC-SCHOOL-RAPIDO','2026-12-09','Rapido',91,'Cash expense from 15-Dec source workbook.');
-  schoolExpense('SG-15DEC-SCHOOL-GARBAGE','2026-12-09','Garbage',300,'Cash expense from 15-Dec source workbook.');
-  schoolExpense('SG-15DEC-SCHOOL-MADHAVI','2026-12-11','Salary - Madhavi',8500,'Cash salary expense from 15-Dec source workbook.');
-  schoolExpense('SG-15DEC-SCHOOL-KRISHNAVENI','2026-12-11','Salary - Krishnaveni',8000,'Cash salary expense from 15-Dec source workbook.');
-  schoolExpense('SG-15DEC-SCHOOL-KALPANA','2026-12-11','Salary - Kalpana',12000,'Cash salary expense from 15-Dec source workbook.');
-  schoolExpense('SG-15DEC-SCHOOL-SANITIZATION','2026-12-11','Sanitization',100,'Cash expense from 15-Dec source workbook.');
-  addEntries.push({id:'SG-15DEC-INV-RAJESH-SALARY',date:'2026-12-09',entryType:'INVESTOR_EXPENSE',category:'November salaries',amount:114330,channel:'Unknown',investor:'Rajesh',holder:'Rajesh',remarks:'November salaries paid by Mr. Rajesh; revised 15-Dec PDF amount. Supersedes earlier unapproved figure.',sourceRef:'Revised Expenses PDF dated 15-Dec-2026',sourceKey:importId+'-INV-RAJESH-SALARY',contributionAlreadyRecorded:false,isCancelled:false,createdAt:now,updatedAt:now});
-  addEntries.push({id:'SG-15DEC-INV-JAIPAL-RENT',date:'2026-12-12',entryType:'INVESTOR_EXPENSE',category:'Rent',amount:70000,channel:'Unknown',investor:'Jaipal',holder:'Jaipal',remarks:'Rent paid by Mr. Jaipal; revised 15-Dec PDF.',sourceRef:'Revised Expenses PDF dated 15-Dec-2026',sourceKey:importId+'-INV-JAIPAL-RENT',contributionAlreadyRecorded:false,isCancelled:false,createdAt:now,updatedAt:now});
-  addEntries.push({id:'SG-15DEC-AUTO-HANDOVER-ONLINE',date:'2026-12-15',entryType:'SCHOOL_HANDOVER',category:'Automatic online collection handover',amount:29580,channel:'Online',paidTo:'Mr. Rajesh',investor:'Rajesh',holder:'Rajesh',remarks:'Automatic handover of 15-Dec update online receipts: fees ₹29,000 (receipts 169, 172-175, 177) and undated books receipt 94 ₹580; effective 15-Dec, books receipt date not provided.',sourceRef:'Linked to approved 15-Dec collection rows',sourceKey:importId+'-AUTO-ONLINE-HANDOVER',isCancelled:false,createdAt:now,updatedAt:now});
-  var forecastRows=forecasts.map(function(row){if(String(row.month)==='2026-12' && ['Salaries','Rent','Electricity','Miscellaneous'].indexOf(String(row.category))>=0 && String(row.status)!=='CANCELLED'){row.status='CANCELLED';row.updatedAt=now;}return row;});
-  var collectionTotal=feeRows.reduce(function(s,r){return s+Number(r.amount);},0);
-  if(collectionTotal!==46000 || addEntries.filter(function(r){return r.entryType==='SCHOOL_EXPENSE';}).reduce(function(s,r){return s+r.amount;},0)!==28991 || addEntries.filter(function(r){return r.entryType==='INVESTOR_EXPENSE';}).reduce(function(s,r){return s+r.amount;},0)!==184330) return createJsonResponse({success:false,error:'Safety check stopped: staged import totals do not reconcile.',serverTime:now});
-  // All source checks and totals pass before the first write. Existing opening rows remain unchanged.
-  upsertRows(ss.getSheetByName(TAB_NAMES.TRANSACTIONS),1,feeRows);
-  upsertRows(changesSheet,1,changes);
-  upsertRows(refsSheet,1,refRows);
-  upsertRows(ss.getSheetByName('SG_BooksDressHistory'),1,[booksRow]);
-  upsertRows(ss.getSheetByName('SG_FinanceEntries'),1,addEntries);
-  upsertRows(ss.getSheetByName('SG_Forecasts'),1,forecastRows);
-  settings[0].accountingCutoff='2026-12-15'; settings[0].updatedAt=now; upsertRows(settingsSheet,1,[settings[0]]);
-  upsertRows(batchesSheet,1,[{id:importId,importedAt:now,sourceName:'Approved 15-Dec-2026 Sri Gayatri update',sourceHash:'approved-15-dec-v1',recordCountsJson:JSON.stringify({feeTransactions:10,studentChanges:2,schoolExpenses:6,investorExpenses:2,onlineHandover:29580,booksReceipt:94}),reviewConfirmed:true}]);
-  return createJsonResponse({success:true,data:{importId,feesAdded:10,studentsReactivated:2,schoolExpensesAdded:6,investorExpensesAdded:2,automaticOnlineHandover:29580},message:'Approved 15-Dec records imported; 08-Dec opening snapshot preserved.',serverTime:now});
-}
-
-function gayatriRepair15DecOnlineHandoverLinks(ss, payload) {
-  if (payload.reviewConfirmed !== true || String(payload.importId||'') !== 'SG-UPDATE-2026-12-15-v1') return createJsonResponse({success:false,error:'Approved 15-Dec import reference is required.',serverTime:new Date().toISOString()});
-  var batch= gayatriFindById(gayatriGetSheetData(ss,'SG_FinanceImportBatches'),'SG-UPDATE-2026-12-15-v1');
-  if(!batch) return createJsonResponse({success:false,error:'The 15-Dec update is not present; no handover records were changed.',serverTime:new Date().toISOString()});
-  var sheet=ss.getSheetByName('SG_FinanceEntries'), rows=getSheetDataAsJson(sheet);
-  var handovers=[
-    ['169','2026-12-09',6000],['172','2026-12-09',5000],['173','2026-12-09',5000],
-    ['174','2026-12-10',4000],['175','2026-12-10',4000],['177','2026-12-10',5000]
-  ];
-  var total=handovers.reduce(function(s,r){return s+r[2];},0)+580;
-  var linked=handovers.map(function(r){return 'AUTO-ONLINE:FEE:SG-15DEC-FEE-'+r[0];}).concat(['AUTO-ONLINE:BOOK:sgbook_092']);
-  var found=linked.map(function(key){return gayatriFindBySourceKey(rows,key);});
-  if(found.every(function(row){return !!row && Number(row.amount)>0 && String(row.isCancelled).toLowerCase()!=='true';})) return createJsonResponse({success:true,data:{alreadyLinked:true,records:found.length,total:total},message:'Online collections are already linked to their source records.',serverTime:new Date().toISOString()});
-  var old=gayatriFindById(rows,'SG-15DEC-AUTO-HANDOVER-ONLINE');
-  if(!old || Number(old.amount)!==29580 || String(old.channel)!=='Online') return createJsonResponse({success:false,error:'Safety check stopped: the approved aggregate handover is missing or has a different amount.',serverTime:new Date().toISOString()});
-  if(found.some(function(row){return !!row;})) return createJsonResponse({success:false,error:'Safety check stopped: a partial or conflicting source-linked handover already exists.',serverTime:new Date().toISOString()});
-  var now=new Date().toISOString(), newRows=handovers.map(function(r){return {id:'SG-15DEC-HND-FEE-'+r[0],date:r[1],entryType:'SCHOOL_HANDOVER',category:'Automatic online fee handover',amount:r[2],channel:'Online',paidTo:'Mr. Rajesh',investor:'Rajesh',holder:'Rajesh',remarks:'Automatically handed to Mr. Rajesh; linked to fee receipt '+r[0]+'.',sourceRef:'SG-15DEC-FEE-'+r[0],sourceKey:'AUTO-ONLINE:FEE:SG-15DEC-FEE-'+r[0],isCancelled:false,createdAt:now,updatedAt:now};});
-  newRows.push({id:'SG-15DEC-HND-BOOK-94',date:'2026-12-15',entryType:'SCHOOL_HANDOVER',category:'Automatic online books handover',amount:580,channel:'Online',paidTo:'Mr. Rajesh',investor:'Rajesh',holder:'Rajesh',remarks:'Automatically handed to Mr. Rajesh for undated books receipt 94; accounting effective date 15-Dec-2026, original collection date not provided.',sourceRef:'sgbook_092',sourceKey:'AUTO-ONLINE:BOOK:sgbook_092',isCancelled:false,createdAt:now,updatedAt:now});
-  if(newRows.reduce(function(s,r){return s+Number(r.amount);},0)!==total || total!==29580) return createJsonResponse({success:false,error:'Safety check stopped: source-linked handover amount does not match ₹29,580.',serverTime:now});
-  old.isCancelled=true; old.cancelledAt=now; old.updatedAt=now; old.remarks='Superseded by seven source-linked online handovers; aggregate total remains ₹29,580.';
-  upsertRows(sheet,1,[old]); upsertRows(sheet,1,newRows);
-  upsertRows(ss.getSheetByName('SG_FinanceAudit'),1,[{id:'SG-AUDIT-'+Utilities.getUuid(),entryId:old.id,action:'UPDATE',changedAt:now,changedBy:'Approved source linkage correction',beforeJson:JSON.stringify(rows.filter(function(r){return r.id===old.id;})[0]),afterJson:JSON.stringify(old),changeSummary:'Replaced one aggregate online handover with individual source-linked entries; total unchanged.'}]);
-  return createJsonResponse({success:true,data:{records:newRows.length,total:total},message:'The online handovers are now linked to their source receipts; totals are unchanged.',serverTime:now});
 }
 
 function gayatriSaveEntry(ss, payload) {
@@ -2377,7 +2333,6 @@ function gayatriRepairOpeningForecasts(ss, payload) {
 }
 
 function handleGayatriFinanceAction(ss, action, payload) {
-  if (action === 'getGayatriFinanceData') return gayatriGetFinanceData(ss);
   if (action === 'addGayatriFinanceEntry') return gayatriSaveEntry(ss, payload);
   if (action === 'updateGayatriFinanceEntry') return gayatriSaveEntry(ss, Object.assign({}, payload, { updateExisting: true }));
   if (action === 'cancelGayatriFinanceEntry') return gayatriCancelEntry(ss, payload);
@@ -2387,8 +2342,6 @@ function handleGayatriFinanceAction(ss, action, payload) {
   if (action === 'flagGayatriBooksForVerification') return gayatriFlagBooksForVerification(ss, payload);
   if (action === 'repairGayatriOpeningForecasts') return gayatriRepairOpeningForecasts(ss, payload);
   if (action === 'storeGayatriStudentReceiptReferences') return gayatriStoreStudentReceiptReferences(ss, payload);
-  if (action === 'applyGayatri15DecUpdate') return gayatriApply15DecUpdate(ss, payload);
-  if (action === 'repairGayatri15DecOnlineHandoverLinks') return gayatriRepair15DecOnlineHandoverLinks(ss,payload);
   return createJsonResponse({ success: false, error: 'Unknown Sri Gayatri Finance action.', serverTime: new Date().toISOString() });
 }
 

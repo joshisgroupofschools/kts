@@ -7,3 +7,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# School data must never be committed.
+tmp/
+*.csv
+*.xlsx

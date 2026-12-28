@@ -47,8 +47,8 @@ export function numberToWords(num: number): string {
 export function formatCurrency(amount: number, symbol: string = '₹'): string {
   const formatted = new Intl.NumberFormat('en-IN', {
     maximumFractionDigits: 0,
-  }).format(Math.round(amount || 0));
-  return `${symbol}${formatted}`;
+  }).format(Math.abs(Math.round(amount || 0)));
+  return `${Math.round(amount || 0) < 0 ? '-' : ''}${symbol}${formatted}`;
 }
 
 export function formatDate(dateString: string): string {

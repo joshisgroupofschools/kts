@@ -1,11 +1,11 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
 @variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+    --font-mono: var(--font-sans);
     color-scheme: light;
   }
 
@@ -15,11 +15,10 @@
 
   html {
     font-family: var(--font-sans);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   body {
-    background-color: #f8fafc;
+    background-color: #f1f5f9;
     color: #0f172a;
   }
 
@@ -41,8 +40,8 @@
     min-width: 0;
     flex-direction: column;
     gap: 0.375rem;
-    color: #475569;
-    font-size: 0.75rem;
+    color: #334155;
+    font-size: 0.8125rem;
     font-weight: 700;
   }
 
@@ -63,8 +62,14 @@
     transition: border-color 150ms ease, box-shadow 150ms ease;
   }
 
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid #047857;
+    outline-offset: 2px;
+  }
+
   .field-input:focus {
-    border-color: #10b981;
+    border-color: #047857;
     box-shadow: 0 0 0 3px rgb(16 185 129 / 14%);
   }
 }
@@ -95,276 +100,28 @@
   background: rgba(107, 114, 128, 0.8);
 }
 
-/* Print Styles for Dual A5 Receipts */
+/* Printed pages */
+#ledger-print { display: none; }
+
 @media print {
-  @page {
-    size: A4 portrait;
-    margin: 5mm;
-  }
+  @page { size: A4 portrait; margin: 8mm; }
+  html, body { background: white !important; color: black; margin: 0; padding: 0; }
+  #app-navbar, .no-print { display: none !important; }
+  body:has(#ledger-print) > *:not(#ledger-print) { display: none !important; }
 
-  html,
-  body {
-    background: white !important;
-    color: black !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    width: 210mm !important;
-    min-height: 297mm !important;
-  }
-
-  body:has(#modal-student-ledger) #root > *:not(:has(#modal-student-ledger)) {
-    display: none !important;
-  }
-
-  body:has(#modal-student-ledger) #root,
-  body:has(#modal-student-ledger) #root > *,
-  body:has(#modal-student-ledger) #root > * > * {
-    display: block !important;
-    min-height: 0 !important;
-    height: auto !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background: white !important;
-  }
-
-  body:has(#modal-student-ledger) #root > * > *:not(#modal-student-ledger) {
-    display: none !important;
-  }
-
-  #app-navbar, #financial-dashboard, #master-student-table-container, .no-print {
-    display: none !important;
-  }
-
-  body:has(#modal-student-ledger) > *:not(#root) {
-    display: none !important;
-  }
-
-  #modal-student-ledger {
-    position: absolute !important;
-    top: 0 !important;
-    left: 0 !important;
-    inset: auto !important;
-    display: block !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    width: 200mm !important;
-    min-height: 287mm !important;
-    background: white !important;
-    overflow: visible !important;
-    font-size: 8px !important;
-    line-height: 1.15 !important;
-  }
-
-  #modal-student-ledger > div {
-    width: 100% !important;
-    max-width: none !important;
-    margin: 0 !important;
-    border: 0 !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
-    color: black !important;
-    background: white !important;
-  }
-
-  #modal-student-ledger .max-h-\[80vh\] {
-    max-height: none !important;
-    overflow: visible !important;
-  }
-
-
-  #modal-student-ledger .print-only {
-    display: block !important;
-  }
-
-  #modal-student-ledger .hidden.print-only {
-    display: block !important;
-  }
-
-  #modal-student-ledger .ledger-screen {
-    display: none !important;
-  }
-
-  #modal-student-ledger .ledger-print-sheet {
-    display: block !important;
-    width: 200mm !important;
-    min-height: 287mm !important;
-    box-sizing: border-box !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    font-size: 10.5px !important;
-    line-height: 1.32 !important;
-  }
-
-  #modal-student-ledger .ledger-print-header {
-    display: flex !important;
-    align-items: flex-start !important;
-    justify-content: space-between !important;
-    border-bottom: 2px solid #111 !important;
-    padding-bottom: 7px !important;
-    margin-bottom: 7px !important;
-  }
-
-  #modal-student-ledger .ledger-school-name {
-    font-size: 17px !important;
-    font-weight: 900 !important;
-    text-transform: uppercase !important;
-  }
-
-  #modal-student-ledger .ledger-print-title {
-    font-size: 12px !important;
-    font-weight: 900 !important;
-    border: 1px solid #111 !important;
-    padding: 3px 8px !important;
-  }
-
-  #modal-student-ledger .ledger-student-row {
-    display: grid !important;
-    grid-template-columns: 2fr 1fr 1.3fr 1.3fr !important;
-    gap: 4px !important;
-    border-bottom: 1px solid #111 !important;
-    padding-bottom: 6px !important;
-    margin-bottom: 7px !important;
-    font-size: 10px !important;
-  }
-
-  #modal-student-ledger .ledger-summary-grid {
-    display: grid !important;
-    grid-template-columns: repeat(6, 1fr) !important;
-    gap: 4px !important;
-    margin-bottom: 8px !important;
-  }
-
-  #modal-student-ledger .ledger-summary-grid > div {
-    border: 1px solid #111 !important;
-    padding: 5px 6px !important;
-  }
-
-  #modal-student-ledger .ledger-summary-grid span {
-    display: block !important;
-    font-size: 7.8px !important;
-    text-transform: uppercase !important;
-    font-weight: 800 !important;
-  }
-
-  #modal-student-ledger .ledger-summary-grid strong {
-    display: block !important;
-    font-size: 11.5px !important;
-    font-weight: 900 !important;
-  }
-
-  #modal-student-ledger .ledger-print-section {
-    margin-top: 9px !important;
-    page-break-inside: avoid !important;
-  }
-
-  #modal-student-ledger .ledger-section-title {
-    font-size: 11px !important;
-    font-weight: 900 !important;
-    text-transform: uppercase !important;
-    background: #f1f5f9 !important;
-    border: 1px solid #111 !important;
-    border-bottom: 0 !important;
-    padding: 5px 6px !important;
-  }
-
-  #modal-student-ledger .ledger-print-table {
-    font-size: 9.2px !important;
-    line-height: 1.28 !important;
-  }
-
-  #modal-student-ledger .ledger-print-table tr {
-    min-height: 7.2mm !important;
-    height: 7.2mm !important;
-  }
-
-  #modal-student-ledger .ledger-print-table th,
-  #modal-student-ledger .ledger-print-table td {
-    padding: 5px 5px !important;
-  }
-  #modal-student-ledger * {
-    color: black !important;
-    background: white !important;
-    box-shadow: none !important;
-    text-shadow: none !important;
-  }
-
-  #modal-student-ledger .bg-slate-900 {
-    border-bottom: 2px solid black !important;
-  }
-
-  #modal-student-ledger .p-5 {
-    padding: 6px !important;
-  }
-
-  #modal-student-ledger .py-4 {
-    padding-top: 6px !important;
-    padding-bottom: 6px !important;
-  }
-
-  #modal-student-ledger .px-5 {
-    padding-left: 8px !important;
-    padding-right: 8px !important;
-  }
-
-  #modal-student-ledger .space-y-5 > :not([hidden]) ~ :not([hidden]) {
-    margin-top: 6px !important;
-  }
-
-  #modal-student-ledger .rounded-xl,
-  #modal-student-ledger .rounded-2xl,
-  #modal-student-ledger .rounded-lg {
-    border-radius: 0 !important;
-  }
-
-  #modal-student-ledger .grid {
-    gap: 3px !important;
-  }
-
-  #modal-student-ledger table {
-    width: 100% !important;
-    border-collapse: collapse !important;
-    page-break-inside: auto;
-    font-size: 7.2px !important;
-  }
-
-  #modal-student-ledger th,
-  #modal-student-ledger td {
-    border: 1px solid #111 !important;
-    padding: 2px 3px !important;
-    vertical-align: top !important;
-  }
-
-  #modal-student-ledger th {
-    font-weight: 800 !important;
-  }
-
-  #modal-student-ledger tr {
-    page-break-inside: avoid;
-  }
-
-  #modal-student-ledger .divide-y > :not([hidden]) ~ :not([hidden]) {
-    border-top: 1px solid #111 !important;
-  }
-
-  #modal-student-ledger .p-3,
-  #modal-student-ledger .p-3\.5,
-  #modal-student-ledger .p-2,
-  #modal-student-ledger .p-1\.5,
-  #modal-student-ledger .py-2,
-  #modal-student-ledger .py-2\.5,
-  #modal-student-ledger .px-3,
-  #modal-student-ledger .px-4 {
-    padding: 2px 3px !important;
-  }
-
-  #modal-student-ledger .text-sm,
-  #modal-student-ledger .text-base {
-    font-size: 9px !important;
-  }
-
-  #modal-student-ledger .text-xs,
-  #modal-student-ledger .text-\[11px\],
-  #modal-student-ledger .text-\[10px\] {
-    font-size: 7px !important;
-  }
+  #ledger-print { display: block; color: black; background: white; font-size: 10.5px; line-height: 1.32; }
+  .ledger-print-header { display: flex; align-items: flex-start; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 7px; margin-bottom: 7px; }
+  .ledger-school-name { font-size: 17px; font-weight: 900; text-transform: uppercase; }
+  .ledger-print-title { font-size: 12px; font-weight: 900; border: 1px solid #111; padding: 3px 8px; }
+  .ledger-student-row { display: grid; grid-template-columns: 2fr 1fr 1.3fr 1.3fr; gap: 4px; border-bottom: 1px solid #111; padding-bottom: 6px; margin-bottom: 7px; }
+  .ledger-summary-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 8px; }
+  .ledger-summary-grid > div { border: 1px solid #111; padding: 5px 6px; }
+  .ledger-summary-grid span { display: block; font-size: 9px; font-weight: 700; }
+  .ledger-summary-grid strong { display: block; font-size: 12px; font-weight: 900; }
+  .ledger-print-section { margin-top: 9px; }
+  .ledger-section-title { font-size: 11px; font-weight: 900; border: 1px solid #111; border-bottom: 0; padding: 5px 6px; break-after: avoid; }
+  .ledger-print-table { width: 100%; border-collapse: collapse; font-size: 9.5px; line-height: 1.28; }
+  .ledger-print-table th, .ledger-print-table td { border: 1px solid #111; padding: 4px 5px; text-align: left; vertical-align: top; }
+  .ledger-print-table th { font-weight: 800; }
+  .ledger-print-table tr { break-inside: avoid; }
 }
