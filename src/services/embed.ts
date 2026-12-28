@@ -11,7 +11,7 @@ export const EMBEDDED = typeof window !== 'undefined' && framed();
 
 export interface EmbedRequest { view?: AppView; studentId?: string }
 
-export function tellEdunidhi(type: 'ready' | 'saved') {
+export function tellEdunidhi(type: 'ready' | 'saved' | 'signin') {
   if (EMBEDDED) window.parent.postMessage({ source: 'kts', type }, window.location.origin);
 }
 
