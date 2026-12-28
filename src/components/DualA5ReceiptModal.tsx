@@ -83,7 +83,7 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
   const notNamed = Math.max(0, Number(transaction.amount || 0) - allocations.reduce((sum, item) => sum + Number(item.allocatedAmount || 0), 0));
   const cash = Number(transaction.cashAmount || 0), online = Number(transaction.onlineAmount || 0);
   const reference = String(transaction.referenceNo || ''), digits = /^(Commitment|Rct)/.test(reference) ? '' : reference.replace(/\D/g, '');
-  const paidBy = cash > 0 && online > 0 ? `Cash ${money(cash)} + UPI ${money(online)}` : transaction.paymentMode === 'UPI' ? `UPI${digits.length >= 5 ? ` (ending ${digits.slice(-5)})` : ''}` : transaction.paymentMode;
+  const paidBy = cash > 0 && online > 0 ? `Cash ${money(cash)} + UPI ${money(online)}` : transaction.paymentMode === 'UPI' ? `UPI${digits.length >= 5 ? ` (ending ${digits.slice(-5)})` : ''}` : transaction.paymentMode === 'Link Payment' && reference ? `Online, Easebuzz ID ${reference}` : transaction.paymentMode;
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopImmediatePropagation(); onClose(); } };
