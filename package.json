@@ -1,5 +1,5 @@
 {
-  "name": "react-example",
+  "name": "kts-school-fees",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -9,20 +9,17 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "export:apps-script": "node scripts/export-apps-script.mjs",
-    "test:apps-script-sync": "node scripts/verify-apps-script-sync.mjs",
     "test:core": "tsx scripts/verify-core.ts",
+    "test:client": "tsx scripts/verify-client.ts",
     "test:finance": "tsx scripts/verify-sri-gayatri-finance.ts",
-    "test:finance:backend": "tsx scripts/verify-sri-gayatri-backend.ts"
+    "test:finance:backend": "tsx scripts/verify-sri-gayatri-backend.ts && tsx scripts/verify-backend-safety.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.14",
     "@types/canvas-confetti": "^1.9.0",
     "@vitejs/plugin-react": "^5.0.4",
     "canvas-confetti": "^1.9.4",
-    "firebase": "^12.19.0",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
@@ -31,6 +28,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.1.14",

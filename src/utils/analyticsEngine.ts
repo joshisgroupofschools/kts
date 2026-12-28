@@ -22,6 +22,10 @@ export const MONTH_WISE_OUTSTANDING_ORDER: Array<{
   { key: 'APRIL', rowLabel: 'APRIL', monthNumber: 4 },
 ];
 
+const isSplit = (p: PaymentTransaction) => Number(p.cashAmount || 0) + Number(p.onlineAmount || 0) > 0;
+export const cashPart = (p: PaymentTransaction): number => isSplit(p) ? Number(p.cashAmount || 0) : p.paymentMode === 'Cash' ? Number(p.amount || 0) : 0;
+export const onlinePart = (p: PaymentTransaction): number => isSplit(p) ? Number(p.onlineAmount || 0) : p.paymentMode === 'UPI' ? Number(p.amount || 0) : 0;
+
 export function computeSystemAnalytics(
   students: Student[],
   feeStructures: StudentFeeStructure[],
@@ -35,7 +39,7 @@ export function computeSystemAnalytics(
     const normalized = String(value ?? '').trim();
     return normalized || 'Miscellaneous Fee';
   };
-  const UNMAPPED_PAYMENT_HEAD = 'Unmapped / Advance Payments';
+  const UNMAPPED_PAYMENT_HEAD = 'Not matched to a fee';
   const isExcludedFromCoreDue = (headName: string, isSpotFee?: boolean): boolean => {
     const normalized = headName.toLowerCase();
     return !!isSpotFee || normalized.includes('dress') || normalized.includes('uniform') || normalized.includes('kit');
@@ -126,12 +130,8 @@ export function computeSystemAnalytics(
   // Calculate All-Time Valid Collections Breakdown (Cash vs UPI) & Grand Total
   const allValidTransactions = payments.filter((p) => !p.isCancelled);
   const totalCollectedTillDate = allValidTransactions.reduce((sum, p) => sum + p.amount, 0);
-  const cashPart = (p: PaymentTransaction) => (Number(p.cashAmount || 0) + Number(p.onlineAmount || 0)) > 0
-    ? Number(p.cashAmount || 0) : p.paymentMode === 'Cash' ? p.amount : 0;
-  const upiPart = (p: PaymentTransaction) => (Number(p.cashAmount || 0) + Number(p.onlineAmount || 0)) > 0
-    ? Number(p.onlineAmount || 0) : p.paymentMode === 'UPI' ? p.amount : 0;
   const totalCashCollected = allValidTransactions.reduce((sum, p) => sum + cashPart(p), 0);
-  const totalUpiCollected = allValidTransactions.reduce((sum, p) => sum + upiPart(p), 0);
+  const totalUpiCollected = allValidTransactions.reduce((sum, p) => sum + onlinePart(p), 0);
 
   // Calculate Today's Collections
   const todayStart = currentDateString;
@@ -141,7 +141,7 @@ export function computeSystemAnalytics(
 
   const todayCollection = todayTransactions.reduce((sum, p) => sum + p.amount, 0);
   const todayCash = todayTransactions.reduce((sum, p) => sum + cashPart(p), 0);
-  const todayUpi = todayTransactions.reduce((sum, p) => sum + upiPart(p), 0);
+  const todayUpi = todayTransactions.reduce((sum, p) => sum + onlinePart(p), 0);
   const todayOther = todayCollection - (todayCash + todayUpi);
 
   // Collection Efficiency Index %

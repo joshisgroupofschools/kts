@@ -28,7 +28,7 @@ assert(getSmsHref('98765 43210', '*Hello*')?.includes('Hello'));
 assert(!getSmsHref('98765 43210', '*Hello*')?.includes('%2A'));
 
 const result = formatWhatsAppReminderMessage(
-  { name: 'CH. DATHA MANIKANTA', className: 'Class 6' },
+  { name: 'SAMPLE STUDENT', className: 'Class 6' },
   {
     totalDue: 18589,
     installments: [

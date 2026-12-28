@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { PasscodeGate } from './PasscodeGate';
 import { SriGayatriFinancePage } from './SriGayatriFinancePage';
-import { DEFAULT_SCHOOL_PROFILE } from '../utils/storage';
-import { DEFAULT_SCRIPT_WEBAPP_URL } from '../utils/googleSheetsScript';
+import { DEFAULT_SCRIPT_WEBAPP_URL } from '../config';
 import {
   cancelSriGayatriFinanceEntry,
   getSriGayatriFinanceData,
@@ -13,6 +11,7 @@ import {
   saveSriGayatriForecast,
   storeSriGayatriStudentReceiptReferences,
 } from '../services/sriGayatriFinanceRepository';
+import { getKolkataToday } from '../utils/dateUtils';
 import { calculateGayatriFinance } from '../utils/sriGayatriFinance';
 import type { GayatriFinanceData, GayatriFinanceEntry, GayatriForecast } from '../types/sriGayatriFinance';
 import type { GayatriImportPayload } from '../utils/sriGayatriImport';
@@ -152,14 +151,14 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
   };
 }
 
-export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', loginPin = '3025', initialSection = 'accounts' }: { accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'; loginPin?: string; initialSection?: 'accounts' | 'expenses' }) {
+export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', initialSection = 'accounts' }: { accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'; initialSection?: 'accounts' | 'expenses' }) {
   const [data, setData] = useState<GayatriFinanceData>(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statementDate, setStatementDate] = useState('');
   const scriptUrl = useMemo(() => DEFAULT_SCRIPT_WEBAPP_URL, []);
-  const accountingCutoff = statementDate || data.accountingCutoff || data.openingAsOf;
+  const accountingCutoff = statementDate || getKolkataToday();
   const summary = useMemo(() => calculateGayatriFinance(data, 5, accountingCutoff), [data, accountingCutoff]);
 
   const refresh = useCallback(async () => {
@@ -170,7 +169,7 @@ export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', loginPin 
     if (response.success && response.data) {
       const normalized = normalizeFinanceData(response.data);
       setData(normalized);
-      setStatementDate((current) => current || normalized.accountingCutoff || normalized.openingAsOf);
+      setStatementDate((current) => current || getKolkataToday());
     } else {
       setError(response.error || 'Could not load Sri Gayatri finance records. Check the Sheets connection and try Refresh.');
     }
@@ -235,8 +234,7 @@ export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', loginPin 
     await refresh();
   };
 
-  const schoolProfile = { ...DEFAULT_SCHOOL_PROFILE, schoolName: 'Sri Gayatri School', currencySymbol: '₹', academicYear: '2026-27' };
-  return <PasscodeGate schoolProfile={schoolProfile} requiredPasscode={loginPin} title="Sri Gayatri School Finance" subtitle="Protected finance area · Enter the Sri Gayatri PIN">
+  return (
     <SriGayatriFinancePage
       data={data}
       summary={summary}
@@ -255,5 +253,5 @@ export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', loginPin 
       accessRole={accessRole}
       initialSection={initialSection}
     />
-  </PasscodeGate>;
+  );
 }

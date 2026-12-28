@@ -13,27 +13,14 @@ const OLD_FEE_MONTHS: Record<number, string> = {
 
 export function normalizeFeeHead(headName = ''): string {
   const value = headName.toLowerCase();
-  if (/(school|tuition|academic)/.test(value)) return 'School Fees';
-  if (/(transport|bus|van)/.test(value)) return 'Transport';
-  if (/(old|previous|arrear|carryover)/.test(value)) return 'Old Fees';
+  // Same order as the server, so both sides split a payment the same way.
   if (/(book|stationery)/.test(value)) return 'Books';
+  if (/(transport|bus|\bvan\b)/.test(value)) return 'Transport';
+  if (/(old|previous|arrear|carryover)/.test(value)) return 'Old Fees';
+  if (/(school|tuition|academic)/.test(value)) return 'School Fees';
   if (/(dress|uniform)/.test(value)) return 'Uniform';
   return headName.trim() || 'Fees';
 }
-
-const ACADEMIC_MONTH_ORDER = new Map<number, number>([
-  [6, 1],
-  [7, 2],
-  [8, 3],
-  [9, 4],
-  [10, 5],
-  [11, 6],
-  [12, 7],
-  [1, 8],
-  [2, 9],
-  [3, 10],
-  [4, 11],
-]);
 
 export function getOfficialInstallmentOrder(item: {
   headName?: string;
@@ -53,12 +40,11 @@ export function getOfficialInstallmentOrder(item: {
     return transportOrder[month] ?? 900;
   }
   if (head === 'School Fees') {
-    const schoolOrder: Record<number, number> = { 7: 20, 8: 40, 9: 60, 10: 80, 11: 100, 12: 120, 1: 140 };
+    const schoolOrder: Record<number, number> = { 6: 15, 7: 20, 8: 40, 9: 60, 10: 80, 11: 100, 12: 120, 1: 140, 2: 155, 3: 165 };
     return schoolOrder[month] ?? 890;
   }
   if (head === 'Old Fees') return 1000 + installmentNumber;
-  const monthOrder = ACADEMIC_MONTH_ORDER.get(month) || 99;
-  return monthOrder * 20 + 9;
+  return 9999;
 }
 
 export function compareOfficialInstallmentOrder(a: {
@@ -149,4 +135,11 @@ export function getSmsHref(phone: string | undefined, message: string): string |
   const phoneNumber = normalizePhoneNumber(phone);
   if (!phoneNumber) return null;
   return `sms:+${phoneNumber}?body=${encodeURIComponent(toSmsText(message))}`;
+}
+
+/** The same name for the screen: "School fees – September". */
+export function getShortInstallmentName(headName: string, installmentNumber?: number, totalInstallments?: number, dueDate?: string): string {
+  if (/annual day/i.test(headName)) return 'Annual Day';
+  const name = getInstallmentDisplayName(headName, installmentNumber as number, totalInstallments as number, dueDate as string).replace(/\s*INSTAL?LMENT\s*\d*\s*\/?\s*\d*/i, '').trim();
+  return name.toLowerCase().replace(/^\w|–\s*\w/g, (part) => part.toUpperCase());
 }

@@ -49,8 +49,8 @@ function Card({ title, value, sub, tone = 'blue', icon: Icon }: { title: string;
     red: 'border-rose-200 bg-rose-50 text-rose-700', amber: 'border-amber-200 bg-amber-50 text-amber-800',
     violet: 'border-violet-200 bg-violet-50 text-violet-700', slate: 'border-slate-200 bg-white text-slate-800',
   };
-  return <div className={`rounded-2xl border p-4 shadow-sm ${tones[tone] || tones.blue}`}>
-    <div className="flex items-start justify-between gap-3"><div className="text-[11px] font-bold uppercase tracking-wide opacity-75">{title}</div><span className="rounded-lg bg-white/80 p-2"><Icon className="h-4 w-4" /></span></div>
+  return <div className={`rounded-xl border p-4 shadow-sm ${tones[tone] || tones.blue}`}>
+    <div className="flex items-start justify-between gap-3"><div className="text-xs font-bold uppercase tracking-wide opacity-75">{title}</div><span className="rounded-lg bg-white/80 p-2"><Icon className="h-4 w-4" /></span></div>
     <div className="mt-2 text-2xl font-extrabold tracking-tight">{value}</div>
     {sub && <div className="mt-1 text-xs opacity-75">{sub}</div>}
   </div>;
@@ -137,7 +137,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
   const [readingAccountsPdf, setReadingAccountsPdf] = useState(false);
   const [readingInvestorPdf, setReadingInvestorPdf] = useState(false);
 
-  const cutoffDate = statementDate || data.accountingCutoff || data.openingAsOf || '2026-12-08';
+  const cutoffDate = statementDate || todayIso();
   const isAtCutoff = (entry: GayatriFinanceEntry) => normalizeGayatriFinanceDate(entry.date)
     ? normalizeGayatriFinanceDate(entry.date) <= cutoffDate
     : entry.dateIsSnapshot === true || String(entry.dateIsSnapshot).toLowerCase() === 'true' || entry.historicalSettled === true || String(entry.historicalSettled).toLowerCase() === 'true';
@@ -215,8 +215,8 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
     if (entry.isCancelled) return <span className="text-rose-600">Cancelled</span>;
     if (!allowEdit) return <span className="text-slate-400">View only</span>;
     return <div className="flex flex-wrap gap-1">
-      <button type="button" onClick={() => beginEditEntry(entry)} className="rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-50">Edit</button>
-      <button type="button" disabled={saving} onClick={() => { if (window.confirm('Cancel this record? It will remain visible in the history and be excluded from totals.')) void onCancelEntry(entry.id).catch((err) => setActionError(err?.message || 'Could not cancel the record.')); }} className="rounded-lg border border-rose-200 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Cancel</button>
+      <button type="button" onClick={() => beginEditEntry(entry)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50">Edit</button>
+      <button type="button" disabled={saving} onClick={() => { if (window.confirm('Cancel this record? It will remain visible in the history and be excluded from totals.')) void onCancelEntry(entry.id).catch((err) => setActionError(err?.message || 'Could not cancel the record.')); }} className="rounded-lg border border-rose-200 px-2 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Cancel</button>
     </div>;
   };
 
@@ -371,7 +371,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
     ? `Internal funding transfer to ${investorDisplay(entry.transferTo)}`
     : `${entry.category}${entry.remarks ? ` · ${entry.remarks}` : ''}`;
   const renderExpenseTable = (title: string, note: string, rows: GayatriFinanceEntry[], addKind: EntryDraftKind, investor?: GayatriInvestor, handovers = false, allowEdit = canEdit) => <section key={title} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold text-slate-900">{title}</h3><p className="text-[10px] text-slate-500">{note}</p></div>{allowEdit && <div className="flex gap-2">{investor && investor !== 'Rajesh' && <button type="button" onClick={() => openEntry('INVESTOR_TRANSFER', investor)} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-[11px] font-bold text-emerald-800">Add transfer</button>}<button type="button" onClick={() => openEntry(addKind, investor)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white">Add record</button></div>}</div>
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold text-slate-900">{title}</h3><p className="text-xs text-slate-500">{note}</p></div>{allowEdit && <div className="flex gap-2">{investor && investor !== 'Rajesh' && <button type="button" onClick={() => openEntry('INVESTOR_TRANSFER', investor)} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-800">Add transfer</button>}<button type="button" onClick={() => openEntry(addKind, investor)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">Add record</button></div>}</div>
     <TableShell><thead><tr>{['S.No.','Date',handovers ? 'Given to' : 'Particulars', ...(handovers ? ['Payment mode'] : []),'Amount',allowEdit ? 'Actions' : 'Status'].map(th)}</tr></thead><tbody>{rows.map((entry, index) => <tr key={entry.id} className={entry.isCancelled ? 'bg-rose-50/70 text-rose-700' : ''}>{td(index + 1)}{td(displayDate(entry.date))}{td(handovers ? investorDisplay(entry.investor) : rowParticular(entry))}{handovers && td(entry.channel)}{td(rupees(entry.amount),'font-bold tabular-nums')}{td(allowEdit ? entryActions(entry, true) : entry.isCancelled ? 'Cancelled' : 'Active', entry.isCancelled ? 'font-semibold text-rose-700' : 'text-slate-500')}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-bold"><td colSpan={handovers ? 4 : 3} className="px-3 py-2 text-right">{expenseSearch || dateFrom || dateTo || expenseCategoryFilter !== 'ALL' ? 'Filtered total' : 'Total'}</td><td className="px-3 py-2 text-right tabular-nums">{rupees(amountTotal(rows))}</td><td /></tr></tfoot></TableShell>
   </section>;
 
@@ -382,16 +382,15 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
   ];
   const tabs = allTabs.filter((tab) => tab.id !== 'accounts' || canSeeAccounts);
 
-  return <div className="min-h-screen w-full min-w-0 bg-slate-100 p-3 text-slate-900 sm:p-5 lg:p-7">
-    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-5">
-      <header className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+  return <div className="w-full min-w-0 text-slate-900">
+    <div className="w-full min-w-0 space-y-4">
+      <header>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-emerald-600 p-3 text-white"><Landmark className="h-5 w-5" /></div>
-            <div><div className="text-[11px] font-bold uppercase tracking-[.15em] text-emerald-700">Sri Gayatri School</div><h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{accessRole === 'PRINCIPAL' ? 'School Accounts' : 'Finance & Accounts'}</h1><p className="mt-1 text-xs text-slate-500">Opening snapshot: {formatDateOnly(data.openingAsOf)} · Later records retain their original dates</p></div>
+            <div><h1 className="text-xl font-bold">{accessRole === 'PRINCIPAL' ? 'School Accounts' : 'Finance & Accounts'}</h1><p className="mt-1 text-xs text-slate-500">Starts from the figures of {formatDateOnly(data.openingAsOf)}. Everything after that is added on its own date.</p></div>
           </div>
           <div className="flex items-center gap-2">
-            <span className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{connected ? 'Sheets connected' : loading ? 'Loading accounts…' : 'Not connected'}</span>
+            <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{connected ? 'Up to date' : loading ? 'Loading accounts…' : 'Not connected'}</span>
             <button type="button" onClick={onRefresh} disabled={loading} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</button>
             {canEdit && <button type="button" onClick={() => openEntry('SCHOOL_EXPENSE')} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"><Plus className="h-4 w-4" />Add record</button>}
           </div>
@@ -399,31 +398,31 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
         {error && <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</div>}
       </header>
 
-      <nav className="flex w-full min-w-0 max-w-full flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm md:flex-nowrap md:overflow-x-auto">
-        {tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => setSection(id)} className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-2 py-2.5 text-[11px] font-bold transition sm:px-3 sm:text-xs ${section === id ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}><Icon className="h-4 w-4" />{label}</button>)}
+      <nav className="flex w-full min-w-0 max-w-full flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm md:flex-nowrap md:overflow-x-auto">
+        {tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => setSection(id)} className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-2 py-2.5 text-xs font-bold transition sm:px-3 sm:text-xs ${section === id ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}><Icon className="h-4 w-4" />{label}</button>)}
       </nav>
 
 
       {waitingForOpeningRecords ? (
-        <section role="status" className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <section role="status" className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           <div className="flex items-start gap-3">
             <RefreshCw className="mt-1 h-5 w-5 shrink-0 animate-spin text-emerald-600" />
             <div>
-              <h2 className="font-bold text-slate-900">{loadingLongerThanExpected ? 'Still checking the latest school accounts' : 'Loading approved school accounts'}</h2>
+              <h2 className="font-bold text-slate-900">{loadingLongerThanExpected ? 'Still checking the latest school accounts' : 'Loading school accounts'}</h2>
               <p className="mt-1 text-sm text-slate-600">{loadingLongerThanExpected ? 'This is taking a little longer. The approved balances and ledgers will appear when they finish loading.' : 'Loading the approved opening records and finance transactions. Totals will appear once the records are ready.'}</p>
             </div>
           </div>
         </section>
       ) : !data.studentOpening.length ? (
-        <section role="alert" className="rounded-2xl border border-rose-300 bg-white p-6 shadow-sm sm:p-8">
+        <section role="alert" className="rounded-xl border border-rose-300 bg-white p-6 shadow-sm sm:p-8">
           <h2 className="font-bold text-rose-800">Opening finance records are unavailable</h2>
           <p className="mt-1 text-sm text-slate-600">No balances are shown because the approved opening records did not load. Check the connection and try again.</p>
           <button type="button" onClick={onRefresh} className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white">Try again</button>
         </section>
       ) : <div className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
-          <div><h2 className="text-base font-extrabold">Statement through {formatDateOnly(cutoffDate, 'short')}</h2><p className="mt-1 text-xs text-slate-500">Choose a date to include transactions through that day. Later records remain saved.</p></div>
-          <div className="flex flex-wrap items-end gap-3"><label className="field-label">Show accounts through<input type="date" value={cutoffDate} min={data.openingAsOf} onChange={(event) => onStatementDateChange(event.target.value)} className="field-input" /></label><div className="pb-2 text-xs font-bold text-slate-600">{connected ? 'Historical data connected' : 'Data connection unavailable'}</div></div>
+          <div><h2 className="text-base font-extrabold">Accounts up to {formatDateOnly(cutoffDate, 'short')}</h2><p className="mt-1 text-xs text-slate-500">Pick an earlier date to see how the accounts stood on that day.</p></div>
+          <div className="flex flex-wrap items-end gap-3"><label className="field-label">Show up to<input type="date" value={cutoffDate} min={data.openingAsOf} onChange={(event) => onStatementDateChange(event.target.value)} className="field-input" /></label></div>
         </div>
         {section === 'accounts' && <div className="space-y-4">
           <section className="rounded-xl border border-slate-200 bg-white p-3">
@@ -435,7 +434,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
                   <td className="border-b border-slate-100 px-3 py-3 align-middle">
                     <button type="button" aria-expanded={expanded} onClick={() => setExpandedAccountRows((previous) => { const next = new Set(previous); if (next.has(row.key)) next.delete(row.key); else next.add(row.key); return next; })} className="flex w-full items-center gap-2 text-left font-bold text-slate-800">
                       {expanded ? <ChevronDown className="h-4 w-4 shrink-0 text-emerald-700" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />}
-                      <span>{row.label}{row.note && <span className="mt-0.5 block text-[10px] font-normal text-slate-500">{row.note}</span>}</span>
+                      <span>{row.label}{row.note && <span className="mt-0.5 block text-xs font-normal text-slate-500">{row.note}</span>}</span>
                     </button>
                   </td>
                   <td className="border-b border-slate-100 px-3 py-3 text-right align-middle font-extrabold tabular-nums text-slate-900">{rupees(row.amount)}</td>
@@ -451,7 +450,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
           <section className="rounded-xl border border-slate-200 bg-white p-3">
             <SectionHeading title="Investor status" detail="Investment targets, school collections taken, and the remaining amount for each investor." />
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[900px] border-collapse text-left text-[10px] sm:text-[11px]">
+              <table className="w-full min-w-[900px] border-collapse text-left text-xs">
                 <thead><tr>{['Investor (ownership)','Supposed to invest','Gross invested','School collection taken','Net invested','Investment completed','Yet to invest','Monthly average'].map((label) => <th key={label} className="whitespace-normal border-b border-slate-200 bg-slate-50 px-2 py-2.5 font-bold text-slate-600">{label}</th>)}</tr></thead>
                 <tbody>
                   {summary.investors.map((investor) => <tr key={investor.name}>
@@ -481,14 +480,14 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
         </div>}
         {section === 'expenses' && <div className="space-y-3">
           <div className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title={accessRole === 'PRINCIPAL' ? 'School expenses and handovers' : 'Expenses and handovers'} detail={accessRole === 'PRINCIPAL' ? 'School-paid expenses and handovers to investors.' : 'Five separate ledgers. Internal transfers are not counted as additional project expenses.'} action={canEditSchoolAccounts ? <button type="button" onClick={() => openEntry('SCHOOL_EXPENSE')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add expense</button> : undefined} />
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><input value={expenseSearch} onChange={(e) => setExpenseSearch(e.target.value)} placeholder="Search records" className="h-9 rounded-lg border border-slate-200 px-3 text-xs" /><DateFilter label="From" value={dateFrom} onChange={setDateFrom} /><DateFilter label="To" value={dateTo} onChange={setDateTo} /><label className="text-[10px] font-bold uppercase text-slate-500">Expense category<select value={expenseCategoryFilter} onChange={(e) => setExpenseCategoryFilter(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"><option value="ALL">All categories</option>{expenseCategories.map((category) => <option key={category}>{category}</option>)}</select></label></div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><input value={expenseSearch} onChange={(e) => setExpenseSearch(e.target.value)} placeholder="Search records" className="h-9 rounded-lg border border-slate-200 px-3 text-xs" /><DateFilter label="From" value={dateFrom} onChange={setDateFrom} /><DateFilter label="To" value={dateTo} onChange={setDateTo} /><label className="text-xs font-bold uppercase text-slate-500">Expense category<select value={expenseCategoryFilter} onChange={(e) => setExpenseCategoryFilter(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"><option value="ALL">All categories</option>{expenseCategories.map((category) => <option key={category}>{category}</option>)}</select></label></div>
           </div>
           {renderExpenseTable('1. Expenses done by school', 'Includes school-funded expenses and refunds.', expenseLedgerRows, 'SCHOOL_EXPENSE', undefined, false, canEditSchoolAccounts)}
           {renderExpenseTable('2. Handovers to investors', 'Handovers are not project expenses.', handoverLedgerRows, 'SCHOOL_HANDOVER', undefined, true)}
           {canSeeAccounts && <>
           {renderExpenseTable('3. Mr. Jagadish’s expenses', 'Expenses attributed to Mr. Jagadish, including his share of shared historical costs.', jagadishLedgerRows, 'INVESTOR_EXPENSE', 'Jagadish')}
           {renderExpenseTable('4. Expenses handled by Mr. Rajesh', 'Itemized expenses he handled; funding is attributed to the investors in the summary below.', rajeshLedgerRows, 'INVESTOR_EXPENSE', 'Rajesh')}
-          <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-700"><b>Mr. Rajesh handled {rupees(rajeshLedgerRows.filter((row) => !row.isCancelled).reduce((sum, row) => sum + row.amount, 0))} in itemized expenses.</b> This includes a shared historical pool of {rupees(summary.investorExpensePools.find((row) => row.holder === 'Rajesh')?.amount || 0)}; it is not all Mr. Rajesh’s personal contribution. The summary attributes the shared costs to the investors who funded them.</div>
+          <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"><b>Mr. Rajesh handled {rupees(rajeshLedgerRows.filter((row) => !row.isCancelled).reduce((sum, row) => sum + row.amount, 0))} in itemized expenses.</b> This includes a shared historical pool of {rupees(summary.investorExpensePools.find((row) => row.holder === 'Rajesh')?.amount || 0)}; it is not all Mr. Rajesh’s personal contribution. The summary attributes the shared costs to the investors who funded them.</div>
           {renderExpenseTable('5. Mr. Jaipal’s expenses', 'Includes his direct expenses and funds supplied to Mr. Rajesh.', jaipalLedgerRows, 'INVESTOR_EXPENSE', 'Jaipal')}
           <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Expenses page summary" /><TableShell><thead><tr>{['Particulars','Amount'].map(th)}</tr></thead><tbody>{[
             ['Expenses attributed to Mr. Jagadish', summary.investorExpenseAttribution.Jagadish],
@@ -499,7 +498,7 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
           </>}
         </div>}
         {section === 'collection-accounts' && <div className="space-y-4">
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Collection accounts" detail={`Figures through ${formatDateOnly(cutoffDate)}.`} action={canEdit ? <div className="flex flex-wrap gap-2"><button type="button" onClick={() => openEntry('BOOKS_COLLECTION')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"><Plus className="mr-1 inline h-4 w-4" />Add books / dress</button><button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add other collection</button></div> : undefined} />
+          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Collection accounts" detail={`Up to ${formatDateOnly(cutoffDate)}.`} action={canEdit ? <div className="flex flex-wrap gap-2"><button type="button" onClick={() => openEntry('BOOKS_COLLECTION')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"><Plus className="mr-1 inline h-4 w-4" />Add books / dress</button><button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add other collection</button></div> : undefined} />
             <TableShell><thead><tr>{['Particulars','Amount'].map(th)}</tr></thead><tbody>{[['Cash received', summary.cashCollected], ['Online received', summary.onlineCollected], ['Total collections received', summary.totalCollectionsReceived]].map(([label, amount], index) => <tr key={String(label)} className={index === 2 ? 'bg-emerald-50 font-extrabold' : ''}>{td(String(label))}{td(rupees(Number(amount)), 'text-right font-bold tabular-nums')}</tr>)}</tbody></TableShell>
           </section>
           <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="School fee collections by student" detail="Cancelled students appear separately. Receipt details come from the source workbook." />
@@ -509,12 +508,12 @@ export function SriGayatriFinancePage({ accessRole = 'MANAGEMENT_EDIT', initialS
           <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Cancelled admissions and their collections" detail="Amounts remain visible here and are not counted again against active student dues." />
             <TableShell><thead><tr>{['Student name','Class','Status','Collected fees','Pending fees','Receipt numbers','Payment dates'].map(th)}</tr></thead><tbody>{visibleStudents.filter((row) => !row.isActive).map((row) => { const refs = receiptReferences.get(row.id); return <tr key={row.id} className="bg-rose-50/60">{td(row.studentName,'font-semibold')}{td(row.className)}{td('Cancelled','text-rose-700')}{td(rupees(row.totalPaid),'text-right font-semibold')}{td(rupees(0),'text-right')}{td(refs?.receiptNumbers || 'Not recorded')}{td(refs?.paymentDates || 'Not recorded')}</tr>; })}</tbody></TableShell>
           </section>
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Books and dress collections" detail={`Approved total through ${formatDateOnly(cutoffDate)}: ${rupees(bookCashTotal + bookOnlineTotal)}. Undated receipts remain undated in the ledger.`} />
+          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Books and dress collections" detail={`Total up to ${formatDateOnly(cutoffDate)}: ${rupees(bookCashTotal + bookOnlineTotal)}. Undated receipts remain undated in the ledger.`} />
             <TableShell><thead><tr>{['Date','Receipt reference','Cash','Online','Total','Remarks / verification'].map(th)}</tr></thead><tbody>{cutoffBooks.map((row) => <tr key={row.id} className={row.needsVerification ? 'bg-amber-50 text-amber-900' : ''}>{td(displayDate(row.date || ''))}{td(row.receiptReference || '—')}{td(rupees(row.cashPaid),'text-right')}{td(rupees(row.onlinePaid),'text-right')}{td(rupees(row.cashPaid + row.onlinePaid),'text-right font-semibold')}{td(row.needsVerification ? 'Date needs verification; excluded from totals' : row.remarks || 'Approved opening record')}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-extrabold">{td('Approved total')}{td('')}{td(rupees(bookCashTotal),'text-right')}{td(rupees(bookOnlineTotal),'text-right')}{td(rupees(bookCashTotal + bookOnlineTotal),'text-right')}{td('Undated ₹580 included as approved on 15 Dec')}</tr></tfoot></TableShell>
           </section>
-          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Miscellaneous collections" detail="Field-trip income and expense keep the previously approved net treatment; no duplicate income is added." action={canEdit ? <button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add collection</button> : undefined} />
+          <section className="rounded-xl border border-slate-200 bg-white p-3"><SectionHeading title="Miscellaneous collections" detail="Other money received, such as field trips." action={canEdit ? <button type="button" onClick={() => openEntry('MISC_COLLECTION')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Plus className="mr-1 inline h-4 w-4" />Add collection</button> : undefined} />
             <TableShell><thead><tr>{['Date','Particulars','Received from','Amount',canEdit ? 'Actions' : 'Status'].map(th)}</tr></thead><tbody>{cutoffEntries.filter((row) => row.entryType === 'MISC_COLLECTION').map((row) => <tr key={row.id} className={row.isCancelled ? 'bg-rose-50/70' : ''}>{td(displayDate(row.date))}{td(row.category)}{td(row.paidTo || row.receivedFrom || '—')}{td(rupees(row.amount),'font-bold')}{td(canEdit ? entryActions(row) : row.isCancelled ? 'Cancelled' : 'Active', row.isCancelled ? 'font-semibold text-rose-700' : 'text-slate-500')}</tr>)}</tbody><tfoot><tr className="bg-slate-50 font-extrabold"><td colSpan={3} className="px-3 py-2 text-right">Total</td>{td(rupees(amountTotal(cutoffEntries.filter((row) => row.entryType === 'MISC_COLLECTION'))),'text-right')}{td('')}</tr></tfoot></TableShell>
-            {!cutoffEntries.some((row) => row.entryType === 'MISC_COLLECTION') && <p className="mt-2 text-xs text-slate-500">No miscellaneous collection records through the statement date.</p>}
+            {!cutoffEntries.some((row) => row.entryType === 'MISC_COLLECTION') && <p className="mt-2 text-xs text-slate-500">No miscellaneous collection records up to this date.</p>}
           </section>
         </div>}
       </div>}
@@ -564,15 +563,15 @@ function SummaryLine({ label, value, bold = false }: { label: string; value: num
 }
 
 function PreviewValue({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-lg bg-slate-50 p-2"><div className="text-[10px] text-slate-500">{label}</div><div className="mt-0.5 font-extrabold text-slate-900">{value}</div></div>;
+  return <div className="rounded-lg bg-slate-50 p-2"><div className="text-xs text-slate-500">{label}</div><div className="mt-0.5 font-extrabold text-slate-900">{value}</div></div>;
 }
 
 function DateFilter({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return <label className="text-[10px] font-bold uppercase text-slate-500">{label}<input type="date" value={value} onChange={(e) => onChange(e.target.value)} className="mt-1 block h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800" /></label>;
+  return <label className="text-xs font-bold uppercase text-slate-500">{label}<input type="date" value={value} onChange={(e) => onChange(e.target.value)} className="mt-1 block h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800" /></label>;
 }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:rounded-2xl sm:p-5"><div className="mb-4 flex items-start justify-between gap-3"><h2 className="text-lg font-extrabold">{title}</h2><button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>{children}</div></div>;
+  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:rounded-xl sm:p-5"><div className="mb-4 flex items-start justify-between gap-3"><h2 className="text-lg font-extrabold">{title}</h2><button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>{children}</div></div>;
 }
 
 const calculateFunction = calculateGayatriFinance;

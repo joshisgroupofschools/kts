@@ -12,15 +12,11 @@ import {
   CashExpense,
   CashHandover,
 } from '../types';
-import { lookupStandardClassFee } from '../data/trialSpreadsheetData';
-import { DEFAULT_SCRIPT_WEBAPP_URL } from './googleSheetsScript';
+import { getActiveSchool } from '../services/session';
 import { getKolkataToday } from './dateUtils';
 
 const CURRENT_DATA_VERSION = 'v2_kakatiya_actual_sept_2026';
-export const getActiveSchoolId = (): 'KAKATIYA' | 'SRI_GAYATRI' => {
-  try { return localStorage.getItem('sfc_active_school') === 'SRI_GAYATRI' ? 'SRI_GAYATRI' : 'KAKATIYA'; }
-  catch { return 'KAKATIYA'; }
-};
+export const getActiveSchoolId = getActiveSchool;
 const CACHE_PREFIX = getActiveSchoolId() === 'SRI_GAYATRI' ? 'sfc_sg_' : '';
 const DATA_VERSION_KEY = `${CACHE_PREFIX}sfc_app_data_version`;
 const BACKEND_MODE_KEY = `${CACHE_PREFIX}sfc_backend_mode_v3`;
@@ -29,10 +25,21 @@ function readCacheValue(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
+export const DATA_REVISION_KEY = `${CACHE_PREFIX}sfc_data_revision`;
+let cacheIsWhole = true;
+
 function writeCacheValue(key: string, value: string): void {
-  try { localStorage.setItem(key, value); } catch (error) {
-    console.warn(`Could not save browser cache for ${key}; live Google Sheets data remains authoritative.`, error);
+  try { localStorage.setItem(key, value); } catch {
+    // The browser has no room. Half-saved records must never look up to date,
+    // so the saved copy is dropped and the next opening loads everything again.
+    cacheIsWhole = false;
+    try { localStorage.removeItem(key); localStorage.removeItem(DATA_REVISION_KEY); } catch { /* Storage is blocked. */ }
   }
+}
+
+export function saveDataRevision(revision?: number) {
+  if (revision === undefined || !cacheIsWhole) return;
+  writeCacheValue(DATA_REVISION_KEY, String(revision));
 }
 
 export function getBackendMode(): BackendMode {
@@ -56,8 +63,6 @@ const STORAGE_KEYS = {
   FEE_HEADS: `${CACHE_PREFIX}sfc_fee_heads_v2`,
   SCHOOL_PROFILE: `${CACHE_PREFIX}sfc_school_profile_v2`,
   TOLERANCE: `${CACHE_PREFIX}sfc_tolerance_v2`,
-  SHEETS_SCRIPT_URL: `${CACHE_PREFIX}sfc_sheets_script_url_v2`,
-  SPREADSHEET_URL: `${CACHE_PREFIX}sfc_spreadsheet_url_v2`,
   SIMULATED_DATE: `${CACHE_PREFIX}sfc_simulated_date_v2`,
   DAY_CLOSE_RECORDS: `${CACHE_PREFIX}sfc_day_close_records_v2`,
   DAILY_TARGET: `${CACHE_PREFIX}sfc_daily_collection_target_v2`,
@@ -65,8 +70,6 @@ const STORAGE_KEYS = {
   CASH_EXPENSE_HEADS: `${CACHE_PREFIX}sfc_cash_expense_heads_v1`,
   CASH_HANDOVERS: `${CACHE_PREFIX}sfc_cash_handovers_v1`,
 };
-
-export const DEFAULT_SPREADSHEET_URL = 'https://docs.google.com/spreadsheets/d/1mdQ2KDmMlfKs1vnYeiG0R0ZmPNrnPJF4w3qaUetXyQQ/edit?gid=0#gid=0';
 
 export const DEFAULT_SCHOOL_PROFILE: SchoolProfile = {
   schoolName: 'Kakatiya School Boduppal',
@@ -186,31 +189,7 @@ export function getStoredStructures(): StudentFeeStructure[] {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return getInitialSeedData().structures;
-    // Reconcile standard actual fees for school tuition structures
-    const students = getStoredStudents();
-    const studentClassMap = new Map<string, string>();
-    students.forEach((s) => studentClassMap.set(s.id, s.className));
-
-    return parsed.map((s: StudentFeeStructure) => {
-      const isSchoolHead = s.headName.toLowerCase().includes('school') || s.headName.toLowerCase().includes('tuition');
-      // Sri Gayatri has no supplied standard class fee schedule. Keep its
-      // per-student source values intact instead of applying Kakatiya rates.
-      if (isSchoolHead && getActiveSchoolId() === 'KAKATIYA') {
-        const className = studentClassMap.get(s.studentId) || '';
-        const stdFee = lookupStandardClassFee(className);
-        if (stdFee > 0) {
-          const actualFee = stdFee;
-          const concession = Math.max(0, actualFee - s.committedFee);
-          return {
-            ...s,
-            actualFee,
-            concession,
-            installmentsCount: s.installmentsCount || 7,
-          };
-        }
-      }
-      return s;
-    });
+    return parsed;
   } catch {
     return [];
   }
@@ -256,14 +235,7 @@ export function getStoredClassConfigs(): ClassFeeConfig[] {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_CLASS_CONFIGS;
-    return parsed.map((cfg: ClassFeeConfig) => {
-      const stdFee = lookupStandardClassFee(cfg.className);
-      return {
-        ...cfg,
-        actualFee: stdFee > 0 ? stdFee : cfg.actualFee,
-        defaultInstallments: 7,
-      };
-    });
+    return parsed;
   } catch {
     return DEFAULT_CLASS_CONFIGS;
   }
@@ -337,28 +309,6 @@ export function saveToleranceConfig(tolerance: ToleranceConfig) {
   writeCacheValue(STORAGE_KEYS.TOLERANCE, JSON.stringify(safeTolerance));
 }
 
-export function getSpreadsheetUrl(): string {
-  const stored = readCacheValue(STORAGE_KEYS.SPREADSHEET_URL);
-  if (!stored || stored.includes('1POcQ-_RTdHe8YMVV87O99ZcFIG3UN8pC07MdefnqT8w')) {
-    return DEFAULT_SPREADSHEET_URL;
-  }
-  return stored;
-}
-
-export function saveSpreadsheetUrl(url: string) {
-  writeCacheValue(STORAGE_KEYS.SPREADSHEET_URL, url);
-}
-
-export function getGoogleScriptUrl(): string {
-  const stored = readCacheValue(STORAGE_KEYS.SHEETS_SCRIPT_URL);
-  if (stored) return stored;
-  return DEFAULT_SCRIPT_WEBAPP_URL;
-}
-
-export function saveGoogleScriptUrl(url: string) {
-  writeCacheValue(STORAGE_KEYS.SHEETS_SCRIPT_URL, url);
-}
-
 // -------------------------------------------------------------
 // JSON Backup Export & Restore
 // -------------------------------------------------------------
@@ -374,20 +324,18 @@ export function exportDataAsJson(data: any) {
 }
 
 export function restoreDataFromJson(file: File): Promise<any | null> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
         const json = JSON.parse(e.target?.result as string);
         resolve(json);
       } catch (err) {
-        alert('Invalid JSON backup file.');
-        resolve(null);
+        reject(new Error('This is not a backup file.'));
       }
     };
     reader.onerror = () => {
-      alert('Could not read the selected backup file.');
-      resolve(null);
+      reject(new Error('The file could not be read.'));
     };
     reader.readAsText(file);
   });
@@ -406,11 +354,7 @@ export function getDayCloseRecords(): Record<string, DayCloseRecord> {
 }
 
 export function saveDayCloseRecords(records: Record<string, DayCloseRecord>) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.DAY_CLOSE_RECORDS, JSON.stringify(records));
-  } catch (err) {
-    console.error('Failed to save day close records:', err);
-  }
+  writeCacheValue(STORAGE_KEYS.DAY_CLOSE_RECORDS, JSON.stringify(records));
 }
 
 export function getStoredCashExpenses(): CashExpense[] {
@@ -423,11 +367,7 @@ export function getStoredCashExpenses(): CashExpense[] {
 }
 
 export function saveCashExpenses(expenses: CashExpense[]) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.CASH_EXPENSES, JSON.stringify(expenses));
-  } catch (err) {
-    console.error('Failed to save cached cash expenses:', err);
-  }
+  writeCacheValue(STORAGE_KEYS.CASH_EXPENSES, JSON.stringify(expenses));
 }
 
 export function getStoredCashExpenseHeads(): string[] {
@@ -440,11 +380,7 @@ export function getStoredCashExpenseHeads(): string[] {
 }
 
 export function saveCashExpenseHeads(heads: string[]) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.CASH_EXPENSE_HEADS, JSON.stringify(heads));
-  } catch (err) {
-    console.error('Failed to save cached cash expense heads:', err);
-  }
+  writeCacheValue(STORAGE_KEYS.CASH_EXPENSE_HEADS, JSON.stringify(heads));
 }
 
 export function getStoredCashHandovers(): CashHandover[] {
@@ -457,11 +393,7 @@ export function getStoredCashHandovers(): CashHandover[] {
 }
 
 export function saveCashHandovers(handovers: CashHandover[]) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.CASH_HANDOVERS, JSON.stringify(handovers));
-  } catch (err) {
-    console.error('Failed to save cached cash handovers:', err);
-  }
+  writeCacheValue(STORAGE_KEYS.CASH_HANDOVERS, JSON.stringify(handovers));
 }
 
 export function getDailyCollectionTarget(): number {
@@ -478,9 +410,5 @@ export function getDailyCollectionTarget(): number {
 }
 
 export function saveDailyCollectionTarget(target: number) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.DAILY_TARGET, String(target));
-  } catch (err) {
-    console.error('Failed to save daily collection target:', err);
-  }
+  writeCacheValue(STORAGE_KEYS.DAILY_TARGET, String(target));
 }
