@@ -10,8 +10,8 @@ const framed = () => { try { return window.parent !== window && new URLSearchPar
 export const EMBEDDED = typeof window !== 'undefined' && framed();
 
 /** Forms that open over Edunidhi's own list, with nothing of this app around them. */
-export type EmbedForm = 'PAYMENT' | 'LEDGER' | 'FEE_STRUCTURE' | 'ADD_STUDENT' | 'BULK_UPLOAD' | 'SCHOOL_SETTINGS';
-const FORMS: EmbedForm[] = ['PAYMENT', 'LEDGER', 'FEE_STRUCTURE', 'ADD_STUDENT', 'BULK_UPLOAD', 'SCHOOL_SETTINGS'];
+export type EmbedForm = 'PAYMENT' | 'LEDGER' | 'FEE_STRUCTURE' | 'ADD_STUDENT' | 'BULK_UPLOAD' | 'SCHOOL_SETTINGS' | 'HELP';
+const FORMS: EmbedForm[] = ['PAYMENT', 'LEDGER', 'FEE_STRUCTURE', 'ADD_STUDENT', 'BULK_UPLOAD', 'SCHOOL_SETTINGS', 'HELP'];
 export interface EmbedRequest { view?: AppView; form?: EmbedForm; studentId?: string; retry?: boolean }
 
 export function tellEdunidhi(type: 'ready' | 'saved' | 'signin' | 'shown' | 'closed' | 'failed', message = '') {

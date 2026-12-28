@@ -45,7 +45,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
     { key: 'LEDGER', view: 'LEDGER', label: 'Students', icon: Users },
     { key: 'RECEIPTS', view: 'RECEIPTS', label: 'Receipts', icon: Receipt, badge: props.todaysReceipts },
     ...(canSeeReports(role) || role === 'STAFF' ? [{ key: 'ANALYTICS', view: 'ANALYTICS' as AppView, label: 'Reports', icon: BarChart3 }] : []),
-    ...(gayatri && role !== 'PRINCIPAL' ? [{ key: 'SRI_GAYATRI_FINANCE', view: 'SRI_GAYATRI_FINANCE' as AppView, label: 'Finance', icon: BookOpen }] : []),
+    ...(gayatri ? [{ key: 'SRI_GAYATRI_FINANCE', view: 'SRI_GAYATRI_FINANCE' as AppView, label: 'Finance', icon: BookOpen }] : []),
     ...(gayatri ? [{ key: 'SCHOOL_ACCOUNTS', view: 'SCHOOL_ACCOUNTS' as AppView, label: 'School expenses', icon: Wallet }] : [
       { key: 'CASH_EXPENSES', view: 'CASH_EXPENSES' as AppView, label: 'Cash expenses', icon: Wallet },
       { key: 'CASH_CLOSING', view: 'CASH_CLOSING' as AppView, label: 'Accounts closing', icon: BookOpen },
@@ -103,11 +103,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
 
   return (
     <div id="app-shell" className="min-h-screen bg-slate-100 text-slate-900">
-      {/* Inside Edunidhi the pages are in its header; only Reports still needs its date here. */}
-      {EMBEDDED && activeView === 'ANALYTICS' && <div className="no-print mx-auto flex max-w-[1600px] items-center justify-end gap-2 px-3 pt-3 text-sm font-semibold text-slate-600 sm:px-5">
-        {asOfDate !== today && <button type="button" onClick={() => onChangeDate(today)} className="h-9 cursor-pointer whitespace-nowrap rounded-lg bg-amber-100 px-2.5 text-sm font-bold text-amber-900">Back to today</button>}
-        Dues as on {dateField}
-      </div>}
+      {/* Inside Edunidhi the pages are in its header. */}
       {!EMBEDDED && <header id="app-navbar" className={`no-print sticky top-0 z-40 border-t-4 border-[#dc0032] bg-white shadow-[0_1px_4px_rgba(24,59,98,0.10)]`}>
         <div ref={menuRef} className="relative mx-auto flex min-h-14 max-w-[1600px] items-center gap-2 px-3 sm:px-5">
           <div className="min-w-0 shrink-0 rounded-[9px] border border-slate-200 bg-slate-50 px-3 py-1 leading-tight">

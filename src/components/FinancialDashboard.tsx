@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
 import type { ActionTier, AnalyticsSummary, SchoolProfile, StudentFinancialSummary } from '../types';
 import { MONTH_WISE_OUTSTANDING_ORDER } from '../utils/analyticsEngine';
-import { formatDateOnly } from '../utils/dateUtils';
+import { formatDateOnly, getKolkataToday } from '../utils/dateUtils';
 import { normalizeFeeHead } from '../utils/installmentFormatter';
 import { formatCurrency } from '../utils/numberToWords';
 
@@ -11,6 +11,8 @@ interface FinancialDashboardProps {
   studentSummaries: StudentFinancialSummary[];
   schoolProfile: SchoolProfile;
   hasStandardFees: boolean;
+  /** Inside Edunidhi the date is chosen here, not in a header. */
+  date?: { value: string; onChange: (value: string) => void };
   onOpenList: (tier: ActionTier | 'ALL') => void;
 }
 
@@ -29,7 +31,7 @@ const Panel: React.FC<{ title: string; note?: string; children: React.ReactNode 
   </section>
 );
 
-export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({ analytics, studentSummaries, schoolProfile, hasStandardFees, onOpenList }) => {
+export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({ analytics, studentSummaries, schoolProfile, hasStandardFees, date, onOpenList }) => {
   const symbol = schoolProfile?.currencySymbol || '₹';
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) !== 'no'; } catch { return true; } });
   const [open, setOpen] = useState<{ month: string; tier: ActionTier | 'ALL' } | null>(null);
@@ -92,9 +94,13 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({ analytic
     <div id="financial-dashboard" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h1 className="text-xl font-extrabold tracking-tight">Reports</h1><p className="text-sm text-slate-500">{analytics.activeStudents} students · {schoolProfile.academicYear}</p></div>
+        <div className="no-print flex flex-wrap items-center gap-2">
+        {date && date.value !== getKolkataToday() && <button type="button" onClick={() => date.onChange(getKolkataToday())} className="min-h-10 cursor-pointer rounded-lg bg-amber-100 px-3 text-sm font-bold text-amber-900">Back to today</button>}
+        {date && <label className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700">Dues as on<input type="date" value={date.value} onChange={(event) => date.onChange(event.target.value || getKolkataToday())} className="bg-transparent font-bold text-slate-900 outline-none" /></label>}
         <button type="button" onClick={() => setHidden((value) => { try { localStorage.setItem(HIDE_KEY, value ? 'no' : 'yes'); } catch { /* Not remembered. */ } return !value; })} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
           {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}{hidden ? 'Show amounts' : 'Hide amounts'}
         </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 sm:grid-cols-2 xl:grid-cols-4">
