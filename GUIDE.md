@@ -103,9 +103,10 @@ Open **Menu → Fee Receipt** to search receipts by date, review payment mode an
 
 1. Open **Link payments**. Management turns online payment ON or OFF there. It starts OFF.
 2. **Settings** has the link for parents, the two addresses for Easebuzz, and the boxes for the Easebuzz key and salt.
-3. A payment proved by Easebuzz waits under **Make receipt**. Check the student and amount, then press **Acknowledge and make receipt** once.
-4. If a parent says paid but there is no proof, it waits under **Check on Easebuzz**. Open Easebuzz first, then fill its ID, amount and time.
-5. A payment without a clear student waits under **Student not clear**.
+3. **To do** has every new payment. If Easebuzz confirmed it, check the student and amount, then press **Make receipt**.
+4. If it says **Search this code on Easebuzz**, open Easebuzz first and search the code. Then press **Money received** or **Not received**.
+5. **Receipts made** has a WhatsApp button for each parent. The parent was told to expect an answer within 48 hours.
+6. After the first confirmed payment the Easebuzz key is locked. To change it, the owner first removes `LINKPAY_PROVED` in the Apps Script project settings.
 
 ## If something seems wrong
 

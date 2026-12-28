@@ -29,11 +29,13 @@ function makeWorld({ keys = true, on = true } = {}) {
   const w = { app, send, tab, form: (r, fields) => app.context.doPost({ parameter: { ...(r ? { r } : {}), ...fields }, postData: { contents: 'x=1' } }) };
   w.staff = send({ action: 'login', pin: '1001' }).data.sessionToken; w.boss = send({ action: 'login', pin: '1002' }).data.sessionToken;
   w.office = (action, body = {}, sessionToken = w.staff) => send({ action, sessionToken, ...body });
-  w.open = (phone = '9000000001', admission = '101') => send({ action: 'findChildren', phone, admission });
-  w.start = (phone, admission, studentId, kind = 'DUE') => { const f = w.open(phone, admission).data, c = f.children.find((x) => x.id === studentId); return { session: f.session, ...send({ action: 'startPayment', session: f.session, studentId, kind, amount: kind === 'DUE' ? c.fees.due : c.fees.year }).data }; };
-  w.sign = (t) => sha('sha512', [SALT, t.status, '', '', '', '', '', '', '', '', '', '', t.email, t.firstname, t.productinfo, t.amount, t.txnid, t.key].join('|'));
+  w.open = (phone = '9000000001') => send({ action: 'findChildren', phone });
+  w.start = (phone, _admission, studentId, kind = 'DUE') => { const f = w.open(phone).data, c = f.children.find((x) => x.id === studentId); return { session: f.session, ...send({ action: 'startPayment', session: f.session, studentId, kind, amount: kind === 'DUE' ? c.fees.due : c.fees.year }).data }; };
+  w.sign = (t) => sha('sha512', [SALT, t.status, '', '', '', '', '', '', '', '', '', t.udf1 || '', t.email, t.firstname, t.productinfo, t.amount, t.txnid, t.key].join('|'));
   let n = 0;
   w.pay = (url, change = {}) => { const q = new URL(url).searchParams; n++; const t = { key: KEY, txnid: 'TXN' + n + 'ABC', easepayid: 'E26TEST000' + n, firstname: q.get('student_name'), phone: q.get('mobile_number'), amount: Number(q.get('fee_amount')).toFixed(1), status: 'success', email: 'a@b.c', productinfo: 'Fees', mode: 'UPI', bank_ref_num: '99990000' + n, addedon: istDay() + ' 00:01:00', ...change }; return { ...t, hash: w.sign(t) }; };
+  // Easebuzz takes the locked form only when our signature is right, and sends the same fields back.
+  w.locked = (a, change = {}) => { const f = a.form.fields; assert.equal(f.hash, sha('sha512', [f.key, f.txnid, f.amount, f.productinfo, f.firstname, f.email, f.udf1, ...Array(9).fill(''), SALT].join('|')), 'signed'); n++; const t = { key: f.key, txnid: f.txnid, udf1: f.udf1, easepayid: 'E26LOCK000' + n, firstname: f.firstname, phone: f.phone, amount: f.amount, status: 'success', email: f.email, productinfo: f.productinfo, mode: 'UPI', bank_ref_num: '88880000' + n, addedon: istDay() + ' 00:01:00', ...change }; return { ...t, hash: w.sign(t) }; };
   w.ack = (p, extra = {}) => w.office('linkAcknowledge', { id: p.id, amount: p.amount, studentId: p.studentId, ...extra });
   w.balance = (id) => tab('Installments').filter((r) => r.studentId === id).reduce((sum, r) => sum + Number(r.balanceAmount), 0);
   w.list = () => w.office('linkList').data;
@@ -56,24 +58,61 @@ test('it starts closed, and only management opens or closes it', () => {
   assert.equal(w.list().ready.length, 1);
 });
 
-test('a mobile number alone shows nothing, and wrong tries look the same and stop', () => {
-  const w = makeWorld(), plain = ({ serverTime, ...rest }) => rest;
-  assert.deepEqual(plain(w.send({ action: 'findChildren', phone: '9000000001' })), plain(w.send({ action: 'findChildren', phone: '9111111111' })));
-  assert.deepEqual(plain(w.open('9000000001', '999')), plain(w.open('9111111111', '999')));
-  for (let i = 0; i < 4; i++) w.open('9000000001', '99' + i);
-  assert.match(w.open().error, /Too many wrong/);
-  assert.equal(w.open('9000000002', '103').success, true); assert.equal(w.open('9000000004', '105').success, false, 'a child who left is not shown');
-  assert.equal(w.send({ action: 'findChildren', schoolId: 'SRI_GAYATRI', phone: '9000000002', admission: '103' }).authRequired, true, 'Kakatiya only');
-});
-
-test('both children, correct fees, and the phone is remembered only for its own number', () => {
-  const w = makeWorld(), f = w.open().data, ask = (phone, device) => w.send({ action: 'findChildren', phone, device });
+test('only the mobile number is asked, and it shows only name, class and fees', () => {
+  const w = makeWorld(), f = w.open().data;
   assert.deepEqual(f.children.map((c) => [c.name, c.fees.due, c.fees.year]), [['Aarav Sample', 8000, 18000], ['Anaya Sample', 8000, 18000]]);
-  assert.equal(ask('9000000001', f.device).success, true); assert.equal(ask('9000000002', f.device).needAdmission, true);
-  assert.equal(ask('9000000002', f.device.replace('9000000001', '9000000002')).needAdmission, true);
+  assert.deepEqual(Object.keys(f.children[0]).sort(), ['cls', 'fees', 'id', 'name', 'open', 'waitingSince']); assert.equal(/"(101|102)"|9000000009/.test(JSON.stringify(f)), false, 'no admission number, no other number');
+  assert.equal(w.open('9000000004').success, false, 'a child who left is not shown'); assert.equal(w.open('12345').success, false);
+  assert.equal(w.send({ action: 'findChildren', schoolId: 'SRI_GAYATRI', phone: '9000000002' }).authRequired, true, 'Kakatiya only');
   assert.equal(w.send({ action: 'startPayment', session: f.session, studentId: 's3', kind: 'DUE', amount: 5000 }).success, false, 'another family');
   assert.equal(w.send({ action: 'startPayment', session: f.session, studentId: 's1', kind: 'DUE', amount: 1 }).success, false, 'changed amount');
-  assert.equal(w.send({ action: 'startPayment', session: f.device, studentId: 's1', kind: 'DUE', amount: 8000 }).again, true);
+  assert.equal(w.send({ action: 'startPayment', session: f.session.replace('9000000001', '9000000002'), studentId: 's3', kind: 'DUE', amount: 5000 }).again, true, 'a changed session');
+});
+
+test('repeated tries stop', () => {
+  const w = makeWorld(); for (let i = 0; i < 39; i++) w.open('9000000002'); assert.equal(w.open('9000000002').success, true); assert.match(w.open('9000000002').error, /Too many tries/); assert.equal(w.open().success, true, 'other parents go on');
+  for (let i = 0; i < 300; i++) w.open('9' + String(100000000 + i)); assert.match(w.open('9222222222').error, /try again after some time/);
+  let last; for (let i = 0; i < 11; i++) last = w.start('9000000001', '', 's1'); assert.equal(last.ref, undefined, 'ten payment starts in six hours');
+});
+
+test('the locked form: signed amount and name, one code, one receipt, and the salt stays inside', () => {
+  const w = makeWorld(), a = w.start('9000000001', '101', 's1'), f = a.form.fields;
+  assert.deepEqual([a.form.action, f.amount, f.firstname, f.txnid, f.udf1], ['https://pay.easebuzz.in/pay/secure', '8000.00', 'Aarav Sample', a.ref, a.ref]); assert.match(f.surl, /\/exec\?r=success$/);
+  assert.equal(JSON.stringify([a, w.open().data]).includes(SALT), false);
+  const t = w.locked(a), body = w.form('success', t).body; assert.match(body, /Payment received/); assert.match(body, /48 గంటల్లో/); assert.match(body, /id="left"/); w.form('webhook', t);
+  assert.ok(w.open().data.children[0].waitingSince); const p = w.list().ready; assert.deepEqual([p.length, p[0].ref, p[0].amount, p[0].verification], [1, a.ref, 8000, 'EASEBUZZ']);
+  assert.equal(w.ack(p[0]).success, true); assert.equal(w.balance('s1'), 10000); assert.equal(w.tab('Transactions').at(-1).id, 'easebuzz_' + a.ref);
+  assert.match(w.form('success', t).body, /receipt is made/);
+  const b = w.start('9000000001', '101', 's2'); w.form('failure', w.locked(b, { status: 'userCancelled' })); assert.equal(w.open().data.children[1].open, null, 'not asked again after a cancelled try');
+  const forged = { ...w.locked(w.start('9000000001', '101', 's2')), amount: '18000.00' }; w.form('success', forged); assert.equal(w.list().ready.length, 0); assert.equal(w.list().claims.length, 1);
+});
+
+test('without the key there is no locked form', () => { const w = makeWorld({ keys: false }), a = w.start('9000000001', '101', 's1'); assert.equal(a.form, null); assert.match(a.url, /^https:\/\/smartpay/); });
+
+test('a working key is locked, so nobody can point the page to another account', () => {
+  const w = makeWorld(); assert.equal(w.list().locked, false); assert.equal(w.office('linkSettings', { key: KEY, salt: SALT }, w.boss).success, true, 'still open before the first payment');
+  w.form('success', w.locked(w.start('9000000001', '101', 's1'))); assert.equal(w.list().locked, true);
+  assert.match(w.office('linkSettings', { key: 'OTHERKEY1', salt: 'OTHERSALT1' }, w.boss).error, /locked/); assert.equal(w.start('9000000001', '101', 's2').form.fields.key, KEY);
+  assert.equal(w.office('linkSettings', { on: false }, w.boss).success, true, 'the switch still works');
+});
+
+test('Money received: one press checks and makes one receipt, and a later proof joins it', () => {
+  const w = makeWorld(), a = w.start('9000000001', '101', 's1'), t = w.locked(a), n = w.tab('Transactions').length;
+  w.send({ action: 'claimPaid', session: a.session, ref: a.ref }); const c = w.list().claims[0]; assert.deepEqual([c.name, c.amount, c.ref], ['Aarav Sample', 8000, a.ref]);
+  const other = w.open('9000000009').data; assert.equal(other.children[0].open.claimed, true, 'the other parent sees it too'); assert.ok(other.children[0].open.claimedAt);
+  assert.match(w.send({ action: 'startPayment', session: other.session, studentId: 's1', kind: 'DUE', amount: 8000 }).error, /do not pay again/);
+  const press = (extra = {}) => w.office('linkReceived', { ref: a.ref, amount: 8000, sawSuccess: true, ...extra });
+  assert.equal(press({ sawSuccess: false }).success, false); assert.equal(press({ amount: 900000 }).success, false); assert.equal(w.tab('Transactions').length, n);
+  const w2 = makeWorld(), a2 = w2.start('9000000001', '101', 's1'), t2 = w2.locked(a2); w2.send({ action: 'claimPaid', session: a2.session, ref: a2.ref });
+  const go = () => w2.office('linkReceived', { ref: a2.ref, amount: 8000, sawSuccess: true }), first = go(); assert.equal(first.success, true); assert.equal(go().data.receiptNo, first.data.receiptNo);
+  w2.form('success', t2); w2.form('webhook', t2); assert.equal(w2.tab('LinkPayments').length, 1, 'joined, not kept twice'); assert.equal(w2.tab('LinkPayments')[0].easepayid, t2.easepayid);
+  assert.equal(w2.tab('Transactions').length, n + 1); assert.equal(w2.balance('s1'), 10000); assert.deepEqual([w2.list().ready.length, w2.list().claims.length, w2.list().unmatched.length], [0, 0, 0]);
+  assert.ok(t);
+});
+
+test('Easebuzz proves it before the parent presses Yes: nothing is left to check', () => {
+  const w = makeWorld(), a = w.start('9000000001', '101', 's1'); w.form('webhook', w.locked(a)); assert.equal(w.send({ action: 'claimPaid', session: a.session, ref: a.ref }).success, true);
+  assert.deepEqual([w.list().ready.length, w.list().claims.length], [1, 0]); assert.equal(w.open().data.children[0].open, null);
 });
 
 test('full journey: paid, proven, waits for the office, one receipt, fees go down', () => {
@@ -157,13 +196,13 @@ test('without the Easebuzz key the office checks by hand, and a later proof join
 test('the parent presses Yes or No, and the office can say it was not found', () => {
   const w = makeWorld(), a = w.start('9000000001', '101', 's1');
   assert.equal(w.send({ action: 'claimPaid', session: a.session, ref: a.ref }).success, true); assert.equal(w.send({ action: 'notPaid', session: a.session, ref: a.ref }).success, false);
-  assert.equal(w.list().claims.length, 1); assert.equal(w.office('linkClose', { ref: a.ref, why: 'Not on Easebuzz' }).success, true); assert.equal(w.open().data.children[0].open, null);
+  assert.equal(w.list().claims.length, 1); assert.equal(w.office('linkClose', { ref: a.ref, why: 'Not on Easebuzz' }).success, true); assert.equal(w.list().missed[0].ref, a.ref); assert.equal(w.open().data.children[0].open, null);
   const b = w.start('9000000002', '103', 's3'); assert.equal(w.send({ action: 'notPaid', session: a.session, ref: b.ref }).success, false, 'another family'); assert.equal(w.send({ action: 'notPaid', session: b.session, ref: b.ref }).success, true);
 });
 
 test('only a Kakatiya sign-in opens the office part, and links cannot change anything', () => {
   const w = makeWorld(), sg = w.send({ action: 'login', schoolId: 'SRI_GAYATRI', pin: '1003' }).data.sessionToken;
-  for (const action of ['linkList', 'linkStudent', 'linkCheck', 'linkAssign', 'linkClose', 'linkAcknowledge', 'linkSettings']) {
+  for (const action of ['linkList', 'linkStudent', 'linkCheck', 'linkAssign', 'linkClose', 'linkReceived', 'linkAcknowledge', 'linkSettings']) {
     assert.equal(w.send({ action }).authRequired, true); assert.equal(w.send({ action, sessionToken: sg }).authRequired, true);
     assert.equal(w.send({ action, schoolId: 'SRI_GAYATRI', sessionToken: sg }).success, false);
     assert.equal(JSON.parse(w.app.context.doGet({ parameter: { action, sessionToken: w.boss } }).getContent()).success, false);
