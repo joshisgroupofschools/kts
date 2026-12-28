@@ -16,8 +16,19 @@ export type EmbedForm = 'PAYMENT' | 'LEDGER' | 'FEE_STRUCTURE' | 'ADD_STUDENT' |
 const FORMS: EmbedForm[] = ['PAYMENT', 'LEDGER', 'FEE_STRUCTURE', 'ADD_STUDENT', 'BULK_UPLOAD', 'SCHOOL_SETTINGS', 'CLASS_MASTER', 'HELP'];
 export interface EmbedRequest { view?: AppView; form?: EmbedForm; studentId?: string; retry?: boolean }
 
-export function tellEdunidhi(type: 'ready' | 'saved' | 'signin' | 'shown' | 'closed' | 'failed', message = '') {
+export function tellEdunidhi(type: 'ready' | 'saved' | 'signin' | 'shown' | 'closed' | 'failed' | 'window', message = '') {
   if (EMBEDDED) window.parent.postMessage({ source: 'kts', type, message }, window.location.origin);
+}
+
+/** Edunidhi darkens its own header too while a window is open in this frame. */
+export function watchOpenWindows() {
+  if (!EMBEDDED) return () => {};
+  let open = false;
+  const look = () => { const now = Boolean(document.querySelector('[aria-modal="true"], .fixed.inset-0')); if (now !== open) { open = now; tellEdunidhi('window', now ? 'open' : 'closed'); } };
+  const watcher = new MutationObserver(look);
+  watcher.observe(document.body, { childList: true, subtree: true });
+  look();
+  return () => watcher.disconnect();
 }
 
 export function onEdunidhiRequest(handler: (request: EmbedRequest) => void) {

@@ -108,10 +108,10 @@ test('Easebuzz is asked when the parent closed the page, and its answer decides'
   w.answers([{ ref: a.ref, found: false }], true); let kid = w.open().data.children[0]; assert.deepEqual([kid.open, kid.payments[0].state], [null, 'FAILED']);
   assert.equal(w.pending().length, 1, 'asked again later');
   w.answers([{ ref: a.ref, found: true, txnid: 'KTSZZZZZZ', status: 'success', amount: '8000' }]); assert.equal(w.list().ready.length, 0, 'an answer about another code');
-  const got = w.answers([{ ref: a.ref, found: true, txnid: a.ref, status: 'success', amount: '8000.0', easepayid: 'E26ASK1', addedon: new Date().toISOString().slice(0, 19).replace('T', ' ') }]); assert.equal(got.states[a.ref], 'RECEIVED');
+  const got = w.answers([{ ref: a.ref, found: true, txnid: a.ref, status: 'success', amount: '8000.0', easepayid: 'E26ASK1', mode: 'UPI', bank_ref_num: '012345678901', addedon: new Date().toISOString().slice(0, 19).replace('T', ' ') }]); assert.equal(got.states[a.ref], 'RECEIVED');
   w.answers([{ ref: a.ref, found: true, txnid: a.ref, status: 'success', amount: '8000.0', easepayid: 'E26ASK1' }]); assert.equal(w.tab('LinkPayments').length, 1); assert.equal(w.pending().length, 0);
   const ist = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' }).format(new Date()); assert.equal(w.tab('LinkPayments')[0].paidAt.slice(0, 13), ist.slice(0, 13), 'Indian time');
-  assert.equal(w.ack(w.list().ready[0]).data.transaction.referenceNo, 'E26ASK1', 'the Easebuzz ID is the reference');
+  { const made = w.ack(w.list().ready[0]).data.transaction; assert.equal(made.referenceNo, 'E26ASK1', 'the Easebuzz ID is the reference'); assert.equal(made.remarks, 'Easebuzz ID E26ASK1, UTR 012345678901', 'a UPI payment also has its UTR, zeros kept'); }
   const b = w.start('9000000001', '101', 's2'); w.age(b.ref, 40); w.answers([{ ref: b.ref, found: true, txnid: b.ref, status: 'initiated' }]); assert.equal(w.open().data.children[1].payments[0].state, 'FAILED', 'nothing came in 30 minutes');
 });
 

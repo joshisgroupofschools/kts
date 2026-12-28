@@ -2732,6 +2732,8 @@ var LinkPay = (function() {
     });
   }
   // Only a receipt of this parent's own child, and only for an online payment.
+  // The bank's own number for a UPI payment.
+  function utr_(row) { return /upi/i.test(String(row.mode || '')) ? String(row.bankRef || '').trim() : ''; }
   function viewReceipt_(input) {
     var phone = readToken_('session', input.session);
     if (!phone) stop_('Please enter your mobile number again.', { again: true });
@@ -2742,7 +2744,7 @@ var LinkPay = (function() {
     if (!txn || txn.isCancelled === true) stop_('This receipt was cancelled. Please call the school office.');
     var parts = {}; read(TAB_NAMES.INSTALLMENTS).forEach(function(i) { if (i.studentId === kid.id) parts[i.id] = i; });
     var date = txn.date && txn.date.getTime ? Utilities.formatDate(txn.date, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm') : String(txn.date || '');
-    return { receiptNo: String(txn.receiptNo), date: date.slice(0, 16), amount: Number(txn.amount), name: kid.name, cls: kid.cls, admission: kid.roll, easebuzzId: row.easepayid,
+    return { receiptNo: String(txn.receiptNo), date: date.slice(0, 16), amount: Number(txn.amount), name: kid.name, cls: kid.cls, admission: kid.roll, easebuzzId: row.easepayid, utr: utr_(row),
       lines: read(TAB_NAMES.PAYMENT_ALLOCATIONS).filter(function(a) { return String(a.transactionId) === String(txn.id); }).map(function(a) { var i = parts[a.installmentId] || {}, d = i.dueDate; return { fee: String(a.headName || i.headName || 'Fee'), due: d && d.getTime ? Utilities.formatDate(d, 'Asia/Kolkata', 'yyyy-MM-dd') : String(d || '').slice(0, 10), amount: Number(a.allocatedAmount) }; }) };
   }
 
@@ -2874,7 +2876,7 @@ var LinkPay = (function() {
     var view = payments.map(function(p) {
       var s = byId[p.studentId], balance = 0, receipt = records.receipts['easebuzz_' + p.id];
       (records.dues[p.studentId] || []).forEach(function(d) { balance += d[1]; });
-      return { id: p.id, easepayid: p.easepayid, state: p.state, verification: p.verification, amount: Number(p.amount), asked: Number(p.askedAmount || 0), paidAt: p.paidAt, mode: p.mode, payerName: p.payerName, payerPhone: p.payerPhone, studentId: p.studentId, name: s ? s.name : p.studentName, cls: s ? s.cls : '', admission: s ? s.roll : p.rollNo, phone: s ? s.phones[0] || '' : '', balance: money_(balance), reason: p.reason, matchedBy: p.matchedBy, twin: twins_(p, payments).length > 0, receiptNo: p.receiptNo, ref: p.attemptRef, doneBy: p.doneBy, doneAt: p.doneAt, firstSeenAt: p.firstSeenAt, alert: receipt && receipt.cancelled ? 'This receipt was cancelled.' : p.alert };
+      return { id: p.id, easepayid: p.easepayid, state: p.state, verification: p.verification, amount: Number(p.amount), asked: Number(p.askedAmount || 0), paidAt: p.paidAt, mode: p.mode, bankRef: p.bankRef, payerName: p.payerName, payerPhone: p.payerPhone, studentId: p.studentId, name: s ? s.name : p.studentName, cls: s ? s.cls : '', admission: s ? s.roll : p.rollNo, phone: s ? s.phones[0] || '' : '', balance: money_(balance), reason: p.reason, matchedBy: p.matchedBy, twin: twins_(p, payments).length > 0, receiptNo: p.receiptNo, ref: p.attemptRef, doneBy: p.doneBy, doneAt: p.doneAt, firstSeenAt: p.firstSeenAt, alert: receipt && receipt.cancelled ? 'This receipt was cancelled.' : p.alert };
     });
     var recent = function(p) { return Date.now() - Date.parse(p.doneAt || p.firstSeenAt) < 7 * DAY; };
     return {
@@ -2982,7 +2984,7 @@ var LinkPay = (function() {
     var key = 'easebuzz_' + row.id;
     var paidDay = /^\d{4}-\d\d-\d\d \d\d:\d\d/.test(row.paidAt) && row.paidAt.slice(0, 10) <= today_() ? row.paidAt.slice(0, 16) : Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm');
     var save = function(split) {
-      return JSON.parse(handleWrite_('recordPayment', { schoolId: 'KAKATIYA', schoolRole_: payload.schoolRole_, idempotencyKey: key, transaction: { id: key, receiptNo: '', studentId: student.id, studentName: student.name, studentRollNo: student.roll, studentClass: student.cls, date: paidDay, amount: Number(row.amount), paymentMode: 'Link Payment', referenceNo: row.easepayid, remarks: 'Easebuzz ID ' + row.easepayid, collectedBy: who, isCancelled: false, allocations: split } }).getContent());
+      return JSON.parse(handleWrite_('recordPayment', { schoolId: 'KAKATIYA', schoolRole_: payload.schoolRole_, idempotencyKey: key, transaction: { id: key, receiptNo: '', studentId: student.id, studentName: student.name, studentRollNo: student.roll, studentClass: student.cls, date: paidDay, amount: Number(row.amount), paymentMode: 'Link Payment', referenceNo: row.easepayid, remarks: 'Easebuzz ID ' + row.easepayid + (utr_(row) ? ', UTR ' + utr_(row) : ''), collectedBy: who, isCancelled: false, allocations: split } }).getContent());
     };
     var back = function(message, extra) { locked_(function() { var r = find_(rows_('LinkPayments'), 'id', row.id); if (r.state === 'RECEIPT_STARTED') { r.state = 'READY'; save_('LinkPayments', r); log_(who, 'RECEIPT_NOT_MADE', r.id, message); } }); stop_(message, extra); };
     // The server itself decides which fees the money goes to: oldest first.

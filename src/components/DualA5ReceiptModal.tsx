@@ -9,44 +9,41 @@ import { getKolkataToday } from '../utils/dateUtils';
 // The same rules draw the receipt on the screen and on paper. Sizes follow the
 // width of one copy, so it stays readable on a phone.
 const RECEIPT_CSS = `
-.rcpt-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 1000px; margin: 0 auto; }
-.rcpt { display: flex; flex-direction: column; min-width: 0; padding: 20px; border: 1px solid #b9c6d3; border-radius: 10px; background: #fff; color: #14243c; font-size: 12.5px; line-height: 1.4; font-variant-numeric: tabular-nums; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.rcpt * { box-sizing: border-box; }
-.rcpt-top { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 3px solid #087b59; }
-.rcpt-top h3 { margin: 0; font-size: 18px; font-weight: 800; line-height: 1.2; }
-.rcpt-top p { margin: 2px 0 0; color: #4d6480; font-size: 11.5px; }
-.rcpt-copy { text-align: right; white-space: nowrap; color: #4d6480; font-size: 11.5px; }
+.rcpt-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 0 auto; }
+.rcpt { display: flex; flex-direction: column; min-width: 0; padding: 14px 16px 12px; border: 1px solid #b9c6d3; border-radius: 6px; background: #fff; color: #14243c; font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.rcpt-pair, .rcpt, .rcpt * { box-sizing: border-box; }
+.rcpt-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 2px solid #14243c; }
+.rcpt-top h3 { margin: 0; font-size: 17px; font-weight: 800; line-height: 1.2; }
+.rcpt-top p { margin: 1px 0 0; color: #4d6480; font-size: 11px; }
+.rcpt-copy { text-align: right; white-space: nowrap; color: #4d6480; font-size: 11px; }
 .rcpt-copy b { display: block; color: #14243c; font-size: 14px; font-weight: 800; }
-.rcpt-paid { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 12px 0; padding: 10px 14px; border-radius: 8px; background: #e9f6f0; }
-.rcpt-paid b { font-size: 24px; font-weight: 800; line-height: 1.15; }
-.rcpt-paid span { flex: 1 1 150px; min-width: 0; font-size: 11.5px; }
-.rcpt-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 0 0 12px; }
-.rcpt-facts div { min-width: 0; }
-.rcpt-facts dt { color: #4d6480; font-size: 11px; }
-.rcpt-facts dd { margin: 0; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.rcpt-facts { display: grid; grid-template-columns: 1.25fr 1fr 1fr; margin: 10px 0; border: 1px solid #ccd7e2; border-radius: 5px; overflow: hidden; }
+.rcpt-facts div { min-width: 0; padding: 4px 9px 5px; border-right: 1px solid #dde6ef; border-bottom: 1px solid #dde6ef; margin: 0 -1px -1px 0; }
+.rcpt-facts .is-wide { grid-column: 1 / -1; }
+.rcpt-facts dt { color: #4d6480; font-size: 10.5px; }
+.rcpt-facts dd { margin: 0; font-size: 12.5px; font-weight: 700; overflow-wrap: anywhere; }
 .rcpt table { width: 100%; border-collapse: collapse; }
-.rcpt th { padding: 5px 6px; border-bottom: 1px solid #14243c; color: #4d6480; font-size: 11px; font-weight: 700; text-align: left; }
-.rcpt td { padding: 6px; border-bottom: 1px solid #dde6ef; vertical-align: top; }
+.rcpt th { padding: 4px 9px; border-bottom: 1px solid #b9c6d3; background: #eff4f9; color: #33506f; font-size: 11px; font-weight: 700; text-align: left; }
+.rcpt td { padding: 5px 9px; border-bottom: 1px solid #dde6ef; vertical-align: top; }
 .rcpt th:last-child, .rcpt td:last-child { text-align: right; white-space: nowrap; }
 .rcpt td:last-child { font-weight: 700; }
 .rcpt tbody td:first-child { text-transform: capitalize; }
-.rcpt tbody td:nth-child(2) { color: #4d6480; white-space: nowrap; }
-.rcpt tfoot td { border-top: 1px solid #14243c; border-bottom: 0; font-weight: 800; }
-.rcpt-left { display: grid; grid-template-columns: 1fr 1fr; margin-top: 12px; border: 1px solid #b9c6d3; border-radius: 8px; }
-.rcpt-left div { padding: 8px 12px; }
-.rcpt-left div + div { border-left: 1px solid #b9c6d3; }
-.rcpt-left span { display: block; color: #4d6480; font-size: 11px; }
-.rcpt-left b { font-size: 15px; font-weight: 800; }
-.rcpt-left .is-clear { grid-column: 1 / -1; color: #087b59; font-weight: 800; }
-.rcpt-end { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: auto; padding-top: 34px; }
+.rcpt tbody td:nth-child(2) { white-space: nowrap; }
+.rcpt tfoot td { padding-top: 6px; border-top: 1px solid #14243c; border-bottom: 1px solid #14243c; font-size: 12px; font-weight: 800; }
+.rcpt tfoot td:last-child { font-size: 17px; line-height: 1.1; }
+.rcpt tfoot small { display: block; color: #4d6480; font-size: 11px; font-weight: 600; }
+.rcpt-left { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 7px 9px; font-size: 12px; }
+.rcpt-left b { font-weight: 800; }
+.rcpt-end { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: auto; padding-top: 24px; }
 .rcpt-end p { margin: 0; color: #4d6480; font-size: 10.5px; line-height: 1.35; }
-.rcpt-sign { flex: 0 0 auto; min-width: 130px; padding-top: 4px; border-top: 1px solid #14243c; text-align: center; font-size: 11px; font-weight: 700; }
-.rcpt-void { margin: 12px 0 0; padding: 6px 12px; border: 2px solid #b3261e; border-radius: 8px; color: #b3261e; font-weight: 800; text-align: center; }
-@media screen and (max-width: 760px) { .rcpt-pair { grid-template-columns: 1fr; } .rcpt-pair .rcpt + .rcpt { display: none; } .rcpt { padding: 16px 14px; font-size: 13px; } }
+.rcpt-sign { flex: 0 0 auto; min-width: 120px; padding-top: 3px; border-top: 1px solid #14243c; text-align: center; font-size: 11px; font-weight: 700; }
+.rcpt-void { margin: 8px 0 0; padding: 4px 12px; border: 2px solid #b3261e; border-radius: 6px; color: #b3261e; font-weight: 800; text-align: center; }
+@media screen and (max-width: 760px) { .rcpt-pair { grid-template-columns: 1fr; } .rcpt-pair .rcpt + .rcpt { display: none; } .rcpt { padding: 14px 12px; } .rcpt-facts { grid-template-columns: 1fr 1fr; } .rcpt-facts div:first-child, .rcpt-facts div:nth-child(6) { grid-column: 1 / -1; } }
 @media print {
   @page { size: A4 landscape; margin: 0; }
-  .rcpt-pair { width: 297mm; height: 209mm; max-width: none; margin: 0; padding: 8mm; gap: 10mm; }
-  .rcpt { height: 193mm; padding: 6mm; overflow: hidden; break-inside: avoid; }
+  .rcpt-pair { width: 297mm; height: 209mm; max-width: none; align-items: start; margin: 0; padding: 8mm; gap: 10mm; }
+  .rcpt { min-height: 110mm; max-height: 193mm; padding: 6mm; font-size: 13px; overflow: hidden; break-inside: avoid; }
+  .rcpt-facts { margin: 14px 0; } .rcpt-facts div { padding: 6px 9px; } .rcpt-facts dd { font-size: 13.5px; } .rcpt td { padding: 7px 9px; } .rcpt-left { padding: 10px 9px; font-size: 13px; } .rcpt-end { padding-top: 48px; }
 }`;
 
 interface DualA5ReceiptModalProps {
@@ -85,7 +82,9 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
   const reference = String(transaction.referenceNo || ''), digits = /^(Commitment|Rct)/.test(reference) ? '' : reference.replace(/\D/g, '');
   // Older receipts have the ID only in the note.
   const easebuzzId = (`${reference} ${transaction.remarks || ''}`.toUpperCase().match(/\bE\d[A-Z0-9]{7,}\b/) || [''])[0];
-  const paidBy = cash > 0 && online > 0 ? `Cash ${money(cash)} + UPI ${money(online)}` : transaction.paymentMode === 'UPI' ? `UPI${digits.length >= 5 ? ` (ending ${digits.slice(-5)})` : ''}` : transaction.paymentMode === 'Link Payment' ? `Online${easebuzzId ? `, Easebuzz ID ${easebuzzId}` : ''}` : transaction.paymentMode;
+  const paidBy = cash > 0 && online > 0 ? `Cash ${money(cash)} + UPI ${money(online)}` : transaction.paymentMode === 'UPI' ? `UPI${digits.length >= 5 ? ` (ending ${digits.slice(-5)})` : ''}` : transaction.paymentMode === 'Link Payment' ? 'Online' : transaction.paymentMode;
+  const remarks = transaction.paymentMode === 'Link Payment' && easebuzzId && !String(transaction.remarks || '').toUpperCase().includes(easebuzzId) ? [`Easebuzz ID ${easebuzzId}`, transaction.remarks].filter(Boolean).join(', ') : transaction.remarks;
+  const facts: [string, React.ReactNode][] = [['Student', transaction.studentName], ['Class', transaction.studentClass], ['Admission no', transaction.studentRollNo || '-'], ['Receipt no', transaction.receiptNo], ['Date', formatDate(transaction.date)], ['Paid by', paidBy]];
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopImmediatePropagation(); onClose(); } };
@@ -138,9 +137,9 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
         <div className="rcpt-copy"><b>Fee receipt</b>{name}</div>
       </header>
       {transaction.isCancelled && <div className="rcpt-void">CANCELLED</div>}
-      <div className="rcpt-paid"><b>{money(transaction.amount)}</b><span>{numberToWords(transaction.amount)}</span></div>
       <dl className="rcpt-facts">
-        {[['Student', transaction.studentName], ['Class', [transaction.studentClass, transaction.studentRollNo && `Roll no ${transaction.studentRollNo}`].filter(Boolean).join(' · ')], ['Receipt no', transaction.receiptNo], ['Paid on', formatDate(transaction.date)], ['Paid by', paidBy], ...(transaction.remarks && !(transaction.paymentMode === 'Link Payment' && easebuzzId) ? [['Note', transaction.remarks]] : [])].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        {remarks && <div className="is-wide"><dt>Remarks</dt><dd>{remarks}</dd></div>}
       </dl>
       <table>
         <thead><tr><th>Paid for</th><th>Due date</th><th>Amount</th></tr></thead>
@@ -148,12 +147,12 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
           {allocations.map((item, index) => <tr key={index}><td>{getInstallmentDisplayName(item.headName, item.installmentNumber, item.totalInstallments, item.dueDate).toLowerCase()}</td><td>{formatDate(item.dueDate)}</td><td>{money(item.allocatedAmount)}</td></tr>)}
           {notNamed > 0.01 && <tr><td style={{ textTransform: 'none' }}>Fees (month not written on the old receipt)</td><td>–</td><td>{money(notNamed)}</td></tr>}
         </tbody>
-        <tfoot><tr><td colSpan={2}>Total received</td><td>{money(transaction.amount)}</td></tr></tfoot>
+        <tfoot><tr><td colSpan={2}>Total received<small>{numberToWords(transaction.amount)}</small></td><td>{money(transaction.amount)}</td></tr></tfoot>
       </table>
       <div className="rcpt-left">
-        {yearBalance <= 0 ? <div className="is-clear">Full year fees are paid. Nothing is left to pay.</div> : <>
-          <div><span>{nextDate ? `${nextDate < today ? 'Was due on' : 'Next payment by'} ${formatDate(nextDate)}` : 'Next payment'}</span><b>{money(nextAmount)}</b></div>
-          <div><span>Left for the full year</span><b>{money(yearBalance)}</b></div>
+        {yearBalance <= 0 ? <b>Full year fees are paid. Nothing is left to pay.</b> : <>
+          <span>{nextDate ? `${nextDate < today ? 'Was due on' : 'Next payment by'} ${formatDate(nextDate)}` : 'Next payment'}: <b>{money(nextAmount)}</b></span>
+          <span>Left for the full year: <b>{money(yearBalance)}</b></span>
         </>}
       </div>
       <footer className="rcpt-end">
@@ -166,23 +165,23 @@ export const DualA5ReceiptModal: React.FC<DualA5ReceiptModalProps> = ({
   return (
     <div
       id="modal-dual-a5-receipt"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-3"
     >
-      <div className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-2xl shadow-2xl max-w-5xl w-full overflow-hidden my-4 print:border-none print:shadow-none print:m-0 print:p-0 print:max-w-none">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6 print:hidden">
-          <div className="min-w-0">
-            <h2 className="truncate text-lg font-bold text-slate-900">Receipt {transaction.receiptNo}</h2>
-            <p className="truncate text-sm text-slate-500">{transaction.studentName} · {transaction.studentClass} · {transaction.studentRollNo}</p>
+      <div role="dialog" aria-modal="true" aria-label={`Receipt ${transaction.receiptNo}`} className="flex max-h-[96dvh] w-full max-w-[1060px] flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-h-full sm:rounded-2xl">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-2 print:hidden">
+          <div className="min-w-0 sm:flex sm:items-baseline sm:gap-3">
+            <h2 className="truncate text-base font-extrabold text-slate-900">Receipt {transaction.receiptNo}</h2>
+            <p className="truncate text-sm text-slate-500">{transaction.studentName}, {transaction.studentClass}</p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button id="btn-print-dual-receipt" type="button" onClick={handlePrint} title="Prints the parent and office copies on one page" className={`${primaryButton} inline-flex items-center gap-2`}><Printer className="h-4 w-4" />Print</button>
             <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"><X className="h-5 w-5" /></button>
           </div>
         </div>
 
-        <div className="bg-slate-100 p-3 sm:p-5 print:bg-white print:p-0">
+        <div className="min-h-0 flex-1 overflow-y-auto bg-slate-100 p-3 print:bg-white print:p-0">
           <div ref={receiptPrintRef} id="printable-receipt-area" className="rcpt-pair">{copy('Parent copy')}{copy('Office copy')}</div>
-          <p className="mt-3 text-center text-sm text-slate-600 md:hidden print:hidden">Print gives the parent copy and the office copy on one page.</p>
+          <p className="mt-2 text-center text-sm text-slate-600 md:hidden print:hidden">Print gives the parent copy and the office copy on one page.</p>
         </div>
 
         <style>{`${RECEIPT_CSS}

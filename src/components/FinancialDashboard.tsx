@@ -103,13 +103,13 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({ analytic
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map(([label, value, note, edge]) => (
           <div key={label} className="work-card" style={{ '--edge': edge } as React.CSSProperties}><strong>{label}</strong><b className="block">{value}</b><small>{note}</small></div>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel title="By fee type">
           <div className="overflow-x-auto"><table className="w-full min-w-[540px] text-sm">
             <thead><tr className="border-y border-slate-200 bg-slate-50 text-xs text-slate-600"><th className="px-4 py-2.5 text-left font-bold sm:px-5">Fee</th>{['Agreed', 'Received', 'Balance', 'Due now'].map((label) => <th key={label} className="px-4 py-2.5 text-right font-bold sm:px-5">{label}</th>)}</tr></thead>
