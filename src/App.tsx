@@ -788,6 +788,8 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
       if (!studentId || !studentSummaries[studentId]) { tellEdunidhi('closed', 'This student was not found in the fee records. Please update and try again.'); return; }
       setSelectedStudentId(studentId);
     }
+    // The same form may still be open from a tap that was closed while waiting.
+    if (formOnly && activeModal === form) tellEdunidhi('shown');
     setFormOnly(true);
     setActiveModal(form);
   }, [embedRequest, isOnline, isSyncing, isInitialLoading, activeModal, students, studentSummaries]);
