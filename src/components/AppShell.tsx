@@ -63,7 +63,6 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
       { key: 'backup', label: 'Save a backup file', icon: Download, onClick: props.onBackup },
       { key: 'restore', label: 'Restore from backup', icon: Upload, file: props.onRestore },
     ] : []),
-    ...(EMBEDDED ? [{ key: 'signin', label: 'Use another passcode', icon: LogOut, onClick: onLogout }] : []),
     { key: 'help', label: 'Help', icon: HelpCircle, onClick: props.onHelp },
   ];
   const menuRef = useRef<HTMLDivElement>(null);

@@ -4,7 +4,8 @@ export type SchoolId = 'KAKATIYA' | 'SRI_GAYATRI';
 export type AccessRole = 'STAFF' | 'MANAGEMENT' | 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL';
 export interface Session { schoolId: SchoolId; role: AccessRole; token: string }
 
-// Inside Edunidhi only Sri Gayatri opens, with its own sign-in.
+// Inside Edunidhi only Sri Gayatri opens. Edunidhi puts the sign-in here before
+// it opens this page, so nobody types a second passcode.
 const SESSION_KEY = EMBEDDED ? 'kts_session_edunidhi' : 'kts_session';
 const SCHOOL_KEY = 'sfc_active_school';
 export const SIGN_IN_AGAIN_EVENT = 'kts-sign-in-again';

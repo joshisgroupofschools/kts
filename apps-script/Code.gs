@@ -84,6 +84,7 @@ function handleRequest_(action, payload) {
     var schoolId = configureSchool(payload);
     if (action === 'healthCheck') return createJsonResponse({ success: true, message: 'Google Sheets Apps Script API is operational.', schoolId: schoolId, revision: getRevision(), serverTime: new Date().toISOString() });
     if (action === 'getEdunidhiFollowupSnapshot') return getEdunidhiFollowupSnapshot_(payload);
+    if (action === 'openEdunidhiSession') return openEdunidhiSession_(payload);
     if (action === 'login') return loginHandler_(payload);
     if (action === 'ownerControl') return ownerControlHandler_(payload);
 
@@ -239,6 +240,16 @@ function principalMayChange_(ss, action, payload) {
 
 // Ten wrong passcodes stop new attempts for fifteen minutes. A computer that
 // signed in before has its own count, so a stranger cannot lock the office out.
+// Edunidhi has already checked its own passcode, so its server can open Sri
+// Gayatri for that person. Only these two roles, and never Kakatiya.
+function openEdunidhiSession_(payload) {
+  var supplied = String(payload.accessToken || ''), role = String(payload.role || '');
+  if (supplied.length < 32 || !sameText_(sha256_(supplied), EDUNIDHI_EXPORT_KEY_SHA256) || ACTIVE_SCHOOL_ID !== 'SRI_GAYATRI' || ['MANAGEMENT_EDIT', 'PRINCIPAL'].indexOf(role) < 0) return failure_('Edunidhi sign-in denied.');
+  var config = accessConfig_(), user = accessUser_(config, 'SRI_GAYATRI', role);
+  if (!config.secret || !user) return failure_('Sign-in is not set up yet.');
+  return createJsonResponse({ success: true, data: { schoolId: user.school, role: user.role, sessionToken: sessionToken_(config, user) }, serverTime: new Date().toISOString() });
+}
+
 function loginHandler_(payload) {
   var config = accessConfig_(), pin = String(payload.pin || ''), known = String(payload.deviceToken || '').split('.');
   if (!config.secret || !(config.users || []).length) return failure_('Sign-in is not set up yet.');

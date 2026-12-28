@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Lock } from 'lucide-react';
 import { DEFAULT_SCRIPT_WEBAPP_URL } from '../config';
 import { signInRepo } from '../services/googleSheetsRepository';
-import { EMBEDDED } from '../services/embed';
+import { tellEdunidhi } from '../services/embed';
 import { getLastSchool, isManagement, saveSession, type SchoolId, type Session } from '../services/session';
 
 const SCHOOLS: { id: SchoolId; name: string; place: string }[] = [
@@ -79,10 +79,10 @@ export const SignInPage: React.FC<{ message?: string; onSignedIn: (session: Sess
       <div className="w-full max-w-[440px]">
         <div className="rounded-[20px] border border-slate-200 bg-white p-6 shadow-[0_18px_50px_rgba(20,60,50,0.10)]">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700"><Lock className="h-5 w-5" /></div>
-          <h1 className="mt-4 text-center text-[22px] font-extrabold tracking-tight text-slate-900">{EMBEDDED ? 'Sri Gayatri School' : 'KTS SCHOOL FEES'}</h1>
-          <p className="mb-4 mt-2 text-center text-sm text-slate-500">{EMBEDDED ? 'Fees and accounts. Use the Sri Gayatri fees passcode.' : 'Choose your school'}</p>
+          <h1 className="mt-4 text-center text-[22px] font-extrabold tracking-tight text-slate-900">KTS SCHOOL FEES</h1>
+          <p className="mb-4 mt-2 text-center text-sm text-slate-500">Choose your school</p>
           {message && <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-sm font-semibold text-amber-900">{message}</p>}
-          {!EMBEDDED && <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="School">
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="School">
             {SCHOOLS.map((item) => (
               <button key={item.id} type="button" role="radio" aria-checked={school === item.id} onClick={(event) => { event.currentTarget.blur(); setSchool(item.id); }}
                 className={`cursor-pointer rounded-xl border-2 px-3 py-2.5 text-left transition-colors ${school === item.id ? 'border-emerald-700 bg-emerald-50' : 'border-slate-200 hover:border-slate-300'}`}>
@@ -90,7 +90,7 @@ export const SignInPage: React.FC<{ message?: string; onSignedIn: (session: Sess
                 <span className="block text-xs text-slate-500">{item.place}</span>
               </button>
             ))}
-          </div>}
+          </div>
           <div className="mt-3">
             <PinPad resetKey={school} onComplete={async (pin) => {
               const session = await signInRepo(DEFAULT_SCRIPT_WEBAPP_URL, school, pin);
@@ -102,6 +102,12 @@ export const SignInPage: React.FC<{ message?: string; onSignedIn: (session: Sess
       </div>
     </main>
   );
+};
+
+/** Inside Edunidhi there is no passcode page: Edunidhi is asked for a new sign-in. */
+export const EdunidhiSignIn: React.FC = () => {
+  useEffect(() => { tellEdunidhi('signin'); }, []);
+  return <main className="flex min-h-screen items-center justify-center p-4 text-base font-semibold text-slate-500"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Opening…</main>;
 };
 
 /** Kakatiya reports need the management passcode when staff are signed in. */

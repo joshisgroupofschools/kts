@@ -95,7 +95,7 @@ import {
 import type { NewStudent } from './components/AddStudentModal';
 import type { StudentListFilters } from './components/MasterStudentTable';
 import { AppShell } from './components/AppShell';
-import { ManagementGate, SignInPage } from './components/SignIn';
+import { EdunidhiSignIn, ManagementGate, SignInPage } from './components/SignIn';
 import { getDuplicateReceiptGroups } from './utils/receiptAudit';
 import { assertCurrentSchoolData } from './utils/writeFreshness';
 import { getVerifiedCachedRevision, parseBackendRevision } from './utils/syncRevision';
@@ -1091,6 +1091,7 @@ export default function App() {
   }, []);
   // The saved copies are kept per school, so changing the school reloads the page.
   const [schoolOfPage] = useState(getLastSchool);
+  if (!session && EMBEDDED) return <EdunidhiSignIn />;
   if (!session) return <SignInPage message={message} onSignedIn={(next) => { if (next.schoolId !== schoolOfPage) window.location.reload(); else { setMessage(''); setSession(next); } }} />;
   return <AppWorkspace key={session.schoolId} session={session} onSession={(next) => { saveSession(next); setSession(next); }} onLogout={() => { clearSession(); setMessage(''); setSession(null); }} />;
 }
