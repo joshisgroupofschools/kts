@@ -249,8 +249,8 @@ function principalMayChange_(ss, action, payload) {
 // Ten wrong passcodes stop new attempts for fifteen minutes. A computer that
 // signed in before has its own count, so a stranger cannot lock the office out.
 // Edunidhi has already checked its own passcode, so its server can open the
-// school for that person. Kakatiya opens for management only.
-var EDUNIDHI_ROLES = { SRI_GAYATRI: ['MANAGEMENT_EDIT', 'PRINCIPAL'], KAKATIYA: ['MANAGEMENT'] };
+// school for that person. Kakatiya's own login opens it as the accountant.
+var EDUNIDHI_ROLES = { SRI_GAYATRI: ['MANAGEMENT_EDIT', 'PRINCIPAL'], KAKATIYA: ['MANAGEMENT', 'STAFF'] };
 function openEdunidhiSession_(payload) {
   var supplied = String(payload.accessToken || ''), role = String(payload.role || '');
   if (supplied.length < 32 || !sameText_(sha256_(supplied), EDUNIDHI_EXPORT_KEY_SHA256) || EDUNIDHI_ROLES[ACTIVE_SCHOOL_ID].indexOf(role) < 0) return failure_('Edunidhi sign-in denied.');
