@@ -204,10 +204,17 @@ assert.equal(finance('cancelGayatriFinanceEntry', { entryId: 'x3', reason: 'Test
 assert.equal(finance('updateGayatriFinanceEntry', { entry: { ...entry, id: 'x3' } }).success, false, 'an investor record cannot be turned into an expense');
 // Edunidhi's own login opens Sri Gayatri without a second passcode.
 const fromEdunidhi = (payload: any) => post('openEdunidhiSession', { schoolId: 'SRI_GAYATRI', accessToken: exportKey, role: 'MANAGEMENT_EDIT', ...payload });
-for (const refused of [{ accessToken: 'x'.repeat(64) }, { accessToken: '' }, { schoolId: 'KAKATIYA' }, { schoolId: 'KAKATIYA', role: 'STAFF' }, { role: 'MANAGEMENT' }, { role: 'MANAGEMENT_VIEW' }, { role: '' }]) assert.equal(fromEdunidhi(refused).success, false);
+for (const refused of [{ accessToken: 'x'.repeat(64) }, { accessToken: '' }, { schoolId: 'KAKATIYA' }, { schoolId: 'KAKATIYA', role: 'PRINCIPAL' }, { role: 'STAFF' }, { role: 'MANAGEMENT' }, { role: 'MANAGEMENT_VIEW' }, { role: '' }]) assert.equal(fromEdunidhi(refused).success, false);
 const kakatiya = fromEdunidhi({ schoolId: 'KAKATIYA', role: 'MANAGEMENT' }).data;
 assert.deepEqual([kakatiya.schoolId, kakatiya.role], ['KAKATIYA', 'MANAGEMENT']);
 assert.equal(post('getBootstrapData', { sessionToken: kakatiya.sessionToken }).success, true);
+// Kakatiya's own Edunidhi login is the accountant: fees yes, passcodes no.
+const accountant = fromEdunidhi({ schoolId: 'KAKATIYA', role: 'STAFF' }).data;
+assert.deepEqual([accountant.schoolId, accountant.role], ['KAKATIYA', 'STAFF']);
+assert.equal(post('getBootstrapData', { sessionToken: accountant.sessionToken }).success, true);
+assert.doesNotMatch(String(post('recordPayment', { sessionToken: accountant.sessionToken }).error || ''), /sign.?in/i);
+assert.equal(post('changePasscode', { sessionToken: accountant.sessionToken, role: 'STAFF', newPin: '5555' }).success, false);
+assert.equal(post('getBootstrapData', { schoolId: 'SRI_GAYATRI', sessionToken: accountant.sessionToken }).authRequired, true);
 assert.equal(post('getBootstrapData', { schoolId: 'SRI_GAYATRI', sessionToken: kakatiya.sessionToken }).authRequired, true, 'one school never opens the other');
 const opened1 = fromEdunidhi({}).data, opened2 = fromEdunidhi({ role: 'PRINCIPAL' }).data;
 assert.deepEqual([opened1.schoolId, opened1.role, opened2.role], ['SRI_GAYATRI', 'MANAGEMENT_EDIT', 'PRINCIPAL']);
