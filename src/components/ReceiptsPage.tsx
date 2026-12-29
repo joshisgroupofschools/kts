@@ -30,7 +30,7 @@ const ID_CARD_LIMIT = 1000;
 function confirmationText(tx: PaymentTransaction, balance: number, balanceDate: string): string {
   const lines = [`Dear Parent, we have received a fee payment of ₹${Number(tx.amount || 0).toLocaleString('en-IN')} for ${tx.studentName} (${tx.studentClass}).`, '', `Receipt No.: ${tx.receiptNo}`, `Payment Mode: ${tx.paymentMode}`];
   if (tx.paymentMode === 'UPI' && tx.referenceNo) lines.push(`UPI reference (last 5 digits): ${tx.referenceNo}`);
-  lines.push(`Balance Due till ${formatDate(balanceDate)}: ₹${Number(balance || 0).toLocaleString('en-IN')}`, '', 'Thank you.');
+  lines.push(`Balance Due till ${formatDate(balanceDate)}: ₹${Number(balance || 0).toLocaleString('en-IN')}`);
   return lines.join('\n');
 }
 
