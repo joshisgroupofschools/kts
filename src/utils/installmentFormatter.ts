@@ -117,7 +117,7 @@ export function formatWhatsAppReminderMessage(
     : permissionDate < asOfDate
       ? `You requested to pay by ${formattedPermissionDate}, and that date has passed. Kindly clear the pending amount as soon as possible.`
       : `On your request, you can clear the amount by ${formattedPermissionDate}.`;
-  const message = `Dear Parent, ${rupee}${totalSum.toLocaleString('en-IN')}${pendingSinceLine} for *${student.name.toUpperCase()} (${studentClass})* at *${schoolName}*.\n\nTotal pending balance: ${rupee}${totalBalance.toLocaleString('en-IN')}.${permissionLine ? `\n${permissionLine}` : ''}\n\nThank you.`;
+  const message = `Dear Parent, ${rupee}${totalSum.toLocaleString('en-IN')}${pendingSinceLine} for *${student.name.toUpperCase()} (${studentClass})* at *${schoolName}*.\n\nTotal pending balance: ${rupee}${totalBalance.toLocaleString('en-IN')}.${permissionLine ? `\n${permissionLine}` : ''}`;
   return { message, totalSum, totalBalance, hasDue: true };
 }
 export function normalizePhoneNumber(phone?: string): string {
@@ -128,7 +128,7 @@ export function normalizePhoneNumber(phone?: string): string {
 }
 
 export function toSmsText(message: string): string {
-  return message.replace(/\*/g, '').trim();
+  return message.replace(/\*/g, '').replace(/\u20b9\s*/g, 'Rs.').trim();
 }
 
 export function getSmsHref(phone: string | undefined, message: string): string | null {
