@@ -126,6 +126,18 @@ test('a dispute: both parents see it, nobody pays twice, and the office decides 
   assert.equal(w.tab('Transactions').length, n + 1); assert.equal(w.balance('s1'), 10000); assert.equal(w.open().data.children[0].dispute, null);
 });
 
+test('money that comes after "Not received" is never called missing, and a late proof brings the UTR', () => {
+  const w = makeWorld(), a = w.start('9000000001', '101', 's1'), t = w.locked(a); w.dispute(a);
+  assert.equal(w.office('linkClose', { ref: a.ref, why: 'Not in Easebuzz' }).success, true); assert.equal(w.list().missed.length, 1);
+  w.form('webhook', t); assert.deepEqual([w.list().missed.length, w.list().ready.length], [0, 1], 'the parent is not told it is missing');
+  const b = w.start('9000000001', '101', 's2'), u = w.locked(b); w.dispute(b); w.form('webhook', u);
+  assert.match(w.office('linkClose', { ref: b.ref, why: 'Not in Easebuzz' }).error, /now confirmed/); assert.equal(w.list().ready.length, 2);
+  const x = makeWorld(), c = x.start('9000000001', '101', 's1'), v = x.locked(c); x.dispute(c);
+  assert.equal(x.office('linkCheck', { ref: c.ref, amount: 8000, sawSuccess: true, easebuzzId: v.easepayid, paidAt: `${istDay()} 00:01` }).success, true);
+  x.answers([{ ...v, ref: c.ref, found: true, mode: 'UPI', bank_ref_num: '012345678901' }]);
+  assert.deepEqual([x.tab('LinkPayments').length, x.ack(x.list().ready[0]).data.transaction.remarks], [1, `Easebuzz ID ${v.easepayid}, UTR 012345678901`]);
+});
+
 test('the parent opens the receipt only after the office made it, and only their own', () => {
   const w = makeWorld(), a = w.start('9000000001', '101', 's1'); w.form('success', w.locked(a)); const s = w.open().data, see = (session, studentId = 's1') => w.send({ action: 'viewReceipt', session, studentId, ref: a.ref });
   assert.equal(s.children[0].payments[0].state, 'RECEIVED'); assert.equal(see(s.session).success, false);
