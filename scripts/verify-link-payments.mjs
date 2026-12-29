@@ -10,15 +10,16 @@ const sha = (kind, text) => crypto.createHash(kind).update(text).digest('hex');
 const LINK = 'e'.repeat(48), KEY = 'PRETENDKEY', SALT = 'PRETENDSALT', OWNER = 'o'.repeat(64);
 const istDay = (shift = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + shift * 86400000));
 
-function makeWorld({ keys = true, on = true } = {}) {
+function makeWorld({ keys = true, on = true, school = 'KAKATIYA' } = {}) {
+  const sg = school === 'SRI_GAYATRI';
   const app = googleApp({
     file: fileURLToPath(new URL('../apps-script/Code.gs', import.meta.url)),
     change: (s) => { assert.doesNotMatch(s, /UrlFetchApp|ScriptApp|MailApp|DriveApp/, 'a new Google permission would stop the software'); return s.replace(/OWNER_KEY_SHA256 = '[a-f0-9]{64}'/, `OWNER_KEY_SHA256 = '${sha('sha256', OWNER)}'`).replace(/EDUNIDHI_EXPORT_KEY_SHA256 = '[a-f0-9]{64}'/, `EDUNIDHI_EXPORT_KEY_SHA256 = '${sha('sha256', LINK)}'`); },
   });
-  const send = (body) => JSON.parse(app.context.doPost({ parameter: {}, postData: { contents: JSON.stringify({ schoolId: 'KAKATIYA', ...body }) } }).getContent());
-  app.context.configureSchool({ schoolId: 'KAKATIYA' }); app.context.ensureTabsExist(app.book);
-  const tab = (name) => { const s = app.book.getSheetByName(name); return s ? s.rows.slice(1).map((r) => Object.fromEntries(s.rows[0].map((h, i) => [h, typeof r[i] === 'string' ? r[i].replace(/^'/, '') : r[i]]))) : []; };
-  const add = (name, items) => { const s = app.book.getSheetByName(name), heads = s.rows[0]; items.forEach((i) => s.appendRow(heads.map((h) => i[h] ?? ''))); };
+  const send = (body) => JSON.parse(app.context.doPost({ parameter: {}, postData: { contents: JSON.stringify({ schoolId: school, ...body }) } }).getContent());
+  app.context.configureSchool({ schoolId: school }); app.context.ensureTabsExist(app.book);
+  const tab = (name) => { const s = app.book.getSheetByName((sg ? 'SG_' : '') + name); return s ? s.rows.slice(1).map((r) => Object.fromEntries(s.rows[0].map((h, i) => [h, typeof r[i] === 'string' ? r[i].replace(/^'/, '') : r[i]]))) : []; };
+  const add = (name, items) => { const s = app.book.getSheetByName((sg ? 'SG_' : '') + name), heads = s.rows[0]; items.forEach((i) => s.appendRow(heads.map((h) => i[h] ?? ''))); };
   const kids = [['s1', '101', 'Aarav Sample', '9000000001', '9000000009'], ['s2', '102', 'Anaya Sample', '9000000001', ''], ['s3', '103', 'Vihaan Example', '9000000002', ''], ['s5', '105', 'Left Example', '9000000004', '']];
   add('Students', kids.map(([id, rollNo, name, phone, altPhone]) => ({ id, rollNo, name, className: 'Class 5', section: 'A', phone, altPhone, isActive: id !== 's5' })));
   const dates = [-70, -20, 25, 55];
@@ -27,7 +28,7 @@ function makeWorld({ keys = true, on = true } = {}) {
   assert.equal(send({ action: 'ownerControl', proof: OWNER, command: 'setPasscodes', passcodes: [{ school: 'KAKATIYA', role: 'STAFF', pin: '1001' }, { school: 'KAKATIYA', role: 'MANAGEMENT', pin: '1002' }, { school: 'SRI_GAYATRI', role: 'MANAGEMENT_EDIT', pin: '1003' }, { school: 'SRI_GAYATRI', role: 'MANAGEMENT_VIEW', pin: '1004' }, { school: 'SRI_GAYATRI', role: 'PRINCIPAL', pin: '1005' }] }).success, true);
   assert.equal(send({ action: 'ownerControl', proof: OWNER, command: 'require', required: true }).success, true);
   const w = { app, send, tab, form: (r, fields) => app.context.doPost({ parameter: { ...(r ? { r } : {}), ...fields }, postData: { contents: 'x=1' } }) };
-  w.staff = send({ action: 'login', pin: '1001' }).data.sessionToken; w.boss = send({ action: 'login', pin: '1002' }).data.sessionToken;
+  w.staff = send({ action: 'login', pin: sg ? '1005' : '1001' }).data.sessionToken; w.boss = send({ action: 'login', pin: sg ? '1003' : '1002' }).data.sessionToken;
   w.office = (action, body = {}, sessionToken = w.staff) => send({ action, sessionToken, ...body });
   w.open = (phone = '9000000001') => send({ action: 'findChildren', phone });
   w.start = (phone, _admission, studentId, kind = 'DUE') => { const f = w.open(phone).data, c = f.children.find((x) => x.id === studentId); return { session: f.session, ...send({ action: 'startPayment', session: f.session, studentId, kind, amount: kind === 'DUE' ? c.fees.due : c.fees.year }).data }; };
@@ -42,7 +43,8 @@ function makeWorld({ keys = true, on = true } = {}) {
   w.ack = (p, extra = {}) => w.office('linkAcknowledge', { id: p.id, amount: p.amount, studentId: p.studentId, ...extra });
   w.balance = (id) => tab('Installments').filter((r) => r.studentId === id).reduce((sum, r) => sum + Number(r.balanceAmount), 0);
   w.list = () => w.office('linkList').data;
-  if (keys) assert.equal(w.office('linkSettings', { key: KEY, salt: SALT }, w.boss).success, true);
+  if (keys && sg) { app.context.PropertiesService.getScriptProperties().setProperty('LINKPAY_KEY', KEY); app.context.PropertiesService.getScriptProperties().setProperty('LINKPAY_SALT', SALT); }
+  else if (keys) assert.equal(w.office('linkSettings', { key: KEY, salt: SALT }, w.boss).success, true);
   if (on) assert.equal(w.office('linkSettings', { on: true }, w.boss).success, true);
   return w;
 }
@@ -66,7 +68,7 @@ test('only the mobile number is asked, and it shows only name, class and fees', 
   assert.deepEqual(f.children.map((c) => [c.name, c.fees.due, c.fees.year]), [['Aarav Sample', 8000, 18000], ['Anaya Sample', 8000, 18000]]);
   assert.deepEqual(Object.keys(f.children[0]).sort(), ['cls', 'dispute', 'fees', 'id', 'name', 'open', 'payments', 'waitingSince']); assert.equal(/"(101|102)"|9000000009/.test(JSON.stringify(f)), false, 'no admission number, no other number');
   assert.equal(w.open('9000000004').success, false, 'a child who left is not shown'); assert.equal(w.open('12345').success, false);
-  assert.equal(w.send({ action: 'findChildren', schoolId: 'SRI_GAYATRI', phone: '9000000002' }).authRequired, true, 'Kakatiya only');
+  assert.equal(w.send({ action: 'findChildren', schoolId: 'SRI_GAYATRI', phone: '9000000002' }).closed, true, 'Sri Gayatri has its own switch');
   assert.equal(w.send({ action: 'startPayment', session: f.session, studentId: 's3', kind: 'DUE', amount: 5000 }).success, false, 'another family');
   assert.equal(w.send({ action: 'startPayment', session: f.session, studentId: 's1', kind: 'DUE', amount: 1 }).success, false, 'changed amount');
   assert.equal(w.send({ action: 'startPayment', session: f.session.replace('9000000001', '9000000002'), studentId: 's3', kind: 'DUE', amount: 5000 }).again, true, 'a changed session');
@@ -231,4 +233,28 @@ test('only a Kakatiya sign-in opens the office part, and links cannot change any
 test('zeros, dates and odd text survive the sheet', () => {
   const w = makeWorld(), t = w.pay(w.start('9000000001', '101', 's1').url, { firstname: '=HYPERLINK("x")<script>', bank_ref_num: '00012345' }); w.form('success', t);
   const row = w.tab('LinkPayments')[0]; assert.equal(typeof row.paidAt, 'string'); assert.equal(row.bankRef, '00012345'); assert.equal(/^=|</.test(row.payerName), false);
+});
+
+test('Sri Gayatri: its own codes, tabs, switch and receipts; the principal makes the receipt', () => {
+  const w = makeWorld({ school: 'SRI_GAYATRI', on: false });
+  assert.equal(w.open().closed, true, 'starts closed'); assert.equal(w.office('linkSettings', { on: true }).success, false, 'not the principal');
+  assert.match(w.office('linkSettings', { key: KEY, salt: SALT }, w.boss).error, /one key/); assert.equal(w.office('linkSettings', { on: true }, w.boss).data.on, true);
+  assert.equal(w.send({ action: 'findChildren', schoolId: 'KAKATIYA', phone: '9000000001' }).closed, true, 'Kakatiya has its own switch');
+  const a = w.start('9000000001', '', 's1'); assert.match(a.ref, /^SGS[2-9A-HJ-NP-Z]{6}$/); assert.equal(w.app.book.getSheetByName('LinkAttempts'), null, 'nothing in the Kakatiya tabs');
+  assert.equal(w.pending()[0].ref, a.ref); assert.equal(w.send({ action: 'linkPending', schoolId: 'KAKATIYA', accessToken: LINK }).data.ask.length, 0);
+  const t = w.locked(a), page = w.form('success', t).body; assert.match(page, /Sri Gayatri School/); assert.match(page, /pay\/\?school=gayatri/); assert.doesNotMatch(page, /Kakatiya/); w.form('webhook', t);
+  const p = w.list().ready; assert.equal(p.length, 1); assert.match(w.list().portal, /school=gayatri$/); assert.equal(w.tab('Transactions').length, 1, 'no automatic receipt');
+  const made = w.ack(p[0]).data; assert.equal(w.ack(p[0]).data.receiptNo, made.receiptNo); assert.match(made.receiptNo, /^SGS-/); assert.equal(w.tab('Transactions').length, 2); assert.equal(w.balance('s1'), 10000);
+  assert.deepEqual([made.transaction.paymentMode, made.transaction.collectedBy, made.transaction.referenceNo], ['Link Payment', 'Principal', t.easepayid]);
+  assert.equal((w.tab('FinanceEntries') || []).filter((e) => e.entryType === 'SCHOOL_HANDOVER').length, 0, 'money in the Easebuzz bank account is not written as given to an investor');
+  assert.equal(w.open().data.children[0].payments[0].state, 'RECEIPT');
+  const view = w.send({ action: 'login', pin: '1004' }).data.sessionToken; assert.equal(w.office('linkList', {}, view).success, false, 'the view-only sign-in stays out');
+});
+
+test('Sri Gayatri: answers from Easebuzz, and a session of one school is no use in the other', () => {
+  const w = makeWorld({ school: 'SRI_GAYATRI' }), a = w.start('9000000001', '', 's1');
+  assert.equal(w.answers([{ ref: a.ref, found: true, txnid: a.ref, status: 'success', amount: '8000.0', easepayid: 'E26SGS1', mode: 'UPI', bank_ref_num: '012345678901' }]).states[a.ref], 'RECEIVED');
+  assert.equal(w.ack(w.list().ready[0]).data.transaction.remarks, 'Easebuzz ID E26SGS1, UTR 012345678901');
+  w.app.context.PropertiesService.getScriptProperties().setProperty('LINKPAY_ON', 'yes');
+  assert.equal(w.send({ action: 'startPayment', schoolId: 'KAKATIYA', session: a.session, studentId: 's1', kind: 'DUE', amount: 8000 }).again, true);
 });

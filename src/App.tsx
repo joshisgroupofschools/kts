@@ -188,7 +188,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   const [reportPart, setReportPart] = useState<'fees' | 'collections' | 'accounts'>('fees');
   const handleSetCurrentView = (view: AppView) => {
     if (activeSchoolId === 'SRI_GAYATRI') {
-      const allowedViews: AppView[] = ['LEDGER', 'RECEIPTS', 'ANALYTICS', 'FLAGGED_RECEIPTS', 'SRI_GAYATRI_FINANCE', 'SCHOOL_ACCOUNTS'];
+      const allowedViews: AppView[] = ['LEDGER', 'RECEIPTS', 'ANALYTICS', 'FLAGGED_RECEIPTS', 'SRI_GAYATRI_FINANCE', 'SCHOOL_ACCOUNTS', 'LINK_PAYMENTS'];
       if (!allowedViews.includes(view)) return;
       // Finance is now a part of Reports. An older page may still ask for it.
       setReportPart(view === 'SRI_GAYATRI_FINANCE' ? 'collections' : 'fees');
@@ -885,8 +885,8 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
         )}
         {(showsSchoolMoney || currentView === 'SCHOOL_ACCOUNTS') && activeSchoolId === 'SRI_GAYATRI' ? (
           <SriGayatriFinanceApp key={currentView} accessRole={role as 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'} initialSection={currentView === 'SCHOOL_ACCOUNTS' ? 'expenses' : reportPart === 'accounts' ? 'accounts' : 'collections'} />
-        ) : currentView === 'LINK_PAYMENTS' && activeSchoolId === 'KAKATIYA' ? (
-          <LinkPaymentsPage recordsReady={isOnline && students.length > 0} isManagement={role === 'MANAGEMENT'} onReceiptMade={showOnlineReceipt} onOpenReceipt={(paymentId) => { const made = transactions.find((item) => item.id === `easebuzz_${paymentId}`); if (made) openReceipt(made); return Boolean(made); }} />
+        ) : currentView === 'LINK_PAYMENTS' ? (
+          <LinkPaymentsPage gayatri={activeSchoolId === 'SRI_GAYATRI'} recordsReady={isOnline && students.length > 0} isManagement={role === 'MANAGEMENT' || role === 'MANAGEMENT_EDIT'} onReceiptMade={showOnlineReceipt} onOpenReceipt={(paymentId) => { const made = transactions.find((item) => item.id === `easebuzz_${paymentId}`); if (made) openReceipt(made); return Boolean(made); }} />
         ) : currentView === 'CASH_EXPENSES' ? (
           <CashExpensesPage
             expenses={cashExpenses}

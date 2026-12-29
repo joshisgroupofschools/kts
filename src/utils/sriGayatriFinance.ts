@@ -79,7 +79,7 @@ export function isGayatriForecastPendingAtCutoff(
 }
 const amountOf = (entry: GayatriFinanceEntry) => Math.max(0, Number(entry.amount) || 0);
 const isCash = (mode: string) => mode.toLowerCase() === 'cash';
-const isOnline = (mode: string) => ['online', 'upi', 'bank transfer', 'bank'].includes(mode.toLowerCase());
+const isOnline = (mode: string) => ['online', 'upi', 'bank transfer', 'bank', 'link payment'].includes(mode.toLowerCase());
 
 export function getGayatriStudentBalances(data: GayatriFinanceData, cutoff = data.accountingCutoff || data.openingAsOf): GayatriStudentOpening[] {
   const rows = new Map(data.studentOpening.map((student) => [student.id, { ...student }]));
