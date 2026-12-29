@@ -184,7 +184,7 @@ var SCHOOL_ROLES = { KAKATIYA: ['STAFF', 'MANAGEMENT'], SRI_GAYATRI: ['MANAGEMEN
 // The principal does everything in Sri Gayatri except the investor accounts.
 var PRINCIPAL_ENTRY_TYPES = ['SCHOOL_EXPENSE', 'REFUND', 'MISC_COLLECTION', 'BOOKS_COLLECTION'];
 var PRINCIPAL_FINANCE_ACTIONS = ['addGayatriFinanceEntry', 'updateGayatriFinanceEntry', 'cancelGayatriFinanceEntry'];
-var PRINCIPAL_ACTIONS = PRINCIPAL_FINANCE_ACTIONS.concat(['addStudent', 'updateStudent', 'setStudentActive', 'savePermission', 'bulkAddStudents', 'saveFeeStructure', 'recordPayment', 'cancelPayment', 'updateTransactionSlip', 'saveClassConfig', 'saveFeeHead', 'saveSettings']);
+var PRINCIPAL_ACTIONS = PRINCIPAL_FINANCE_ACTIONS.concat(['addStudent', 'updateStudent', 'setStudentActive', 'savePermission', 'bulkAddStudents', 'saveFeeStructure', 'recordPayment', 'cancelPayment', 'updateTransactionSlip', 'saveClassConfig', 'saveFeeHead', 'saveSettings', 'linkList', 'linkStudent', 'linkCheck', 'linkReceived', 'linkAssign', 'linkClose', 'linkAcknowledge']);
 var SESSION_HOURS = 16;
 
 function hex_(bytes) { return bytes.map(function(value) { return ('0' + (value & 255).toString(16)).slice(-2); }).join(''); }
@@ -2489,7 +2489,8 @@ function verifyMigrationHandler(ss) {
 }
 
 // -------------------------------------------------------------------------
-// Link payments (Kakatiya). A parent pays the school's Easebuzz link from the
+// Link payments (Kakatiya and Sri Gayatri). Each school has its own payment tabs,
+// payment codes and On/Off switch. Only the Easebuzz key is shared. A parent pays the school's Easebuzz link from the
 // page kts/pay/. The payment waits here until the office presses one button,
 // and only then the usual recordPayment makes the receipt. Payments are kept in
 // their own workbook, never in the fee tabs.
@@ -2510,6 +2511,12 @@ function verifyMigrationHandler(ss) {
 var LinkPay = (function() {
   var SHEET_ID = '1oiYRZEmI_tbBPoLuVxxSEH7T82eaVbonJgkb9iUcEPo';
   var PORTAL = 'https://joshisgroupofschools.github.io/edunidhi-schoolknot-website/pay/';
+  function sg_() { return ACTIVE_SCHOOL_ID === 'SRI_GAYATRI'; }
+  function portal_() { return PORTAL + (sg_() ? '?school=gayatri' : ''); }
+  function school_() { return sg_() ? 'Sri Gayatri School' : 'Kakatiya Techno School'; }
+  // Tabs, small copies and counts of Sri Gayatri never touch those of Kakatiya.
+  function own_(name) { return (sg_() ? 'SG_' : '') + name; }
+  function code_() { return sg_() ? 'SGS' : 'KTS'; }
   var SMARTPAY = 'https://smartpay.easebuzz.in/260800/demo';
   var SECURE = 'https://pay.easebuzz.in/pay/secure', HERE = 'https://script.google.com/macros/s/AKfycbyfTRHWZeRICKBlwHt__49kbsdz6pw8nG16eBdboMClcT5U3NwoS8Gsb6Bgt2j2KAD5fw/exec';
   var TABS = {
@@ -2523,7 +2530,7 @@ var LinkPay = (function() {
   var CLOSED_TEXT = 'Please pay at the school office.';
 
   function prop_(name) { return PropertiesService.getScriptProperties().getProperty(name) || ''; }
-  function on_() { return prop_('LINKPAY_ON') === 'yes'; }
+  function on_() { return prop_(own_('LINKPAY_ON')) === 'yes'; }
   function hasKeys_() { return Boolean(prop_('LINKPAY_KEY') && prop_('LINKPAY_SALT')); }
   function now_() { return new Date().toISOString(); }
   function today_() { return Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd'); }
@@ -2533,7 +2540,7 @@ var LinkPay = (function() {
   function sign_(text) {
     var secret = String(accessConfig_().secret || '');
     if (secret.length < 32) throw new Error('Sign-in is not set up yet.');
-    return hmac_('linkpay|' + text, secret);
+    return hmac_('linkpay|' + own_('') + text, secret);
   }
   function Stop_(message, extra) { this.message = message; this.extra = extra || {}; }
   function stop_(message, extra) { throw new Stop_(message, extra); }
@@ -2548,8 +2555,8 @@ var LinkPay = (function() {
 
   // ---- own workbook
   function tab_(name) {
-    var sheet = (book = book || SpreadsheetApp.openById(SHEET_ID)).getSheetByName(name);
-    if (!sheet) { sheet = book.insertSheet(name); put_(sheet, 1, TABS[name]); }
+    var sheet = (book = book || SpreadsheetApp.openById(SHEET_ID)).getSheetByName(own_(name));
+    if (!sheet) { sheet = book.insertSheet(own_(name)); put_(sheet, 1, TABS[name]); }
     else if (sheet.getLastColumn() < TABS[name].length) put_(sheet, 1, TABS[name]);
     return sheet;
   }
@@ -2587,7 +2594,7 @@ var LinkPay = (function() {
   function records_() {
     var cache = CacheService.getScriptCache();
     try {
-      var head = JSON.parse(cache.get('LINKPAY_HEAD') || 'null');
+      var head = JSON.parse(cache.get(own_('LINKPAY_HEAD')) || 'null');
       if (head && head.revision === getRevision()) {
         var names = []; for (var i = 0; i < head.parts; i++) names.push('LINKPAY_' + head.id + '_' + i);
         var got = cache.getAll(names), text = names.map(function(n) { return got[n] || ''; }).join('');
@@ -2611,7 +2618,7 @@ var LinkPay = (function() {
       var body = JSON.stringify(fresh), id = Utilities.getUuid().slice(0, 8), all = {}, parts = 0;
       for (var at = 0; at < body.length; at += 30000) all['LINKPAY_' + id + '_' + parts++] = body.slice(at, at + 30000);
       cache.putAll(all, 21600);
-      cache.put('LINKPAY_HEAD', JSON.stringify({ id: id, parts: parts, size: body.length, revision: fresh.revision }), 21600);
+      cache.put(own_('LINKPAY_HEAD'), JSON.stringify({ id: id, parts: parts, size: body.length, revision: fresh.revision }), 21600);
     } catch (ignoredCache) {}
     return fresh;
   }
@@ -2655,12 +2662,12 @@ var LinkPay = (function() {
   // numbers that are not in the school's records soon stop for everyone.
   function findChildren_(input) {
     if (!on_()) stop_(CLOSED_TEXT, { closed: true });
-    var phone = phone_(input.phone), cache = CacheService.getScriptCache(), wrong = Number(cache.get('LINKPAY_WRONG_ALL') || 0);
+    var phone = phone_(input.phone), cache = CacheService.getScriptCache(), wrong = Number(cache.get(own_('LINKPAY_WRONG_ALL')) || 0);
     if (!/^[6-9]\d{9}$/.test(phone)) stop_('Enter a 10 digit mobile number.');
-    count_('LINKPAY_LOOK_' + phone, 40, 3600, 'Too many tries. Please try again after one hour.');
+    count_(own_('LINKPAY_LOOK_') + phone, 40, 3600, 'Too many tries. Please try again after one hour.');
     var records = records_(), kids = records.students.filter(function(s) { return s.phones.indexOf(phone) >= 0; });
     if (!kids.length) {
-      if (wrong < 300) cache.put('LINKPAY_WRONG_ALL', String(wrong + 1), 3600);
+      if (wrong < 300) cache.put(own_('LINKPAY_WRONG_ALL'), String(wrong + 1), 3600);
       stop_(wrong >= 300 ? 'Please try again after some time, or call the school office.' : 'This mobile number is not in our records. Please use the number you gave to the school, or call the school office.');
     }
     var payments = rows_('LinkPayments'), attempts = rows_('LinkAttempts');
@@ -2706,11 +2713,11 @@ var LinkPay = (function() {
       var fees = fees_(records, child.id, payments), amount = kind === 'YEAR' ? fees.year : fees.due;
       if (amount <= 0) stop_('There is nothing to pay now.', { refresh: true });
       if (money_(input.amount) !== amount) stop_('The fee amount has changed. Please check the new amount.', { refresh: true });
-      count_('LINKPAY_START_' + phone, 10, 21600, 'Too many tries. Please call the school office.');
+      count_(own_('LINKPAY_START_') + phone, 10, 21600, 'Too many tries. Please call the school office.');
       var letters = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ', ref = '';
       do {
         var random = sha256_(Utilities.getUuid());
-        ref = 'KTS'; for (var i = 0; i < 6; i++) ref += letters[parseInt(random.substr(i * 2, 2), 16) % 32];
+        ref = code_(); for (var i = 0; i < 6; i++) ref += letters[parseInt(random.substr(i * 2, 2), 16) % 32];
       } while (find_(attempts, 'ref', ref));
       save_('LinkAttempts', { ref: ref, createdAt: now_(), studentId: child.id, studentName: child.name, rollNo: child.roll, phone: phone, amount: amount, kind: kind, status: 'OPEN' });
       // The code comes first, so it survives even if a long name is cut.
@@ -2758,7 +2765,7 @@ var LinkPay = (function() {
     var text = [prop_('LINKPAY_SALT'), v('status'), v('udf10'), v('udf9'), v('udf8'), v('udf7'), v('udf6'), v('udf5'), v('udf4'), v('udf3'), v('udf2'), v('udf1'), v('email'), v('firstname'), v('productinfo'), v('amount'), v('txnid'), v('key')].join('|');
     return sameText_(String(f.hash || '').toLowerCase(), sha512_(text));
   }
-  function codeIn_(name) { var found = String(name || '').toUpperCase().match(/KTS[2-9A-HJ-NP-Z]{6}(?![A-Z0-9])/); return found ? found[0] : ''; }
+  function codeIn_(name) { var found = String(name || '').toUpperCase().match(sg_() ? /SGS[2-9A-HJ-NP-Z]{6}(?![A-Z0-9])/ : /KTS[2-9A-HJ-NP-Z]{6}(?![A-Z0-9])/); return found ? found[0] : ''; }
 
   // Our code is the transaction number of the locked form, or part of the name on
   // the older open form.
@@ -2868,10 +2875,10 @@ var LinkPay = (function() {
   }
   function page_(title, text, telugu, fine, detail, since) {
     var esc = function(v) { return String(v).replace(/[&<>"']/g, function(c) { return '&#' + c.charCodeAt(0) + ';'; }); }, colour = fine ? '#008a5e' : '#7a3b12';
-    return HtmlService.createHtmlOutput('<!doctype html><html lang="en"><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:17px/1.5 Plus Jakarta Sans,system-ui,sans-serif;background:#eef3f8;color:#14243c}main{max-width:420px;margin:12vh auto 0;padding:28px 24px;background:#fff;border-top:6px solid ' + colour + '}h1{font-size:24px;line-height:1.25;margin:0 0 10px;color:' + colour + '}p{margin:0 0 14px}#left{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}small{color:#56635c;font-size:14px}a{display:block;margin-top:18px;padding:14px;text-align:center;background:' + colour + ';color:#fff;text-decoration:none;font-weight:700}</style></head><body><main><small>Kakatiya Techno School</small><h1>' + esc(title) + '</h1><p>' + esc(text) + '</p>' + '<p lang="te">' + esc(telugu) + '</p>' + (detail ? '<p><strong>' + esc(detail) + '</strong></p>' : '') + (since ? '<p id="left" data-end="' + (Date.parse(since) + 2 * DAY) + '"></p><script type="text/javascript">(function(){var b=document.getElementById("left"),e=Number(b.dataset.end);function t(){var m=Math.max(0,Math.floor((e-Date.now())/1000)),p=function(n){return("0"+n).slice(-2)};b.textContent=m?"Time left: "+p(Math.floor(m/3600))+":"+p(Math.floor(m/60)%60)+":"+p(m%60):"Please call the school office."}t();setInterval(t,1000)})()</script>' : '') + '<a href="' + PORTAL + '">Open fees page</a></main></body></html>').setTitle(title);
+    return HtmlService.createHtmlOutput('<!doctype html><html lang="en"><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:17px/1.5 Plus Jakarta Sans,system-ui,sans-serif;background:#eef3f8;color:#14243c}main{max-width:420px;margin:12vh auto 0;padding:28px 24px;background:#fff;border-top:6px solid ' + colour + '}h1{font-size:24px;line-height:1.25;margin:0 0 10px;color:' + colour + '}p{margin:0 0 14px}#left{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}small{color:#56635c;font-size:14px}a{display:block;margin-top:18px;padding:14px;text-align:center;background:' + colour + ';color:#fff;text-decoration:none;font-weight:700}</style></head><body><main><small>' + esc(school_()) + '</small><h1>' + esc(title) + '</h1><p>' + esc(text) + '</p>' + '<p lang="te">' + esc(telugu) + '</p>' + (detail ? '<p><strong>' + esc(detail) + '</strong></p>' : '') + (since ? '<p id="left" data-end="' + (Date.parse(since) + 2 * DAY) + '"></p><script type="text/javascript">(function(){var b=document.getElementById("left"),e=Number(b.dataset.end);function t(){var m=Math.max(0,Math.floor((e-Date.now())/1000)),p=function(n){return("0"+n).slice(-2)};b.textContent=m?"Time left: "+p(Math.floor(m/3600))+":"+p(Math.floor(m/60)%60)+":"+p(m%60):"Please call the school office."}t();setInterval(t,1000)})()</script>' : '') + '<a href="' + portal_() + '">Open fees page</a></main></body></html>').setTitle(title);
   }
 
-  // ---- office (signed in to Kakatiya)
+  // ---- office (signed in to the school)
   function officeList_() {
     var records = records_(), payments = rows_('LinkPayments'), attempts = rows_('LinkAttempts'), byId = {};
     records.students.forEach(function(s) { byId[s.id] = s; });
@@ -2882,7 +2889,7 @@ var LinkPay = (function() {
     });
     var recent = function(p) { return Date.now() - Date.parse(p.doneAt || p.firstSeenAt) < 7 * DAY; };
     return {
-      on: on_(), keys: hasKeys_(), locked: prop_('LINKPAY_PROVED') === 'yes', portal: PORTAL,
+      on: on_(), keys: hasKeys_(), locked: prop_('LINKPAY_PROVED') === 'yes', portal: portal_(),
       ready: view.filter(function(p) { return p.state === 'READY' || p.state === 'RECEIPT_STARTED'; }),
       unmatched: view.filter(function(p) { return p.state === 'UNMATCHED'; }),
       claims: attempts.filter(function(a) { return a.claimedAt && (a.status === 'DISPUTE' || a.status === 'OPEN') && !find_(payments, 'attemptRef', a.ref); }).map(function(a) { var s = byId[a.studentId]; return { ref: a.ref, name: a.studentName, cls: s ? s.cls : '', admission: a.rollNo, phone: a.phone, amount: Number(a.amount), claimedAt: a.claimedAt, note: a.claimNote, said: a.outcome, checkedAt: a.checkedAt }; }),
@@ -2959,7 +2966,7 @@ var LinkPay = (function() {
       }
       var row = find_(rows_('LinkPayments'), 'id', input.id);
       if (!row || row.state !== 'UNMATCHED') stop_('Only a payment without a student can be removed.');
-      row.state = 'CLOSED'; row.doneBy = who; row.doneAt = now_(); row.reason = why; save_('LinkPayments', row); log_(who, 'NOT_KAKATIYA', row.id, why);
+      row.state = 'CLOSED'; row.doneBy = who; row.doneAt = now_(); row.reason = why; save_('LinkPayments', row); log_(who, sg_() ? 'NOT_GAYATRI' : 'NOT_KAKATIYA', row.id, why);
       return { ok: true };
     });
   }
@@ -2974,7 +2981,7 @@ var LinkPay = (function() {
     if (money_(input.amount) !== money_(row.amount) || String(input.studentId) !== row.studentId) stop_('This payment has changed. Please look at the list again.', { refresh: true });
     if (row.verification !== 'EASEBUZZ' && row.verification !== 'OFFICE') stop_('This payment is not verified.');
     var student = student_(row.studentId);
-    if (!student) stop_('This student is not in the Kakatiya list now.');
+    if (!student) stop_('This student is not in the school list now.');
     if (twins_(row, payments).length && input.bothReal !== true) stop_('The same amount came twice for this student. Check that both are real, then press again.', { askTwice: true });
 
     row = locked_(function() {
@@ -2988,7 +2995,7 @@ var LinkPay = (function() {
     var key = 'easebuzz_' + row.id;
     var paidDay = /^\d{4}-\d\d-\d\d \d\d:\d\d/.test(row.paidAt) && row.paidAt.slice(0, 10) <= today_() ? row.paidAt.slice(0, 16) : Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm');
     var save = function(split) {
-      return JSON.parse(handleWrite_('recordPayment', { schoolId: 'KAKATIYA', schoolRole_: payload.schoolRole_, idempotencyKey: key, transaction: { id: key, receiptNo: '', studentId: student.id, studentName: student.name, studentRollNo: student.roll, studentClass: student.cls, date: paidDay, amount: Number(row.amount), paymentMode: 'Link Payment', referenceNo: row.easepayid, remarks: 'Easebuzz ID ' + row.easepayid + (utr_(row) ? ', UTR ' + utr_(row) : ''), collectedBy: who, isCancelled: false, allocations: split } }).getContent());
+      return JSON.parse(handleWrite_('recordPayment', { schoolId: ACTIVE_SCHOOL_ID, schoolRole_: payload.schoolRole_, idempotencyKey: key, transaction: { id: key, receiptNo: '', studentId: student.id, studentName: student.name, studentRollNo: student.roll, studentClass: student.cls, date: paidDay, amount: Number(row.amount), paymentMode: 'Link Payment', referenceNo: row.easepayid, remarks: 'Easebuzz ID ' + row.easepayid + (utr_(row) ? ', UTR ' + utr_(row) : ''), collectedBy: who, isCancelled: false, allocations: split } }).getContent());
     };
     var back = function(message, extra) { locked_(function() { var r = find_(rows_('LinkPayments'), 'id', row.id); if (r.state === 'RECEIPT_STARTED') { r.state = 'READY'; save_('LinkPayments', r); log_(who, 'RECEIPT_NOT_MADE', r.id, message); } }); stop_(message, extra); };
     // The server itself decides which fees the money goes to: oldest first.
@@ -3012,12 +3019,13 @@ var LinkPay = (function() {
     if (who !== 'Management') stop_('Only management can change this.');
     var store = PropertiesService.getScriptProperties(), did = [];
     if (input.key !== undefined || input.salt !== undefined) {
+      if (sg_()) stop_('Both schools use one key. It is saved from the Kakatiya page.');
       if (prop_('LINKPAY_PROVED') === 'yes') stop_('The key is working, so it is locked. Only the owner can change it, from the Google account of this software.');
       var key = String(input.key || '').trim(), salt = String(input.salt || '').trim();
       if (!/^[A-Za-z0-9]{6,80}$/.test(key) || !/^[A-Za-z0-9]{6,80}$/.test(salt)) stop_('Copy the key and the salt exactly from Easebuzz.');
       store.setProperty('LINKPAY_KEY', key); store.setProperty('LINKPAY_SALT', salt); did.push('KEY_SAVED');
     }
-    if (typeof input.on === 'boolean') { store.setProperty('LINKPAY_ON', input.on ? 'yes' : 'no'); did.push(input.on ? 'TURNED_ON' : 'TURNED_OFF'); }
+    if (typeof input.on === 'boolean') { store.setProperty(own_('LINKPAY_ON'), input.on ? 'yes' : 'no'); did.push(input.on ? 'TURNED_ON' : 'TURNED_OFF'); }
     if (!did.length) stop_('Nothing to change.');
     locked_(function() { did.forEach(function(action) { log_(who, action, '', ''); }); });
     return { on: on_(), keys: hasKeys_() };
@@ -3025,16 +3033,18 @@ var LinkPay = (function() {
 
   var PUBLIC = { findChildren: findChildren_, startPayment: startPayment_, raiseDispute: raiseDispute_, viewReceipt: viewReceipt_, linkPending: linkPending_, linkResults: linkResults_ };
   var OFFICE = { linkList: officeList_, linkStudent: officeStudent_, linkCheck: officeCheck_, linkReceived: officeReceived_, linkAssign: officeAssign_, linkClose: officeClose_, linkAcknowledge: officeAcknowledge_, linkSettings: officeSettings_ };
-  var has = function(list, action) { return ACTIVE_SCHOOL_ID === 'KAKATIYA' && Object.prototype.hasOwnProperty.call(list, action); };
+  var has = function(list, action) { return Object.prototype.hasOwnProperty.call(list, action); };
   return {
     isReply: isReply,
-    reply: function(e) { configureSchool({ schoolId: 'KAKATIYA' }); return reply_(e.parameter); },
+    // Easebuzz does not say which school. Our own payment code does.
+    reply: function(e) { var f = e.parameter || {}; var code = [f.txnid, f.udf1, f.firstname].join(' ').toUpperCase().match(/\b(KTS|SGS)[2-9A-HJ-NP-Z]{6}(?![A-Z0-9])/); configureSchool({ schoolId: code && code[1] === 'SGS' ? 'SRI_GAYATRI' : 'KAKATIYA' }); return reply_(f); },
     isPublic: function(action) { return has(PUBLIC, action); },
     parent: function(action, payload) { return answer_(function() { return PUBLIC[action](payload); }); },
     isOffice: function(action) { return has(OFFICE, action); },
     office: function(action, payload, role) {
-      if (role !== 'STAFF' && role !== 'MANAGEMENT') return failure_('Please sign in again.', { authRequired: true });
-      return answer_(function() { return OFFICE[action](payload, role === 'STAFF' ? 'Accountant' : 'Management', payload); });
+      var who = { STAFF: 'Accountant', PRINCIPAL: 'Principal', MANAGEMENT: 'Management', MANAGEMENT_EDIT: 'Management' }[role];
+      if (!who) return failure_('Please sign in again.', { authRequired: true });
+      return answer_(function() { return OFFICE[action](payload, who, payload); });
     }
   };
 })();
