@@ -38,7 +38,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ student, summary, sc
   const [paymentDate, setPaymentDate] = useState(currentDate && currentDate < today ? currentDate : today);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  // The same try keeps the same number, so pressing Save again never makes a second receipt.
+  // The same try keeps the same number, so pressing Save again never makes a second
+  // receipt, even when the first one was saved and the dues on this form changed.
   const saveAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
 
   const amount = round(Math.max(0, Number(amountText) || 0));
@@ -52,7 +53,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ student, summary, sc
     if (!paymentDate || paymentDate > today) return setError('Choose today or an earlier payment date.');
     if (paymentMode === 'UPI' && referenceNo.length !== 5) return setError('Enter the last 5 digits of the UPI number.');
     const reference = paymentMode === 'UPI' ? referenceNo : '';
-    const fingerprint = JSON.stringify([student.id, paymentDate, amount, paymentMode, reference, remarks.trim(), allocations.map((item) => [item.installmentId, item.allocatedAmount])]);
+    const fingerprint = JSON.stringify([student.id, paymentDate, amount, paymentMode, reference, remarks.trim()]);
     if (saveAttempt.current?.fingerprint !== fingerprint) saveAttempt.current = { fingerprint, id: `pay_${crypto.randomUUID()}` };
     const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
     setError(null);

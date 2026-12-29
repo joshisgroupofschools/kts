@@ -1302,6 +1302,8 @@ function saveFeeStructureHandler(ss, payload) {
   var structures = payload.structures || (payload.structure ? [payload.structure] : []);
   var installments = payload.installments || [];
   var studentIds = {};
+  // Also when the last fee was removed and both lists are empty.
+  if (payload.studentId) studentIds[String(payload.studentId)] = true;
   structures.forEach(function(structure) {
     if (structure && structure.studentId) studentIds[String(structure.studentId)] = true;
   });
@@ -2731,9 +2733,9 @@ var LinkPay = (function() {
       return { ok: true };
     });
   }
-  // Only a receipt of this parent's own child, and only for an online payment.
   // The bank's own number for a UPI payment.
   function utr_(row) { return /upi/i.test(String(row.mode || '')) ? String(row.bankRef || '').trim() : ''; }
+  // Only a receipt of this parent's own child, and only for an online payment.
   function viewReceipt_(input) {
     var phone = readToken_('session', input.session);
     if (!phone) stop_('Please enter your mobile number again.', { again: true });
@@ -2783,7 +2785,7 @@ var LinkPay = (function() {
     if (row) return row;
     // The office had already checked this same payment by hand.
     row = payments.filter(function(p) { return !p.txnid && p.verification === 'OFFICE' && (p.easepayid === easepayid || p.easepayid === p.attemptRef) && money_(p.amount) === amount && p.attemptRef && p.attemptRef === codeOf_(f); })[0];
-    if (row) { row.txnid = txnid; row.easepayid = easepayid || row.easepayid; row.verification = 'EASEBUZZ'; save_('LinkPayments', row); log_('Easebuzz', 'VERIFIED', row.id, 'Rs ' + amount); return row; }
+    if (row) { row.txnid = txnid; row.easepayid = easepayid || row.easepayid; row.verification = 'EASEBUZZ'; row.mode = plain_(f.mode, 20); row.bankRef = plain_(f.bank_ref_num, 40); save_('LinkPayments', row); log_('Easebuzz', 'VERIFIED', row.id, 'Rs ' + amount); return row; }
     var match = match_(f, attempts, payments, ourLink);
     if (!match) return null;
     var attempt = match.attempt;
@@ -2886,7 +2888,7 @@ var LinkPay = (function() {
       claims: attempts.filter(function(a) { return a.claimedAt && (a.status === 'DISPUTE' || a.status === 'OPEN') && !find_(payments, 'attemptRef', a.ref); }).map(function(a) { var s = byId[a.studentId]; return { ref: a.ref, name: a.studentName, cls: s ? s.cls : '', admission: a.rollNo, phone: a.phone, amount: Number(a.amount), claimedAt: a.claimedAt, note: a.claimNote, said: a.outcome, checkedAt: a.checkedAt }; }),
       done: view.filter(function(p) { return p.state === 'DONE' && recent(p); }).sort(function(a, b) { return String(b.doneAt).localeCompare(String(a.doneAt)); }),
       closed: view.filter(function(p) { return p.state === 'CLOSED' && recent(p); }),
-      missed: attempts.filter(function(a) { return a.status === 'NOT_FOUND' && a.claimedAt && Date.now() - Date.parse(a.claimedAt) < 7 * DAY; }).map(function(a) { var s = byId[a.studentId]; return { ref: a.ref, name: a.studentName, cls: s ? s.cls : '', phone: a.phone, amount: Number(a.amount), claimedAt: a.claimedAt }; })
+      missed: attempts.filter(function(a) { return a.status === 'NOT_FOUND' && a.claimedAt && !find_(payments, 'attemptRef', a.ref) && Date.now() - Date.parse(a.claimedAt) < 7 * DAY; }).map(function(a) { var s = byId[a.studentId]; return { ref: a.ref, name: a.studentName, cls: s ? s.cls : '', phone: a.phone, amount: Number(a.amount), claimedAt: a.claimedAt }; })
     };
   }
   function twins_(p, payments) {
@@ -2950,6 +2952,8 @@ var LinkPay = (function() {
       if (input.ref) {
         var a = find_(rows_('LinkAttempts'), 'ref', input.ref);
         if (!a || ['OPEN', 'FAILED', 'DISPUTE'].indexOf(a.status) < 0) stop_('This request was not found.');
+        // Easebuzz may have confirmed it while the office was looking.
+        if (find_(rows_('LinkPayments'), 'attemptRef', a.ref)) stop_('Easebuzz has now confirmed this payment. It is under Make receipt.', { refresh: true });
         a.status = 'NOT_FOUND'; save_('LinkAttempts', a); log_(who, 'NO_PAYMENT_FOUND', a.ref, why);
         return { ok: true };
       }

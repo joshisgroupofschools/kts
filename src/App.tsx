@@ -514,11 +514,15 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   // -------------------------------------------------------------
   // 5. Payment Collection Handler (Firestore Transactional Safety)
   // -------------------------------------------------------------
+  // Another computer's receipt can arrive while ours is being saved, so the
+  // newest records are changed, not the ones from when Save was pressed.
+  const newest = useRef({ installments, transactions });
+  newest.current = { installments, transactions };
   const applyMoneyChange = (transaction: PaymentTransaction, changed: Installment[]) => {
     const byId = new Map(normalizeInstallments(changed).map((item) => [item.id, item]));
-    const nextInstallments = installments.map((item) => byId.get(item.id) || item);
+    const nextInstallments = newest.current.installments.map((item) => byId.get(item.id) || item);
     const saved = normalizeTransactions([transaction], nextInstallments)[0];
-    const nextTransactions = [...transactions.filter((item) => item.id !== saved.id), saved];
+    const nextTransactions = [...newest.current.transactions.filter((item) => item.id !== saved.id), saved];
     setInstallments(nextInstallments);
     setTransactions(nextTransactions);
     return { saved, nextInstallments, nextTransactions };
@@ -633,7 +637,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
       if (!studentResult.success) throw new Error(studentResult.error || 'The student details were not saved.');
     }
     if (newStructures) {
-      const structureResult = await saveFeeStructureRepo(scriptUrl, newStructures, newInstallmentsList);
+      const structureResult = await saveFeeStructureRepo(scriptUrl, studentId, newStructures, newInstallmentsList);
       if (!structureResult.success) throw new Error(structureResult.error || 'The fees were not saved. Please try again.');
     }
     if (newStructures || Object.keys(changes).length) await refreshFromSheets(true);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Lock, MessageCircle, MessageSquare, Printer, Search } from 'lucide-react';
 import type { DayCloseRecord, PaymentTransaction, SchoolProfile, Student, StudentFinancialSummary } from '../types';
 import { countWorkingDaysExcludingSundays, getCollectionDeadlineTenth, getKolkataToday } from '../utils/dateUtils';
@@ -35,6 +35,19 @@ function confirmationText(tx: PaymentTransaction, balance: number, balanceDate: 
 }
 
 const iconButton = 'inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40';
+
+/** A typed date changes at every key, so it is saved only after the typing stops. */
+const PermissionDate: React.FC<{ value: string; from: string; disabled: boolean; onSave: (date: string) => void }> = ({ value, from, disabled, onSave }) => {
+  const [text, setText] = useState(value), timer = useRef(0), save = useRef(onSave);
+  save.current = onSave;
+  useEffect(() => { setText(value); }, [value]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const change = (next: string) => {
+    setText(next); window.clearTimeout(timer.current);
+    if (next >= from && next < '2100' && next !== value) timer.current = window.setTimeout(() => save.current(next), 1200);
+  };
+  return <input type="date" aria-label="Permission till" min={from} disabled={disabled} value={text} onChange={(event) => change(event.target.value)} className="min-h-10 w-[140px] rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold" />;
+};
 
 export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transactions, students, studentSummaries, schoolProfile, dayCloseRecords, onCloseDay, onReopenDay, onUpdateSlip, onOpenReceipt, onCancelReceipt, readOnly, givesSlips, isDataCurrent }) => {
   const symbol = schoolProfile?.currencySymbol || '₹';
@@ -151,7 +164,7 @@ export const ReceiptsPage: React.FC<ReceiptsPageProps> = ({ startDate, transacti
                   </div>
                   <div className="text-sm"><div className={dueNow > 0 ? 'font-semibold text-rose-800' : 'font-semibold text-emerald-800'}>{dueNow > 0 ? `${money(dueNow)} still due` : 'Nothing due now'}</div>
                     {!readOnly && dueNow > 0.01 && <div className="no-print mt-1.5 flex flex-wrap items-center gap-2">
-                      {needsDate && <input type="date" aria-label="Permission till" disabled={locked} value={permissionDate} onChange={(event) => { const next = event.target.value; if (next) void run(tx.id, () => onUpdateSlip(tx.id, tx.slipGiven === true, next)); }} className="min-h-10 w-[140px] rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold" />}
+                      {needsDate && <PermissionDate from={tx.date.slice(0, 10)} disabled={locked} value={permissionDate} onSave={(next) => void run(tx.id, () => onUpdateSlip(tx.id, tx.slipGiven === true, next))} />}
                       {givesSlips && <>{choice(true, needsDate ? 'Slip given' : 'ID card given')}{choice(false, 'Not given')}</>}{busy && <span className="text-slate-500">Saving…</span>}
                     </div>}
                   </div>

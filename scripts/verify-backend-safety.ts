@@ -131,6 +131,14 @@ assert.equal(post('cancelPayment', { transactionId: 'loose', reason: 'test' }).s
 assert.deepEqual(paid(), { jun: 1000, jul: 500, feb: 0, mar: 0 });
 assert.equal(post('importChunk', { fullBackup: true, data: { students: rows('Students'), structures: [], installments: [], transactions: [] } }).success, false, 'an old backup cannot undo newer receipts');
 
+// Removing a child's last fee really removes it, and nobody else's.
+const others = rows('Installments').length;
+assert.equal(post('saveFeeStructure', { studentId: 'solo', structures: [{ id: 'f-solo', studentId: 'solo', headName: 'Uniform', committedFee: 500 }], installments: [{ ...month('jun', '2026-06-10'), id: 'i-solo', studentId: 'solo' }] }).success, true);
+assert.equal(rows('Installments').length, others + 1);
+assert.equal(post('saveFeeStructure', { studentId: 'solo', structures: [], installments: [] }).success, true);
+assert.equal(rows('Installments').length, others);
+assert.equal(rows('FeeStructures').some((row) => row.studentId === 'solo'), false);
+
 // ---- Reading ----
 opened = 0; locks = 0;
 const same = post('getChanges', { since: revision() });

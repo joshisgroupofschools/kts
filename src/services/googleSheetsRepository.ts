@@ -141,10 +141,11 @@ export async function bulkAddStudentsRepo(
 
 export async function saveFeeStructureRepo(
   scriptUrl: string,
+  studentId: string,
   structures: StudentFeeStructure[],
   installments: Installment[]
 ): Promise<GoogleSheetsResponse> {
-  return callAppsScriptAction(scriptUrl, 'saveFeeStructure', { structures, installments });
+  return callAppsScriptAction(scriptUrl, 'saveFeeStructure', { studentId, structures, installments });
 }
 
 export async function updateTransactionSlipRepo(
