@@ -151,6 +151,9 @@ function normalizeFinanceData(input: any): GayatriFinanceData {
   };
 }
 
+/** Months left after this date until the school year ends in May; at least one. */
+export const monthsUntilMay = (date: string) => Math.max(1, (17 - Number(date.slice(5, 7))) % 12);
+
 export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', initialSection = 'accounts' }: { accessRole?: 'MANAGEMENT_EDIT' | 'MANAGEMENT_VIEW' | 'PRINCIPAL'; initialSection?: 'accounts' | 'collections' | 'expenses' }) {
   const [data, setData] = useState<GayatriFinanceData>(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
@@ -159,7 +162,7 @@ export function SriGayatriFinanceApp({ accessRole = 'MANAGEMENT_EDIT', initialSe
   const [statementDate, setStatementDate] = useState('');
   const scriptUrl = useMemo(() => DEFAULT_SCRIPT_WEBAPP_URL, []);
   const accountingCutoff = statementDate || getKolkataToday();
-  const summary = useMemo(() => calculateGayatriFinance(data, 5, accountingCutoff), [data, accountingCutoff]);
+  const summary = useMemo(() => calculateGayatriFinance(data, monthsUntilMay(accountingCutoff), accountingCutoff), [data, accountingCutoff]);
 
   const refresh = useCallback(async () => {
     setLoading(true);

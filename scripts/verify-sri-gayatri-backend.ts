@@ -108,6 +108,30 @@ if (forecastRows[0].status !== 'PENDING' || forecastRows[0].paidEntryId) throw n
 const repaidForecast = respond(api.gayatriPayForecast(spreadsheet, payment));
 if (!repaidForecast.success || repaidForecast.data.forecast.paymentAttempt !== 2 || repaidForecast.data.entry.id === paidForecast.data.entry.id) throw new Error('Reopened forecast did not create a new unique payment attempt.');
 
+// An old page must not reopen a paid expense.
+if (respond(api.gayatriSaveForecast(spreadsheet, { forecast: { id: 'isolated-forecast', month: '2027-01', category: 'Rent', description: 'Old page', amount: 2500, status: 'PENDING' } })).success) throw new Error('A paid forecast was opened again by an old page.');
+// The save stopped after the expense was written: the next try finishes it with the same expense.
+const forecastTab = spreadsheet.getSheetByName('SG_Forecasts');
+api.upsertRows(forecastTab, 1, [{ ...repaidForecast.data.forecast, status: 'PENDING', paidEntryId: '', paymentAttempt: 1 }]);
+const finishedForecast = respond(api.gayatriPayForecast(spreadsheet, payment));
+if (!finishedForecast.success || finishedForecast.data.entry.id !== repaidForecast.data.entry.id || finishedForecast.data.forecast.status !== 'PAID') throw new Error('A half saved forecast payment could not be finished.');
+if (api.getSheetDataAsJson(spreadsheet.getSheetByName('SG_FinanceEntries')).filter((row: any) => row.projectedExpenseId === 'isolated-forecast' && String(row.isCancelled) !== 'true').length !== 1) throw new Error('A half saved forecast payment was counted twice.');
+// An edit keeps the count of earlier payments.
+respond(api.gayatriCancelEntry(spreadsheet, { entryId: repaidForecast.data.entry.id }));
+const editedForecast = respond(api.gayatriSaveForecast(spreadsheet, { forecast: { id: 'isolated-forecast', month: '2027-01', category: 'Rent', description: 'Edited', amount: 2600, status: 'PENDING' } }));
+if (!editedForecast.success || Number(editedForecast.data.forecast.paymentAttempt) !== 2) throw new Error('An edited forecast lost its payment count.');
+const paidAfterEdit = respond(api.gayatriPayForecast(spreadsheet, payment));
+if (!paidAfterEdit.success || paidAfterEdit.data.entry.id === repaidForecast.data.entry.id) throw new Error('An edited forecast could not be paid.');
+
+// Online books money goes to the handover list by itself, and leaves it when the entry becomes cash.
+api.configureSchool({ schoolId: 'SRI_GAYATRI' });
+(context as any).CacheService = { getScriptCache: () => ({ get: () => null, put() {}, remove() {} }) };
+const booksEntry = { id: 'isolated-books', date: '2026-12-20', entryType: 'BOOKS_COLLECTION', category: 'Books', amount: 700, channel: 'Online', paidTo: 'Parent', remarks: 'Isolated books' };
+const handoverOf = () => api.getSheetDataAsJson(spreadsheet.getSheetByName('SG_FinanceEntries')).find((row: any) => row.sourceKey === 'AUTO-ONLINE:ENTRY:isolated-books');
+if (!respond(api.gayatriSaveEntry(spreadsheet, { entry: booksEntry })).success || Number(handoverOf()?.amount) !== 700) throw new Error('Online books money was not handed over by itself.');
+if (!respond(api.gayatriSaveEntry(spreadsheet, { updateExisting: true, entry: { ...booksEntry, channel: 'Cash' } })).success || String(handoverOf()?.isCancelled) !== 'true') throw new Error('The automatic handover stayed after the money was changed to cash.');
+api.configureSchool({ schoolId: 'KAKATIYA' });
+
 const refusedImport = respond(api.gayatriCommitImport(spreadsheet, { importId: 'isolated-batch', reviewConfirmed: false }));
 if (refusedImport.success) throw new Error('Backend accepted a historical import without review confirmation.');
 const openingFixture = { id: 'isolated-opening-student', sourceKey: 'test:student:1', studentName: 'Isolated fixture', className: 'Test', isActive: true, committedFees: 100, cashPaid: 0, onlinePaid: 0, totalPaid: 0 };

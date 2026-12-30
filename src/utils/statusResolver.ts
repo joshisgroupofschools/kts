@@ -1,11 +1,13 @@
 import { ActionTier, Installment, StatusCategory, Student, ToleranceConfig } from '../types';
 import { getKolkataToday } from './dateUtils';
 
-const ACADEMIC_MONTH_ORDER = [6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
+const ACADEMIC_MONTH_ORDER = [6, 7, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5];
 const MONTH_LABELS: Record<number, string> = {
   1: 'January',
   2: 'February',
   3: 'March',
+  4: 'April',
+  5: 'May',
   6: 'June',
   7: 'July',
   8: 'August',

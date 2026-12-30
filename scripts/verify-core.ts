@@ -83,6 +83,9 @@ assert.equal(hasOverdueBeyondToleranceMonth([{ dueDate: '2026-10-10', balanceAmo
 assert.equal(hasOverdueBeyondToleranceMonth([{ dueDate: '2026-11-10', balanceAmount: 100 } as any], novemberStartTolerance, '2026-11-28'), false);
 assert.equal(getInstallmentDisplayName('Books', 1), 'BOOKS DUE');
 assert.equal(getInstallmentDisplayName('Annual Day Fees', 1, 1, '2026-12-09'), 'ANNUAL DAY FEES – DECEMBER INSTALMENT 1/1');
+if (hasOverdueBeyondToleranceMonth([{ balanceAmount: 100, dueDate: '2027-04-10' } as any], novemberStartTolerance, '2027-04-12')) throw new Error('April dues must be inside a tolerance that starts in November.');
+const withPaise = generateInstallments('paise', 'student', 'School Tuition', 1000.5, 7, undefined, 10, 2026);
+if (Math.abs(withPaise.reduce((sum, item) => sum + item.amount, 0) - 1000.5) > 0.001) throw new Error('Monthly parts must add up to the agreed fee.');
 const annualDayInstallment = generateInstallments('annual-fee', 'student', 'Annual Day Fees', 1500, 1, undefined, 10, 2026)[0];
 assert.equal(annualDayInstallment.amount, 1500);
 assert.equal(annualDayInstallment.dueDate, '2026-12-09');

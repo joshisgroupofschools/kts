@@ -61,14 +61,16 @@ export function generateInstallments(
 
   if (finalCount <= 0 || totalAmount <= 0) return [];
 
-  const baseAmount = Math.floor(totalAmount / finalCount);
-  const remainder = totalAmount % finalCount;
+  const wholeAmount = Math.floor(totalAmount);
+  const paise = Math.round((totalAmount - wholeAmount) * 100) / 100;
+  const baseAmount = Math.floor(wholeAmount / finalCount);
+  const remainder = wholeAmount % finalCount;
 
   const installments: Installment[] = [];
 
   for (let i = 0; i < finalCount; i++) {
     // Distribute remainder 1 by 1 into earlier installments
-    const amount = baseAmount + (i < remainder ? 1 : 0);
+    const amount = baseAmount + (i < remainder ? 1 : 0) + (i === 0 ? paise : 0);
 
     // Calculate due date (monthly progression)
     const rawMonthIndex = (head === 'Transport' || head === 'School Fees') && selectedMonths?.length
