@@ -24,7 +24,7 @@ import {
 import { computeSystemAnalytics } from './utils/analyticsEngine';
 import { DEFAULT_SCRIPT_WEBAPP_URL } from './config';
 import { EMBEDDED, onEdunidhiRequest, tellEdunidhi, watchOpenWindows, type EmbedRequest } from './services/embed';
-import { canChangeRecords, canSeeReports, clearSession, getLastSchool, getSession, saveSession, SIGN_IN_AGAIN_EVENT, type Session } from './services/session';
+import { canChangeRecords, clearSession, getLastSchool, getSession, saveSession, SIGN_IN_AGAIN_EVENT, type Session } from './services/session';
 import { getKolkataToday } from './utils/dateUtils';
 import {
   normalizeClassConfigs,
@@ -95,7 +95,7 @@ import {
 import type { NewStudent } from './components/AddStudentModal';
 import type { StudentListFilters } from './components/MasterStudentTable';
 import { AppShell } from './components/AppShell';
-import { EdunidhiSignIn, ManagementGate, SignInPage } from './components/SignIn';
+import { EdunidhiSignIn, SignInPage } from './components/SignIn';
 import { getDuplicateReceiptGroups } from './utils/receiptAudit';
 import { assertCurrentSchoolData } from './utils/writeFreshness';
 import { getVerifiedCachedRevision, parseBackendRevision } from './utils/syncRevision';
@@ -483,9 +483,8 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
 
   // Overall Financial Analytics
   const analytics = useMemo(() => {
-    // Fee analytics are management-only. Do not scan the full payment history
-    // while the staff member is trying to open and search the student ledger.
-    if (currentView !== 'ANALYTICS' || (activeSchoolId === 'KAKATIYA' && !canSeeReports(role))) return null;
+    // Do not scan the full payment history while the student ledger is open.
+    if (currentView !== 'ANALYTICS') return null;
     return computeSystemAnalytics(
       studentsForActiveScreens,
       structures,
@@ -495,7 +494,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
       asOfDate,
       feeHeads
     );
-  }, [currentView, activeSchoolId, role, studentsForActiveScreens, structures, installments, transactions, tolerance, asOfDate, feeHeads]);
+  }, [currentView, studentsForActiveScreens, structures, installments, transactions, tolerance, asOfDate, feeHeads]);
 
   const flaggedReceiptCount = useMemo(
     () => getDuplicateReceiptGroups(transactions).length,
@@ -829,7 +828,6 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   }, [formOnly, activeModal]);
 
   const showsSchoolMoney = activeSchoolId === 'SRI_GAYATRI' && currentView === 'ANALYTICS' && reportPart !== 'fees';
-  const reportsLocked = activeSchoolId === 'KAKATIYA' && !canSeeReports(role);
   const openReceipt = (transaction: PaymentTransaction) => {
     setActiveReceiptBalanceSnapshot(null);
     setActiveReceiptTransaction(transaction);
@@ -915,7 +913,6 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
             onCancelHandover={handleCancelCashHandover}
           />
         ) : currentView === 'ANALYTICS' ? (
-          reportsLocked ? <ManagementGate schoolId={activeSchoolId} onSignedIn={onSession} /> :
           <FinancialDashboard
             analytics={analytics!}
             studentSummaries={Object.values(studentSummaries)}

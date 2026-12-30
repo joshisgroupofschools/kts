@@ -3,7 +3,7 @@ import { BarChart3, BookOpen, ChevronDown, CopyCheck, Download, HelpCircle, Link
 import type { AppView } from '../types';
 import { EMBEDDED } from '../services/embed';
 import type { AccessRole, SchoolId } from '../services/session';
-import { canChangeRecords, canSeeReports } from '../services/session';
+import { canChangeRecords } from '../services/session';
 import { getKolkataToday } from '../utils/dateUtils';
 
 const ROLE_NAMES: Record<AccessRole, string> = { STAFF: 'Staff', MANAGEMENT: 'Management', MANAGEMENT_EDIT: 'Management', MANAGEMENT_VIEW: 'Management · view only', PRINCIPAL: 'Principal' };
@@ -46,7 +46,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
   const pages: Item[] = [
     { key: 'LEDGER', view: 'LEDGER', label: 'Students', icon: Users },
     { key: 'RECEIPTS', view: 'RECEIPTS', label: 'Receipts', icon: Receipt, badge: props.todaysReceipts },
-    ...(canSeeReports(role) || role === 'STAFF' ? [{ key: 'ANALYTICS', view: 'ANALYTICS' as AppView, label: 'Reports', icon: BarChart3 }] : []),
+    { key: 'ANALYTICS', view: 'ANALYTICS', label: 'Reports', icon: BarChart3 },
     ...(gayatri ? [{ key: 'SCHOOL_ACCOUNTS', view: 'SCHOOL_ACCOUNTS' as AppView, label: 'School expenses', icon: Wallet }] : [
       { key: 'CASH_EXPENSES', view: 'CASH_EXPENSES' as AppView, label: 'Cash expenses', icon: Wallet },
       { key: 'CASH_CLOSING', view: 'CASH_CLOSING' as AppView, label: 'Accounts closing', icon: BookOpen },
