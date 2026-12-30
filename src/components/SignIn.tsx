@@ -3,7 +3,7 @@ import { Loader2, Lock } from 'lucide-react';
 import { DEFAULT_SCRIPT_WEBAPP_URL } from '../config';
 import { signInRepo } from '../services/googleSheetsRepository';
 import { tellEdunidhi } from '../services/embed';
-import { getLastSchool, isManagement, saveSession, type SchoolId, type Session } from '../services/session';
+import { getLastSchool, saveSession, type SchoolId, type Session } from '../services/session';
 
 const SCHOOLS: { id: SchoolId; name: string; place: string }[] = [
   { id: 'KAKATIYA', name: 'Kakatiya School', place: 'Boduppal' },
@@ -109,17 +109,3 @@ export const EdunidhiSignIn: React.FC = () => {
   useEffect(() => { tellEdunidhi('signin'); }, []);
   return <main className="flex min-h-screen items-center justify-center p-4 text-base font-semibold text-slate-500"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Opening…</main>;
 };
-
-/** Kakatiya reports need the management passcode when staff are signed in. */
-export const ManagementGate: React.FC<{ schoolId: SchoolId; onSignedIn: (session: Session) => void }> = ({ schoolId, onSignedIn }) => (
-  <section className="mx-auto max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-    <h1 className="text-center text-lg font-extrabold text-slate-900">Reports</h1>
-    <p className="mb-3 mt-1 text-center text-sm text-slate-500">Enter the management passcode.</p>
-    <PinPad onComplete={async (pin) => {
-      const session = await signInRepo(DEFAULT_SCRIPT_WEBAPP_URL, schoolId, pin);
-      if (!isManagement(session.role)) throw new Error('This is not the management passcode.');
-      saveSession(session);
-      onSignedIn(session);
-    }} />
-  </section>
-);
