@@ -665,32 +665,6 @@ function allocationsMatchOfficialFifo(clientAllocations, officialAllocations) {
   return true;
 }
 
-function clearSheetDataRows(sheet) {
-  var lastRow = sheet.getLastRow();
-  if (lastRow > 1) {
-    sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).clearContent();
-  }
-}
-
-function deleteRowsByStudentIds(sheet, studentIds) {
-  if (!sheet || !studentIds || studentIds.length === 0) return;
-  var studentIdSet = {};
-  studentIds.forEach(function(id) {
-    if (id) studentIdSet[String(id)] = true;
-  });
-  var data = sheet.getDataRange().getValues();
-  if (data.length < 2) return;
-  var headers = data[0];
-  var studentIdCol = headers.indexOf('studentId');
-  if (studentIdCol < 0) return;
-  for (var r = data.length - 1; r >= 1; r--) {
-    var rowStudentId = String(parseRowValue(data[r][studentIdCol]) || '').trim();
-    if (studentIdSet[rowStudentId]) {
-      sheet.deleteRow(r + 1);
-    }
-  }
-}
-
 function deleteRowsByStudentIdsExceptIds(sheet, studentIds, keepIds) {
   if (!sheet || !studentIds || studentIds.length === 0) return;
   var studentIdSet = {};
@@ -1601,100 +1575,6 @@ function formatCashVoucherDate(value) {
   return parts[2] + ' ' + months[Number(parts[1]) - 1] + ' ' + parts[0];
 }
 
-function getCashHandoverAvailability(ss, proposed) {
-  var channel = proposed.channel || 'Cash';
-  var start = '2026-11-14';
-  var end = proposed.date;
-  var transactions = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.TRANSACTIONS));
-  var expenses = channel === 'Cash' ? getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_EXPENSES)) : [];
-  var handovers = getSheetDataAsJson(ensureCashHandoverSheet(ss));
-  transactions.forEach(function(row) { var date = String(row.date || '').slice(0, 10); if (date > end) end = date; });
-  expenses.forEach(function(row) { if (String(row.date || '') > end) end = String(row.date); });
-  handovers.forEach(function(row) { if (String(row.date || '') > end) end = String(row.date); });
-  var opening = channel === 'Cash' ? 3155 : 0;
-  var availableAtHandoverDate = 0;
-  var allowed = true;
-  var cursor = new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1, Number(start.slice(8, 10))));
-  var last = new Date(Date.UTC(Number(end.slice(0, 4)), Number(end.slice(5, 7)) - 1, Number(end.slice(8, 10))));
-  while (cursor <= last) {
-    var date = cursor.toISOString().slice(0, 10);
-    var received = transactions.reduce(function(sum, row) {
-      var rowDate = String(row.date || '').slice(0, 10);
-      var rowChannel = String(row.paymentMode || '') === 'Cash' ? 'Cash' : 'Online';
-      var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
-      return sum + (!cancelled && rowChannel === channel && rowDate === date ? Number(row.amount || 0) : 0);
-    }, 0);
-    var miscGains = channel === 'Cash' ? expenses.reduce(function(sum, row) {
-      var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
-      return sum + (!cancelled && String(row.entryType || 'EXPENSE').toUpperCase() === 'GAIN' && String(row.date || '') === date ? Number(row.amount || 0) : 0);
-    }, 0) : 0;
-    var spent = expenses.reduce(function(sum, row) {
-      var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
-      return sum + (!cancelled && String(row.entryType || 'EXPENSE').toUpperCase() !== 'GAIN' && String(row.date || '') === date ? Number(row.amount || 0) : 0);
-    }, 0);
-    var available = opening + received + miscGains - spent;
-    if (date === proposed.date) {
-      var alreadyHandedThatDay = handovers.reduce(function(sum, row) {
-        var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
-        var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
-        return sum + (!cancelled && rowChannel === channel && String(row.date || '') === date ? Number(row.amount || 0) : 0);
-      }, 0);
-      availableAtHandoverDate = available - alreadyHandedThatDay;
-    }
-    var handed = handovers.reduce(function(sum, row) {
-      var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
-      var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
-      return sum + (!cancelled && rowChannel === channel && String(row.date || '') === date ? Number(row.amount || 0) : 0);
-    }, 0);
-    if (date === proposed.date) handed += Number(proposed.amount || 0);
-    var closing = available - handed;
-    if (date >= proposed.date && closing < -0.005) allowed = false;
-    opening = closing;
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return { allowed: allowed, available: Math.max(0, availableAtHandoverDate) };
-}
-
-function getCashHandoverAgainstAvailability(ss, proposed) {
-  var channel = proposed.channel || 'Cash';
-  var date = String(proposed.againstDate || proposed.date || '');
-  var start = '2026-11-14';
-  var transactions = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.TRANSACTIONS));
-  var expenses = channel === 'Cash' ? getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_EXPENSES)) : [];
-  var handovers = getSheetDataAsJson(ensureCashHandoverSheet(ss));
-  var received = transactions.reduce(function(sum, row) {
-    var rowDate = String(row.date || '').slice(0, 10);
-    var rowChannel = String(row.paymentMode || '') === 'Cash' ? 'Cash' : 'Online';
-    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
-    return sum + (!cancelled && rowChannel === channel && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
-  }, 0);
-  var miscGains = channel === 'Cash' ? expenses.reduce(function(sum, row) {
-    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
-    var rowDate = String(row.date || '');
-    return sum + (!cancelled && String(row.entryType || 'EXPENSE').toUpperCase() === 'GAIN' && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
-  }, 0) : 0;
-  var spent = expenses.reduce(function(sum, row) {
-    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true' || row.isDeleted === true || String(row.isDeleted).toLowerCase() === 'true';
-    var rowDate = String(row.date || '');
-    return sum + (!cancelled && String(row.entryType || 'EXPENSE').toUpperCase() !== 'GAIN' && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
-  }, 0);
-  var physicallyHandedByDate = handovers.reduce(function(sum, row) {
-    var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
-    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
-    var rowDate = String(row.date || '');
-    return sum + (!cancelled && rowChannel === channel && rowDate >= start && rowDate <= date ? Number(row.amount || 0) : 0);
-  }, 0);
-  var reservedByLaterHandovers = handovers.reduce(function(sum, row) {
-    var rowChannel = row.channel === 'Online' ? 'Online' : 'Cash';
-    var cancelled = row.isCancelled === true || String(row.isCancelled).toLowerCase() === 'true';
-    var rowDate = String(row.date || '');
-    var againstDate = String(row.againstDate || row.date || '');
-    return sum + (!cancelled && rowChannel === channel && againstDate === date && rowDate > date ? Number(row.amount || 0) : 0);
-  }, 0);
-  var openingBalance = channel === 'Cash' ? 3155 : 0;
-  return Math.max(0, openingBalance + received + miscGains - spent - physicallyHandedByDate - reservedByLaterHandovers);
-}
-
 function addCashHandoverHandler(ss, payload) {
   var handover = payload.handover || {};
   if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Handover date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
@@ -2113,6 +1993,9 @@ function gayatriSaveEntry(ss, payload) {
   }
   if (['BOOKS_COLLECTION','MISC_COLLECTION'].indexOf(String(entry.entryType))>=0 && ['online','upi','bank','bank transfer'].indexOf(String(entry.channel||'').toLowerCase())>=0) {
     gayatriSyncOnlineHandover(ss,{sourceKey:'AUTO-ONLINE:ENTRY:'+String(entry.id),sourceRef:String(entry.id),date:entry.date,amount:entry.amount,cancelled:!!entry.isCancelled});
+  } else if (isUpdate) {
+    // Changed to cash or to another type: the automatic online handover goes with it.
+    gayatriSyncOnlineHandover(ss,{sourceKey:'AUTO-ONLINE:ENTRY:'+String(entry.id),sourceRef:String(entry.id),date:entry.date,amount:0,cancelled:true});
   }
   return createJsonResponse({ success: true, data: { entry: entry }, message: 'Sri Gayatri finance entry saved.', serverTime: now });
 }
@@ -2167,6 +2050,11 @@ function gayatriSaveForecast(ss, payload) {
     return createJsonResponse({ success: false, error: 'Month, category, description, and positive amount are required.', serverTime: new Date().toISOString() });
   }
   ensureGayatriFinanceSheets(ss);
+  var savedForecast = gayatriFindById(getSheetDataAsJson(ss.getSheetByName('SG_Forecasts')), forecast.id);
+  if (savedForecast && String(savedForecast.status) === 'PAID') return createJsonResponse({ success: false, error: 'This expense is already paid. Refresh the page to see it.', serverTime: new Date().toISOString() });
+  // The number of earlier payments stays, so a new payment never reuses an old ID.
+  forecast.paymentAttempt = savedForecast ? Number(savedForecast.paymentAttempt || 0) : 0;
+  forecast.paidEntryId = '';
   forecast.amount = Number(forecast.amount);
   forecast.updatedAt = new Date().toISOString();
   upsertRows(ss.getSheetByName('SG_Forecasts'), 1, [forecast]);
@@ -2184,6 +2072,20 @@ function gayatriPayForecast(ss, payload) {
   }
   if (String(forecast.status) !== 'PENDING') return createJsonResponse({ success: false, error: 'Only a pending projected expense can be paid.', serverTime: new Date().toISOString() });
   var paymentAttempt = Number(forecast.paymentAttempt || 0) + 1;
+  var savedEntries = getSheetDataAsJson(ss.getSheetByName('SG_FinanceEntries')), earlier;
+  while ((earlier = gayatriFindById(savedEntries, 'SG-FC-PAY-' + forecast.id + '-' + paymentAttempt))) {
+    if (earlier.isCancelled !== true && String(earlier.isCancelled).toLowerCase() !== 'true') break;
+    paymentAttempt++;
+  }
+  if (earlier) {
+    // The last try saved the expense but stopped before marking this one paid.
+    forecast.status = 'PAID';
+    forecast.paidEntryId = earlier.id;
+    forecast.paymentAttempt = paymentAttempt;
+    forecast.updatedAt = new Date().toISOString();
+    upsertRows(forecastSheet, 1, [forecast]);
+    return createJsonResponse({ success: true, data: { forecast: forecast, entry: earlier, duplicateDetected: true }, message: 'This expense was already saved and is now marked paid.', serverTime: forecast.updatedAt });
+  }
   var entry = {
     id: 'SG-FC-PAY-' + forecast.id + '-' + paymentAttempt, date: String(payload.date || ''), entryType: 'SCHOOL_EXPENSE',
     category: String(forecast.category), amount: Number(forecast.amount), channel: String(payload.channel || 'Cash'),
