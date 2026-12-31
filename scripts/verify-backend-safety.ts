@@ -174,6 +174,13 @@ assert.equal(post('getEdunidhiFollowupSnapshot', { accessToken: exportKey, known
   assert.equal(spend('c6', { date: '2026-11-13' }).success, true, 'an old expense can be kept on record');
   assert.equal(spend('c7', { date: '2026-11-13', entryType: 'GAIN' }).success, false);
   assert.equal(rows('CashExpenses').map((row) => `${row.id} ${row.channel}`).join(), 'c1 Cash,c2 Online,c3 Cash,c6 Cash');
+  const receipt = rows('Transactions').find((row) => row.id === 't1');
+  assert.equal(post('splitReceiptMoney', { transactionId: 't1', cashAmount: 1000, onlineAmount: 400 }).success, false, 'the parts must add up');
+  assert.equal(post('splitReceiptMoney', { transactionId: 'none', cashAmount: 1, onlineAmount: 0 }).success, false);
+  assert.equal(post('splitReceiptMoney', { transactionId: 't1', cashAmount: 1000, onlineAmount: 500 }).success, true);
+  const after = rows('Transactions').find((row) => row.id === 't1');
+  assert.equal(JSON.stringify({ ...after, cashAmount: '', onlineAmount: '' }), JSON.stringify({ ...receipt, cashAmount: '', onlineAmount: '' }), 'nothing else on the receipt changes');
+  assert.equal(`${after.cashAmount} ${after.onlineAmount}`, '1000 500');
   const give = (id: string, extra = {}) => post('addCashHandover', { handover: { id, date: '2026-12-20', amount: 500, recipient: 'Mr. Rajesh', channel: 'Cash', ...extra } });
   assert.equal(give('h1').data.handover.voucherNo, 'HND-001');
   assert.equal(give('h2', { date: '2099-01-01' }).success, false);

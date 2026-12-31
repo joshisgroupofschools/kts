@@ -411,6 +411,9 @@ function handleAction(action, payload, openWorkbook) {
     case 'cancelPayment':
       return cancelPaymentHandler(ss, payload);
 
+    case 'splitReceiptMoney':
+      return splitReceiptMoneyHandler(ss, payload);
+
     case 'updateTransactionSlip':
       return updateTransactionSlipHandler(ss, payload);
 
@@ -1320,6 +1323,26 @@ function saveFeeStructureHandler(ss, payload) {
     throw saveError;
   }
   return createJsonResponse({ success: true, message: 'Fee structures & installments saved.', serverTime: new Date().toISOString() });
+}
+
+// A receipt paid partly in cash and partly online. Its total, date, number and
+// months never change here, only how the same money came in.
+function splitReceiptMoneyHandler(ss, payload) {
+  var fail = function(message) { return createJsonResponse({ success: false, error: message, serverTime: new Date().toISOString() }); };
+  if (ACTIVE_SCHOOL_ID !== 'KAKATIYA' || payload.schoolRole_ === 'STAFF') return fail('Only management can change this.');
+  var sheet = ss.getSheetByName(TAB_NAMES.TRANSACTIONS);
+  var txn = getSheetDataAsJson(sheet).filter(function(row) { return String(row.id) === String(payload.transactionId || ''); })[0];
+  if (!txn) return fail('Receipt was not found.');
+  if (String(txn.isCancelled).toLowerCase() === 'true') return fail('This receipt is cancelled.');
+  var cash = Number(payload.cashAmount), online = Number(payload.onlineAmount);
+  if (!(cash >= 0) || !(online >= 0) || !isFinite(cash + online) || Math.round((cash + online) * 100) !== Math.round(Number(txn.amount) * 100)) return fail('Cash and online must add up to the receipt.');
+  ensureCashSheetColumns(sheet, ['cashAmount', 'onlineAmount']);
+  var before = 'Cash ' + Number(txn.cashAmount || 0) + '; online ' + Number(txn.onlineAmount || 0) + '; paid by ' + txn.paymentMode;
+  txn.cashAmount = cash;
+  txn.onlineAmount = online;
+  upsertRows(sheet, 1, [txn]);
+  logAudit(ss, { action: 'SPLIT_RECEIPT_MONEY', entityType: 'TRANSACTION', entityId: txn.id, studentId: txn.studentId, receiptNo: txn.receiptNo, beforeSummary: before, afterSummary: 'Cash ' + cash + '; online ' + online, success: true });
+  return createJsonResponse({ success: true, data: { transaction: txn }, message: 'Receipt updated.', serverTime: new Date().toISOString() });
 }
 
 function updateTransactionSlipHandler(ss, payload) {
