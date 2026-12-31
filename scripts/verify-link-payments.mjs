@@ -338,3 +338,10 @@ test('the cash count of a day is kept once and shown with the books', () => {
   assert.equal(count(5170).data.count.difference, -1); assert.equal(count(5171).data.count.difference, 0);
   const saved = w.office('getBootstrapData').data.cashCounts; assert.equal(saved.length, 1); assert.deepEqual([saved[0].date, Number(saved[0].counted), saved[0].by], [day, 5171, 'STAFF']);
 });
+
+test('Accounts Dept: the first handover cancelled, all its money waits and can be confirmed afresh', () => {
+  const w = makeMoney(); assert.equal(w.office('cancelCashHandover', { handoverId: 'first' }).success, true);
+  const l = w.look(); assert.equal(l.firstOk, true); assert.equal(l.doneCount, 0); assert.equal(l.doneAmount, 0); assert.equal(ids(l.open), 'g1,l1,n1,n2,o1,o2,p1'); assert.deepEqual(w.handed(), []);
+  assert.equal(w.confirm(['o1', 'o2']).data.voucherNo, 'HND-016'); assert.deepEqual(w.handed(), ['HND-016 Online Mr. Joshi 6500']); assert.equal(ids(w.look().open), 'g1,l1,n1,n2,p1');
+  assert.equal(w.money('moneyPutBack', { batch: 'press-0001' }).success, true); assert.equal(w.look().doneCount, 0);
+});
