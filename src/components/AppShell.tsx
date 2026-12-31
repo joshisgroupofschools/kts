@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BarChart3, BookOpen, ChevronDown, CopyCheck, Download, HelpCircle, Link2, LogOut, Menu, Receipt, RefreshCw, Settings, Tags, Upload, UserPlus, Users, Wallet, X } from 'lucide-react';
+import { BarChart3, ChevronDown, CopyCheck, Download, HelpCircle, Link2, LogOut, Menu, Receipt, RefreshCw, Settings, Tags, Upload, UserPlus, Users, Wallet, X } from 'lucide-react';
 import type { AppView } from '../types';
 import { EMBEDDED } from '../services/embed';
 import type { AccessRole, SchoolId } from '../services/session';
@@ -48,8 +48,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
     { key: 'RECEIPTS', view: 'RECEIPTS', label: 'Receipts', icon: Receipt, badge: props.todaysReceipts },
     { key: 'ANALYTICS', view: 'ANALYTICS', label: 'Reports', icon: BarChart3 },
     ...(gayatri ? [{ key: 'SCHOOL_ACCOUNTS', view: 'SCHOOL_ACCOUNTS' as AppView, label: 'School expenses', icon: Wallet }] : [
-      { key: 'CASH_EXPENSES', view: 'CASH_EXPENSES' as AppView, label: 'Cash expenses', icon: Wallet },
-      { key: 'CASH_CLOSING', view: 'CASH_CLOSING' as AppView, label: 'Accounts closing', icon: BookOpen },
+      { key: 'CASH_EXPENSES', view: 'CASH_EXPENSES' as AppView, label: 'Cash accounts', icon: Wallet },
     ]),
     ...(role === 'MANAGEMENT_VIEW' ? [] : [{ key: 'LINK_PAYMENTS', view: 'LINK_PAYMENTS' as AppView, label: 'Online payments', icon: Link2 }]),
   ];

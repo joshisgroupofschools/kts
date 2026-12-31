@@ -131,6 +131,8 @@ export interface CashExpense {
   amount: number;
   /** Existing records without this field are treated as expenses. */
   entryType?: CashEntryType;
+  /** Only money received can be online. Entries without this are cash. */
+  channel?: CashHandoverChannel;
   paidTo: string;
   expenseHead: CashExpenseHead;
   remarks: string;

@@ -825,7 +825,7 @@ function getBootstrapData(ss, revision) {
       cashExpenses: cashExpenses,
       cashExpenseHeads: cashExpenseHeads,
       cashHandovers: cashHandovers,
-      cashAccountingVersion: 5,
+      cashAccountingVersion: 6,
       nextReceiptSequence: nextReceiptSequence,
       syncedAt: new Date().toISOString(),
       revision: revision
@@ -1410,17 +1410,17 @@ function ensureCashExpenseSheet(ss) {
   var sheet = ss.getSheetByName(TAB_NAMES.CASH_EXPENSES);
   if (!sheet) {
     sheet = ss.insertSheet(TAB_NAMES.CASH_EXPENSES);
-    var headers = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt', 'entryType'];
+    var headers = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt', 'entryType', 'channel'];
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
   } else if (!sheet.getLastColumn()) {
-    var emptyHeaders = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt', 'entryType'];
+    var emptyHeaders = ['id', 'voucherNo', 'date', 'amount', 'paidTo', 'expenseHead', 'remarks', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt', 'entryType', 'channel'];
     sheet.appendRow(emptyHeaders);
     sheet.getRange(1, 1, 1, emptyHeaders.length).setFontWeight('bold').setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
   } else {
-    ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt', 'entryType']);
+    ensureCashSheetColumns(sheet, ['isDeleted', 'deletedAt', 'isCancelled', 'cancelledAt', 'entryType', 'channel']);
   }
   return sheet;
 }
@@ -1490,12 +1490,20 @@ function isValidCashDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
 }
 
+// A date that has not come yet is always a typing mistake, and it hides a second
+// copy of an entry until that day. The clock is India's.
+function isFutureCashDate(value) {
+  return String(value) > new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+}
+
+// The cash register starts on 14 Nov 2026 with 3,155 in hand. An expense dated
+// before that is kept on record only: the starting balance is already after it.
 function validateCashExpense(ss, expense) {
   var heads = getCashExpenseHeadNames(ss);
   var entryType = String(expense && expense.entryType || 'EXPENSE').toUpperCase();
-  return expense && isValidCashDate(expense.date) && String(expense.date) >= '2026-11-14' && Number(expense.amount) > 0 &&
+  return expense && isValidCashDate(expense.date) && String(expense.date) >= (entryType === 'EXPENSE' ? '2026-11-01' : '2026-11-14') && Number(expense.amount) > 0 &&
     isFinite(Number(expense.amount)) && String(expense.paidTo || '').trim() &&
-    ['EXPENSE', 'GAIN'].indexOf(entryType) >= 0 && heads.indexOf(String(expense.expenseHead || '')) >= 0 && String(expense.remarks || '').trim();
+    ['EXPENSE', 'GAIN'].indexOf(entryType) >= 0 && ['Cash', 'Online'].indexOf(String(expense.channel || 'Cash')) >= 0 && heads.indexOf(String(expense.expenseHead || '')) >= 0 && String(expense.remarks || '').trim();
 }
 
 function addCashExpenseHandler(ss, payload) {
@@ -1503,6 +1511,7 @@ function addCashExpenseHandler(ss, payload) {
   if (!validateCashExpense(ss, expense)) {
     return createJsonResponse({ success: false, error: 'Date, positive amount, Paid To, Expense Head, and Remarks are required.', serverTime: new Date().toISOString() });
   }
+  if (isFutureCashDate(expense.date)) return createJsonResponse({ success: false, error: 'This date has not come yet. Please check the date.', serverTime: new Date().toISOString() });
   var sheet = ensureCashExpenseSheet(ss);
   var existing = getSheetDataAsJson(sheet);
   var duplicate = existing.filter(function(row) { return String(row.id) === String(expense.id || ''); })[0];
@@ -1518,6 +1527,8 @@ function addCashExpenseHandler(ss, payload) {
   expense.voucherNo = entryPrefix + String(maxVoucherNumber + 1).padStart(3, '0');
   expense.amount = Number(expense.amount);
   expense.entryType = entryType;
+  // Money spent is always cash. Money received can be cash or online.
+  expense.channel = entryType === 'GAIN' && expense.channel === 'Online' ? 'Online' : 'Cash';
   expense.paidTo = String(expense.paidTo).trim();
   expense.remarks = String(expense.remarks || '').trim();
   expense.createdAt = now;
@@ -1580,6 +1591,7 @@ function formatCashVoucherDate(value) {
 function addCashHandoverHandler(ss, payload) {
   var handover = payload.handover || {};
   if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Handover date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
+  if (isFutureCashDate(handover.date)) return createJsonResponse({ success: false, error: 'This date has not come yet. Please check the date.', serverTime: new Date().toISOString() });
   var handoverSheet = ensureCashHandoverSheet(ss);
   var savedHandovers = getSheetDataAsJson(handoverSheet);
   var duplicate = savedHandovers.filter(function(row) { return String(row.id) === String(handover.id || ''); })[0];

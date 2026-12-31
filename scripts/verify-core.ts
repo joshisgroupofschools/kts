@@ -9,6 +9,7 @@ import { compareOfficialInstallmentOrder, formatWhatsAppReminderMessage, getSmsH
 import { calculateFifoAllocations, computeStudentFinancials, generateInstallments } from '../src/utils/feeCalculator';
 import { normalizeInstallments, normalizeTransactions } from '../src/utils/normalizeCloudData';
 import { computeSystemAnalytics, MONTH_WISE_OUTSTANDING_ORDER } from '../src/utils/analyticsEngine';
+import { buildCashAccountEntries, buildDailyCashBalances, summarizeCashDays } from '../src/utils/cashAccounting';
 import { lookupStandardClassFee } from '../src/data/trialSpreadsheetData';
 import { computeStudentStatus, hasOverdueBeyondToleranceMonth } from '../src/utils/statusResolver';
 import { assertCurrentSchoolData } from '../src/utils/writeFreshness';
@@ -251,3 +252,22 @@ console.log('Cached revision fast-check is enabled only with a complete, previou
 }
 
 assert.deepEqual(normalizeTransactions([{ id: 'sgopening_022', amount: 20000 }, { id: 'SG-15DEC-FEE-168', amount: 5000 }, { id: 'pay_1', amount: 5000 }]).map((row) => row.id), ['sgopening_022', 'pay_1'], 'a payment already inside the opening receipt is listed once');
+
+// Cash accounts: money received counts where it came in, and the register starts on 14 Nov with 3,155.
+{
+  const fee = (date: string, amount: number, paymentMode: string, extra = {}) => ({ date: `${date} 10:00`, amount, paymentMode, isCancelled: false, ...extra }) as any;
+  const entry = (id: string, date: string, amount: number, extra = {}) => ({ id, date, amount, voucherNo: id, paidTo: 'X', expenseHead: 'Maintenance', remarks: '', createdAt: date, updatedAt: '', ...extra }) as any;
+  const fees = [fee('2026-11-14', 1000, 'Cash'), fee('2026-11-15', 500, 'UPI'), fee('2026-11-15', 900, 'Cash', { isCancelled: true })];
+  const expenses = [entry('a', '2026-11-13', 700), entry('b', '2026-11-15', 200), entry('c', '2026-11-15', 300, { entryType: 'GAIN' }), entry('d', '2026-11-16', 400, { entryType: 'GAIN', channel: 'Online' }), entry('e', '2026-11-16', 50, { isCancelled: 'TRUE' })];
+  const handovers = [entry('f', '2026-11-16', 2000, { recipient: 'Mr. Rajesh', channel: 'Cash', voucherNo: 'HND-001' }), entry('g', '2026-11-16', 100, { recipient: 'Mr. Joshi', channel: 'Online', voucherNo: '' })];
+  const cash = buildDailyCashBalances(fees, expenses, handovers, '2026-11-17', 'Cash');
+  const online = buildDailyCashBalances(fees, expenses, handovers, '2026-11-17', 'Online');
+  assert.deepEqual(cash.map((row) => row.closing), [4155, 4255, 2255, 2255]);
+  assert.deepEqual(online.map((row) => row.closing), [0, 500, 800, 800], 'online money received stays out of cash');
+  assert.deepEqual(summarizeCashDays(cash, '2026-11-15', '2026-11-16'), { opening: 4155, feesReceived: 0, miscGains: 300, expenses: 200, handover: 2000, closing: 2255 });
+  const list = buildCashAccountEntries(expenses, handovers);
+  assert.equal(list.length, 7);
+  assert.equal(list.find((item) => item.id === 'g')!.voucherNo, 'HND-002');
+  assert.equal(list.find((item) => item.id === 'a')!.beforeStart, true);
+  assert.equal(list.find((item) => item.id === 'e')!.cancelled, true);
+}

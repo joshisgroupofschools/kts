@@ -58,13 +58,11 @@ export function buildDailyCashBalances(
   });
 
   const gainTotals = new Map<string, number>();
-  if (channel === 'Cash') {
-    expenses.forEach((entry) => {
-      const date = String(entry.date || '').slice(0, 10);
-      if ((entry.entryType || 'EXPENSE') !== 'GAIN' || isCashCancelled(entry) || date < startDate || date > endDate) return;
-      gainTotals.set(date, (gainTotals.get(date) || 0) + Number(entry.amount || 0));
-    });
-  }
+  expenses.forEach((entry) => {
+    const date = String(entry.date || '').slice(0, 10);
+    if (entry.entryType !== 'GAIN' || (entry.channel || 'Cash') !== channel || isCashCancelled(entry) || date < startDate || date > endDate) return;
+    gainTotals.set(date, (gainTotals.get(date) || 0) + Number(entry.amount || 0));
+  });
 
   const expenseTotals = new Map<string, number>();
   if (channel === 'Cash') {
@@ -105,66 +103,54 @@ export interface CashPeriodSummary {
   opening: number;
   feesReceived: number;
   miscGains: number;
-  received: number;
   expenses: number;
   handover: number;
   closing: number;
 }
 
-/** Summarize a selected period, carrying forward the balance before its first day. */
-export function buildCashPeriodSummary(
-  transactions: PaymentTransaction[],
-  expenses: CashExpense[],
-  handovers: CashHandover[],
-  fromDate: string,
-  toDate: string,
-  channel: CashHandoverChannel,
-): CashPeriodSummary {
-  if (!fromDate || !toDate || fromDate > toDate || toDate < CASH_CLOSING_START_DATE) {
-    return { opening: 0, feesReceived: 0, miscGains: 0, received: 0, expenses: 0, handover: 0, closing: 0 };
-  }
-  const rows = buildDailyCashBalances(transactions, expenses, handovers, toDate, channel);
-  const opening = rows.find((row) => row.date === fromDate)?.opening ?? 0;
-  const feesReceived = transactions.reduce((sum, transaction) => {
-    const date = String(transaction.date || '').slice(0, 10);
-    const transactionChannel: CashHandoverChannel = transaction.paymentMode === 'Cash' ? 'Cash' : 'Online';
-    return sum + (!transaction.isCancelled && transactionChannel === channel && date >= fromDate && date <= toDate ? Number(transaction.amount || 0) : 0);
-  }, 0);
-  const miscGains = channel === 'Cash' ? expenses.reduce((sum, entry) =>
-    sum + ((entry.entryType || 'EXPENSE') === 'GAIN' && !isCashCancelled(entry) && entry.date >= fromDate && entry.date <= toDate ? Number(entry.amount || 0) : 0), 0) : 0;
-  const periodExpenses = channel === 'Cash' ? expenses.reduce((sum, entry) =>
-    sum + ((entry.entryType || 'EXPENSE') !== 'GAIN' && !isCashCancelled(entry) && entry.date >= fromDate && entry.date <= toDate ? Number(entry.amount || 0) : 0), 0) : 0;
-  const handover = handovers.reduce((sum, entry) => {
-    const entryChannel = entry.channel || 'Cash';
-    return sum + (!isCashCancelled(entry) && entryChannel === channel && entry.date >= fromDate && entry.date <= toDate ? Number(entry.amount || 0) : 0);
-  }, 0);
-  const received = feesReceived + miscGains;
-  return { opening, feesReceived, miscGains, received, expenses: periodExpenses, handover, closing: opening + received - periodExpenses - handover };
+/** One period of the daily balances: what it began with, what came and went, what is left. */
+export function summarizeCashDays(rows: DailyCashBalance[], fromDate: string, toDate: string): CashPeriodSummary {
+  const period = rows.filter((row) => row.date >= fromDate && row.date <= toDate);
+  const sum = (field: 'feesReceived' | 'miscGains' | 'expenses' | 'handover') => period.reduce((total, row) => total + row[field], 0);
+  return {
+    opening: period[0]?.opening ?? 0,
+    feesReceived: sum('feesReceived'),
+    miscGains: sum('miscGains'),
+    expenses: sum('expenses'),
+    handover: sum('handover'),
+    closing: period[period.length - 1]?.closing ?? 0,
+  };
 }
 
-/** Cash available for a handover allocated to one collection date.
- * Later physical handovers already allocated against that date reserve the funds;
- * handovers made on or before that date are already reflected in its closing.
- */
-export function getCashBalanceAgainstDate(
-  transactions: PaymentTransaction[],
-  expenses: CashExpense[],
-  handovers: CashHandover[],
-  againstDate: string,
-  channel: CashHandoverChannel,
-  excludeHandoverId?: string,
-): number {
-  const consideredHandovers = excludeHandoverId ? handovers.filter((handover) => handover.id !== excludeHandoverId) : handovers;
-  const rows = buildDailyCashBalances(transactions, expenses, consideredHandovers, againstDate, channel);
-  const closingOnDate = rows[rows.length - 1]?.closing || 0;
-  const reservedByLaterHandovers = consideredHandovers.reduce((total, handover) => {
-    const handoverChannel = handover.channel || 'Cash';
-    const handoverAgainstDate = handover.againstDate || handover.date;
-    if (
-      isCashCancelled(handover) || handoverChannel !== channel ||
-      handoverAgainstDate !== againstDate || handover.date <= againstDate
-    ) return total;
-    return total + Number(handover.amount || 0);
-  }, 0);
-  return closingOnDate - reservedByLaterHandovers;
+export type CashAccountType = 'GAIN' | 'EXPENSE' | 'HANDOVER';
+
+/** Fee-free money received, money spent and handovers, read as one kind of entry. */
+export interface CashAccountEntry {
+  id: string;
+  type: CashAccountType;
+  voucherNo: string;
+  date: string;
+  channel: CashHandoverChannel;
+  person: string;
+  head: string;
+  remarks: string;
+  amount: number;
+  cancelled: boolean;
+  /** Dated before the register began, so the starting balance already includes it. */
+  beforeStart: boolean;
+  createdAt: string;
+}
+
+export function buildCashAccountEntries(expenses: CashExpense[], handovers: CashHandover[]): CashAccountEntry[] {
+  // Handovers saved before voucher numbers existed take the free numbers in date order.
+  const ordered = handovers.slice().sort((a, b) => a.date.localeCompare(b.date) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || a.id.localeCompare(b.id));
+  const used = new Set(ordered.map((item) => Number(String(item.voucherNo || '').match(/^HND-(\d+)$/i)?.[1] || 0)));
+  let next = 1;
+  const given = ordered.map((item): CashAccountEntry => {
+    let voucherNo = item.voucherNo || '';
+    if (!voucherNo) { while (used.has(next)) next++; used.add(next); voucherNo = `HND-${String(next).padStart(3, '0')}`; }
+    return { id: item.id, type: 'HANDOVER', voucherNo, date: item.date, channel: item.channel || 'Cash', person: item.recipient, head: '', remarks: item.remarks || '', amount: Number(item.amount || 0), cancelled: isCashCancelled(item), beforeStart: item.date < CASH_CLOSING_START_DATE, createdAt: String(item.createdAt || '') };
+  });
+  const rest = expenses.map((item): CashAccountEntry => ({ id: item.id, type: item.entryType === 'GAIN' ? 'GAIN' : 'EXPENSE', voucherNo: item.voucherNo, date: item.date, channel: item.entryType === 'GAIN' && item.channel === 'Online' ? 'Online' : 'Cash', person: item.paidTo, head: item.expenseHead, remarks: item.remarks || '', amount: Number(item.amount || 0), cancelled: isCashCancelled(item), beforeStart: item.date < CASH_CLOSING_START_DATE, createdAt: String(item.createdAt || '') }));
+  return [...given, ...rest].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
 }

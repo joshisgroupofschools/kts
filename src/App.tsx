@@ -101,8 +101,7 @@ import { assertCurrentSchoolData } from './utils/writeFreshness';
 import { getVerifiedCachedRevision, parseBackendRevision } from './utils/syncRevision';
 
 const FinancialDashboard = React.lazy(() => import('./components/FinancialDashboard').then((module) => ({ default: module.FinancialDashboard })));
-const CashExpensesPage = React.lazy(() => import('./components/CashManagementPages').then((module) => ({ default: module.CashExpensesPage })));
-const CashClosingPage = React.lazy(() => import('./components/CashManagementPages').then((module) => ({ default: module.CashClosingPage })));
+const CashAccountsPage = React.lazy(() => import('./components/CashAccountsPage').then((module) => ({ default: module.CashAccountsPage })));
 const LinkPaymentsPage = React.lazy(() => import('./components/LinkPaymentsPage').then((module) => ({ default: module.LinkPaymentsPage })));
 const SriGayatriFinanceApp = React.lazy(() => import('./components/SriGayatriFinanceApp').then((module) => ({ default: module.SriGayatriFinanceApp })));
 const PaymentModal = React.lazy(() => import('./components/PaymentModal').then((module) => ({ default: module.PaymentModal })));
@@ -179,7 +178,8 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
       const saved = localStorage.getItem(appLocalKey('sfc_current_view'));
       if (saved === 'ANALYTICS' || saved === 'RECEIPTS') return saved;
       if (saved === 'FLAGGED_RECEIPTS') return 'LEDGER';
-      if (saved === 'CASH_EXPENSES' || saved === 'CASH_CLOSING' || saved === 'LINK_PAYMENTS') return saved;
+      if (saved === 'CASH_CLOSING') return 'CASH_EXPENSES';
+      if (saved === 'CASH_EXPENSES' || saved === 'LINK_PAYMENTS') return saved;
       return 'LEDGER';
     }, 'LEDGER', 'saved page');
   });
@@ -187,6 +187,8 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   // Sri Gayatri has one Reports page with these parts.
   const [reportPart, setReportPart] = useState<'fees' | 'collections' | 'accounts'>('fees');
   const handleSetCurrentView = (view: AppView) => {
+    // Accounts closing is now a part of Cash accounts. An older page may still ask for it.
+    if (view === 'CASH_CLOSING') view = 'CASH_EXPENSES';
     if (activeSchoolId === 'SRI_GAYATRI') {
       const allowedViews: AppView[] = ['LEDGER', 'RECEIPTS', 'ANALYTICS', 'FLAGGED_RECEIPTS', 'SRI_GAYATRI_FINANCE', 'SCHOOL_ACCOUNTS', 'LINK_PAYMENTS'];
       if (!allowedViews.includes(view)) return;
@@ -339,7 +341,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses.map((expense: CashExpense) => ({ ...expense, entryType: expense.entryType === 'GAIN' ? 'GAIN' : 'EXPENSE', isCancelled: isCashCancelled(expense) })));
     if (Array.isArray(data.cashExpenseHeads)) setCashExpenseHeads(Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...data.cashExpenseHeads])));
     if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers.map((handover: CashHandover) => ({ ...handover, channel: handover.channel === 'Online' ? 'Online' : 'Cash' })));
-    setCashBackendReady(Number(data.cashAccountingVersion) >= 5);
+    setCashBackendReady(Number(data.cashAccountingVersion) >= 6);
     setHasLoadedFromBackend(true);
   }, []);
 
@@ -748,15 +750,19 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   const handleAddCashHandover = async (handover: Omit<CashHandover, 'createdAt' | 'updatedAt'>) => {
     assertCurrentSchoolData(isOnline);
     const result = await addCashHandoverRepo(scriptUrl, handover);
-    if (!result.success) throw new Error(result.error || 'Unable to save cash handover.');
-    await refreshFromSheets(true);
+    if (!result.success || !result.data?.handover) throw new Error(result.error || 'Unable to save cash handover.');
+    const saved = result.data.handover;
+    setCashHandovers((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
+    noteSaved(result);
+    return saved;
   };
 
   const handleCancelCashHandover = async (handoverId: string) => {
     assertCurrentSchoolData(isOnline);
     const result = await cancelCashHandoverRepo(scriptUrl, handoverId);
     if (!result.success) throw new Error(result.error || 'Unable to cancel cash handover.');
-    await refreshFromSheets(true);
+    setCashHandovers((current) => current.map((item) => item.id === handoverId ? { ...item, isCancelled: true, cancelledAt: new Date().toISOString() } : item));
+    noteSaved(result);
   };
 
   const handleUpdateTransactionSlip = async (
@@ -886,31 +892,22 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
         ) : currentView === 'LINK_PAYMENTS' ? (
           <LinkPaymentsPage gayatri={activeSchoolId === 'SRI_GAYATRI'} recordsReady={isOnline && students.length > 0} isManagement={role === 'MANAGEMENT' || role === 'MANAGEMENT_EDIT'} onReceiptMade={showOnlineReceipt} onOpenReceipt={(paymentId) => { const made = transactions.find((item) => item.id === `easebuzz_${paymentId}`); if (made) openReceipt(made); return Boolean(made); }} />
         ) : currentView === 'CASH_EXPENSES' ? (
-          <CashExpensesPage
+          <CashAccountsPage
+            transactions={transactions}
             expenses={cashExpenses}
+            handovers={cashHandovers}
             expenseHeads={cashExpenseHeads}
             currencySymbol={safeSchoolProfile.currencySymbol}
             schoolName={safeSchoolProfile.schoolName}
             schoolPhone={safeSchoolProfile.phone}
             asOfDate={asOfDate}
             isSheetsConnected={isSheetsConnected && cashBackendReady}
-            onSave={handleAddCashExpense}
-            onCancel={handleCancelCashExpense}
-            onAddExpenseHead={handleAddCashExpenseHead}
-            readOnly={isReadOnlyRole}
-          />
-        ) : currentView === 'CASH_CLOSING' ? (
-          <CashClosingPage
-            transactions={transactions}
-            expenses={cashExpenses}
-            handovers={cashHandovers}
-            currencySymbol={safeSchoolProfile.currencySymbol}
-            schoolName={safeSchoolProfile.schoolName}
-            schoolPhone={safeSchoolProfile.phone}
-            asOfDate={asOfDate}
-            isSheetsConnected={isSheetsConnected && cashBackendReady}
+            onSaveExpense={handleAddCashExpense}
+            onCancelExpense={handleCancelCashExpense}
             onSaveHandover={handleAddCashHandover}
             onCancelHandover={handleCancelCashHandover}
+            onAddExpenseHead={handleAddCashExpenseHead}
+            readOnly={isReadOnlyRole}
           />
         ) : currentView === 'ANALYTICS' ? (
           <FinancialDashboard
