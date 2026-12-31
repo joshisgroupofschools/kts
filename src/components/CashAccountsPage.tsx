@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Ban, HandCoins, Plus, Printer, ReceiptText, X } from 'lucide-react';
-import { CashExpense, CashHandover, CashHandoverChannel, CashHandoverRecipient, PaymentTransaction } from '../types';
+import { CashCount, CashExpense, CashHandover, CashHandoverChannel, CashHandoverRecipient, PaymentTransaction } from '../types';
 import { buildCashAccountEntries, buildDailyCashBalances, CASH_CLOSING_START_DATE, CASH_HANDOVER_START_DATE, CASH_OPENING_BALANCE, CashAccountEntry, CashAccountType, PRIOR_JOSHI_HANDOVER, PRIOR_RAJESH_HANDOVER, summarizeCashDays } from '../utils/cashAccounting';
 import { formatCurrency, numberToWords } from '../utils/numberToWords';
 
@@ -24,14 +24,14 @@ const labelClass = 'flex min-w-0 flex-col gap-1 text-xs font-semibold text-slate
 const TYPES: Record<CashAccountType, { label: string; hint: string; short: string; person: string; icon: typeof Plus; on: string; tag: string; sign: string }> = {
   GAIN: { label: 'Money received', hint: 'Not fees: uniform, diary, socks', short: 'Received', person: 'Received from', icon: ArrowDownLeft, on: 'border-emerald-600 bg-emerald-50 text-emerald-800', tag: 'bg-emerald-50 text-emerald-700', sign: '+' },
   EXPENSE: { label: 'Money spent', hint: 'Bills, repairs, salary advance', short: 'Spent', person: 'Paid to', icon: ArrowUpRight, on: 'border-rose-500 bg-rose-50 text-rose-800', tag: 'bg-rose-50 text-rose-700', sign: '−' },
-  HANDOVER: { label: 'Handover', hint: 'Given to Mr. Rajesh or Mr. Joshi', short: 'Handover', person: 'Given to', icon: HandCoins, on: 'border-amber-500 bg-amber-50 text-amber-900', tag: 'bg-amber-50 text-amber-800', sign: '−' },
+  HANDOVER: { label: 'Handover', hint: 'Cash given to Mr. Rajesh or Mr. Joshi', short: 'Handover', person: 'Given to', icon: HandCoins, on: 'border-amber-500 bg-amber-50 text-amber-900', tag: 'bg-amber-50 text-amber-800', sign: '−' },
 };
 
-export function CashAccountsPage({ transactions, expenses, handovers, expenseHeads, currencySymbol, schoolName, schoolPhone, asOfDate, isSheetsConnected, onSaveExpense, onCancelExpense, onSaveHandover, onCancelHandover, onAddExpenseHead, readOnly = false }: {
+export function CashAccountsPage({ transactions, expenses, handovers, expenseHeads, currencySymbol, schoolName, schoolPhone, asOfDate, isSheetsConnected, onSaveExpense, onCancelExpense, onSaveHandover, onCancelHandover, onAddExpenseHead, counts, onSaveCount, readOnly = false }: {
   transactions: PaymentTransaction[]; expenses: CashExpense[]; handovers: CashHandover[]; expenseHeads: string[]; currencySymbol: string; schoolName: string; schoolPhone: string; asOfDate: string; isSheetsConnected: boolean;
   onSaveExpense: (expense: ExpenseDraft) => Promise<CashExpense>; onCancelExpense: (id: string) => Promise<void>;
   onSaveHandover: (handover: HandoverDraft) => Promise<CashHandover>; onCancelHandover: (id: string) => Promise<void>;
-  onAddExpenseHead: (head: string) => Promise<void>; readOnly?: boolean;
+  onAddExpenseHead: (head: string) => Promise<void>; counts: CashCount[]; onSaveCount: (count: Pick<CashCount, 'date' | 'counted' | 'expected'>) => Promise<void>; readOnly?: boolean;
 }) {
   const [type, setType] = useState<CashAccountType | ''>('');
   const [channel, setChannel] = useState<CashHandoverChannel | ''>('');
@@ -44,6 +44,8 @@ export function CashAccountsPage({ transactions, expenses, handovers, expenseHea
   const [cancellingId, setCancellingId] = useState('');
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
+  const [boxCash, setBoxCash] = useState('');
+  const [countBusy, setCountBusy] = useState(false);
   const [newHead, setNewHead] = useState('');
   const [headBusy, setHeadBusy] = useState(false);
   const [showHeads, setShowHeads] = useState(false);
@@ -79,10 +81,11 @@ export function CashAccountsPage({ transactions, expenses, handovers, expenseHea
   const counted = listed.filter((item) => !item.cancelled && !item.beforeStart);
   const totalOf = (which: CashAccountType) => counted.filter((item) => item.type === which).reduce((sum, item) => sum + item.amount, 0);
   const spentOn = expenseHeads.map((name) => ({ name, total: entries.reduce((sum, item) => sum + (item.type === 'EXPENSE' && !item.cancelled && !item.beforeStart && item.head === name && item.date >= start && item.date <= to ? item.amount : 0), 0) })).filter((item) => item.total > 0);
-  const dayRows = days[dayChannel].filter((row) => row.date >= start && row.date <= to && (row.received || row.expenses || row.handover)).reverse();
+  const countOf = (day: string) => counts.find((item) => item.date === day);
+  const dayRows = days[dayChannel].filter((row) => row.date >= start && row.date <= to && (row.received || row.expenses || row.handover || (dayChannel === 'Cash' && countOf(row.date)))).reverse();
 
   const value = Number(amount);
-  const usedChannel: CashHandoverChannel | '' = type === 'EXPENSE' ? 'Cash' : channel;
+  const usedChannel: CashHandoverChannel | '' = type === 'EXPENSE' || type === 'HANDOVER' ? 'Cash' : channel;
   const amountOk = Number.isFinite(value) && value > 0;
   const missing = !type ? 'Choose what it is.' : !usedChannel ? 'Choose cash or online.' : !date ? 'Choose the date.' : date > today() ? 'This date has not come yet.' : date < (type === 'HANDOVER' ? CASH_HANDOVER_START_DATE : CASH_CLOSING_START_DATE) ? `Choose a date from ${shortDate(type === 'HANDOVER' ? CASH_HANDOVER_START_DATE : CASH_CLOSING_START_DATE)}.` : !amountOk ? 'Enter the amount.' : !person.trim() ? (type === 'HANDOVER' ? 'Choose who took it.' : 'Enter the name.') : type !== 'HANDOVER' && !head ? 'Choose what it is for.' : type !== 'HANDOVER' && !remarks.trim() ? 'Write the details.' : '';
   const after = type && usedChannel && amountOk ? balanceOn(usedChannel, today()) + (type === 'GAIN' ? value : -value) : null;
@@ -140,6 +143,17 @@ export function CashAccountsPage({ transactions, expenses, handovers, expenseHea
     finally { setCancellingId(''); }
   }
 
+  const cashToday = balanceOn('Cash', today());
+  const lastCount = counts.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+  async function saveCount(event: React.FormEvent) {
+    event.preventDefault();
+    if (countBusy || boxCash.trim() === '' || !(Number(boxCash) >= 0)) return;
+    setCountBusy(true); setError('');
+    try { await onSaveCount({ date: today(), counted: Number(boxCash), expected: cashToday }); setBoxCash(''); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'The count was not saved. Please try again.'); }
+    finally { setCountBusy(false); }
+  }
+
   async function addExpenseHead(event: React.FormEvent) {
     event.preventDefault();
     const name = newHead.trim().replace(/\s+/g, ' ');
@@ -155,7 +169,7 @@ export function CashAccountsPage({ transactions, expenses, handovers, expenseHea
   const onlineNow = balanceOn('Online', to);
   const cards: [string, number, string, string][] = [
     ['Cash in hand', cashNow, cashNow < 0 ? 'More is written as given or spent than received. Please check.' : `On ${shortDate(to)}`, cashNow < 0 ? '#c8323f' : '#009b68'],
-    ['Online balance', onlineNow, `On ${shortDate(to)}`, onlineNow < 0 ? '#c8323f' : '#2f6fc0'],
+    ['Online, not handed over', onlineNow, 'Goes to Mr. Joshi when the Accounts Dept confirms it', onlineNow < 0 ? '#c8323f' : '#2f6fc0'],
     ['Taken by Mr. Rajesh', PRIOR_RAJESH_HANDOVER + rajesh, `${money(PRIOR_RAJESH_HANDOVER, currencySymbol)} before 14 Nov, ${money(rajesh, currencySymbol)} after`, '#d99a2b'],
     ['Taken by Mr. Joshi', PRIOR_JOSHI_HANDOVER + joshi, `${money(PRIOR_JOSHI_HANDOVER, currencySymbol)} before 14 Nov, ${money(joshi, currencySymbol)} after`, '#d99a2b'],
   ];
@@ -169,6 +183,12 @@ export function CashAccountsPage({ transactions, expenses, handovers, expenseHea
 
     <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 lg:grid-cols-4">{cards.map(([label, total, note, edge]) => <div key={label} className="work-card" style={{ '--edge': edge } as React.CSSProperties}><strong>{label}</strong><b className={`block ${total < 0 ? 'text-rose-700' : ''}`}>{money(total, currencySymbol)}</b><small>{note}</small></div>)}</div>
 
+    <form onSubmit={saveCount} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
+      <div className="min-w-0 flex-1 basis-60"><h2 className="font-bold text-slate-800">Count the cash every evening</h2><p className="text-sm text-slate-600">The box should have <strong className="tabular-nums text-slate-900">{money(cashToday, currencySymbol)}</strong> now.{lastCount && <> Last count {shortDate(lastCount.date)}: {money(Number(lastCount.counted), currencySymbol)}, <strong className={Number(lastCount.difference) ? 'text-rose-700' : 'text-emerald-700'}>{countResult(Number(lastCount.difference), currencySymbol)}</strong>.</>}</p></div>
+      {!readOnly && <div className="flex items-center gap-2"><input aria-label="Cash counted in the box" type="number" inputMode="decimal" min="0" step="0.01" placeholder="Cash counted" className={`${inputClass} w-36`} value={boxCash} onChange={(event) => setBoxCash(event.target.value)} /><button className={buttonClass} disabled={!isSheetsConnected || countBusy || boxCash.trim() === ''}>{countBusy ? 'Saving…' : 'Save count'}</button></div>}
+      {boxCash.trim() !== '' && Number(boxCash) >= 0 && <p role="status" className={`w-full text-sm font-semibold ${Math.abs(Number(boxCash) - cashToday) < 0.005 ? 'text-emerald-700' : 'text-rose-700'}`}>{Math.abs(Number(boxCash) - cashToday) < 0.005 ? 'Matches the software.' : `${countResult(Number(boxCash) - cashToday, currencySymbol)}. ${Number(boxCash) < cashToday ? 'Is a handover or something spent not written today?' : 'Is some money received not written today?'}`}</p>}
+    </form>
+
     {!isSheetsConnected && <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">New entries are paused until the latest records open.</div>}
 
     {!readOnly && <form onSubmit={submit} noValidate className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
@@ -176,13 +196,14 @@ export function CashAccountsPage({ transactions, expenses, handovers, expenseHea
       <div role="group" aria-label="What is it?" className="grid grid-cols-1 gap-2 sm:grid-cols-3">{(Object.keys(TYPES) as CashAccountType[]).map((key) => { const Icon = TYPES[key].icon; return <button key={key} type="button" aria-pressed={type === key} onClick={() => chooseType(key)} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border-2 px-3 py-2 text-left ${type === key ? TYPES[key].on : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}><Icon className="h-5 w-5 shrink-0" /><span><span className="block text-sm font-extrabold">{TYPES[key].label}</span><span className="block text-xs font-medium">{TYPES[key].hint}</span></span></button>; })}</div>
       {type && <>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className={labelClass}>Cash or online{type === 'EXPENSE' ? <span className="flex min-h-10 items-center rounded-lg bg-slate-50 px-3 text-sm font-bold text-slate-700">Cash</span> : <span className="flex gap-2">{channelButton('Cash')}{channelButton('Online')}</span>}</div>
+          <div className={labelClass}>Cash or online{type === 'EXPENSE' || type === 'HANDOVER' ? <span className="flex min-h-10 items-center rounded-lg bg-slate-50 px-3 text-sm font-bold text-slate-700">Cash</span> : <span className="flex gap-2">{channelButton('Cash')}{channelButton('Online')}</span>}</div>
           <label className={labelClass}>Date<input type="date" min={type === 'HANDOVER' ? CASH_HANDOVER_START_DATE : CASH_CLOSING_START_DATE} max={today()} className={inputClass} value={date} onChange={(event) => setDate(event.target.value)} /></label>
           <label className={labelClass}>Amount<input type="number" inputMode="decimal" min="0.01" step="0.01" className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
           <label className={labelClass}>{TYPES[type].person}{type === 'HANDOVER' ? <select className={inputClass} value={person} onChange={(event) => setPerson(event.target.value)}><option value="">Choose</option>{RECIPIENTS.map((name) => <option key={name}>{name}</option>)}</select> : <input className={inputClass} value={person} onChange={(event) => setPerson(event.target.value)} />}</label>
           {type !== 'HANDOVER' && <label className={labelClass}>For<select className={inputClass} value={head} onChange={(event) => setHead(event.target.value)}><option value="">Choose</option>{expenseHeads.map((name) => <option key={name}>{name}</option>)}</select></label>}
           <label className={`${labelClass} ${type === 'HANDOVER' ? 'sm:col-span-2 lg:col-span-4' : 'lg:col-span-3'}`}>{type === 'HANDOVER' ? 'Details (if any)' : 'Details'}<input className={inputClass} value={remarks} onChange={(event) => setRemarks(event.target.value)} placeholder={type === 'GAIN' ? 'Example: uniform and diary' : type === 'EXPENSE' ? 'Example: water bill' : ''} /></label>
         </div>
+        {type === 'HANDOVER' && <p className="text-sm text-slate-600">Only cash. Online money goes to Mr. Joshi by itself when the Accounts Dept confirms it.</p>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className={`text-sm ${after !== null && after < 0 ? 'font-semibold text-rose-700' : 'text-slate-600'}`}>{after === null || !usedChannel ? '' : <>{usedChannel === 'Cash' ? 'Cash in hand' : 'Online balance'} after this: <strong className="tabular-nums">{money(after, currencySymbol)}</strong>{after < 0 && '. This is below zero, please check.'}</>}</p>
           <button className={buttonClass} disabled={!isSheetsConnected || busy}><ReceiptText className="h-4 w-4" />{busy ? 'Saving…' : 'Save and print'}</button>
@@ -218,22 +239,26 @@ export function CashAccountsPage({ transactions, expenses, handovers, expenseHea
         </tr>; })}{listed.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-slate-500">No entries here.</td></tr>}</tbody>
         <tfoot className="bg-slate-50 font-bold"><tr><td colSpan={9} className="px-3 py-2.5"><span className="flex flex-wrap gap-x-6 gap-y-1"><span>Received {money(totalOf('GAIN'), currencySymbol)}</span><span>Spent {money(totalOf('EXPENSE'), currencySymbol)}</span><span>Handover {money(totalOf('HANDOVER'), currencySymbol)}</span></span></td></tr></tfoot>
       </table></div> : <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-right text-sm">
-        <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Date</th>{['At the start', 'Fees', 'Other received', 'Spent', 'Handover', 'Left at the end'].map((label) => <th key={label} className="px-3 py-2">{label}</th>)}</tr></thead>
-        <tbody className="divide-y divide-slate-100 tabular-nums">{dayRows.map((row) => <tr key={row.date} className="hover:bg-slate-50"><td className="whitespace-nowrap px-3 py-2 text-left font-semibold">{shortDate(row.date)}</td>{([[row.opening, ''], [row.feesReceived, '+'], [row.miscGains, '+'], [row.expenses, '−'], [row.handover, '−']] as [number, string][]).map(([total, sign], index) => <td key={index} className="px-3 py-2">{index && !total ? '—' : `${sign} ${money(total, currencySymbol)}`}</td>)}<td className={`px-3 py-2 font-extrabold ${row.closing < 0 ? 'text-rose-700' : ''}`}>{money(row.closing, currencySymbol)}</td></tr>)}{dayRows.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-slate-500">No money came or went on these days.</td></tr>}</tbody>
+        <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Date</th>{['At the start', 'Fees', 'Other received', 'Spent', 'Handover', 'Left at the end', ...(dayChannel === 'Cash' ? ['Counted'] : [])].map((label) => <th key={label} className="px-3 py-2">{label}</th>)}</tr></thead>
+        <tbody className="divide-y divide-slate-100 tabular-nums">{dayRows.map((row) => <tr key={row.date} className="hover:bg-slate-50"><td className="whitespace-nowrap px-3 py-2 text-left font-semibold">{shortDate(row.date)}</td>{([[row.opening, ''], [row.feesReceived, '+'], [row.miscGains, '+'], [row.expenses, '−'], [row.handover, '−']] as [number, string][]).map(([total, sign], index) => <td key={index} className="px-3 py-2">{index && !total ? '—' : `${sign} ${money(total, currencySymbol)}`}</td>)}<td className={`px-3 py-2 font-extrabold ${row.closing < 0 ? 'text-rose-700' : ''}`}>{money(row.closing, currencySymbol)}</td>{dayChannel === 'Cash' && (() => { const c = countOf(row.date), gap = c ? Number(c.counted) - row.closing : 0; return <td className={`px-3 py-2 ${c ? Math.abs(gap) < 0.005 ? 'text-emerald-700' : 'font-semibold text-rose-700' : 'text-slate-400'}`}>{c ? `${money(Number(c.counted), currencySymbol)}${Math.abs(gap) < 0.005 ? ' ✓' : ''}` : '—'}</td>; })()}</tr>)}{dayRows.length === 0 && <tr><td colSpan={8} className="p-8 text-center text-slate-500">No money came or went on these days.</td></tr>}</tbody>
       </table></div>}
     </div>
 
-    <div className="grid items-start gap-3 lg:grid-cols-2">
+    <details className="rounded-xl border border-slate-200 bg-white"><summary className="cursor-pointer px-4 py-3 font-bold text-slate-900">Full account and what was spent on</summary><div className="grid items-start gap-3 border-t border-slate-200 p-3 lg:grid-cols-2">
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="border-b border-slate-200 px-4 py-3"><h2 className="font-bold text-slate-900">Full account</h2><p className="text-sm text-slate-500">{shortDate(start)} to {shortDate(to)}. On 14 Nov it began with cash {money(CASH_OPENING_BALANCE, currencySymbol)} and online {money(0, currencySymbol)}.</p></div>
         <table className="w-full text-right text-sm tabular-nums"><thead className="text-xs text-slate-600"><tr><th className="px-4 py-2" /><th className="px-4 py-2">Cash</th><th className="px-4 py-2">Online</th></tr></thead><tbody className="divide-y divide-slate-100">{lines.map(([label, field, sign]) => <tr key={field}><th className="px-4 py-2 text-left font-medium text-slate-600">{label}</th>{[cash, online].map((side, index) => <td key={index} className="px-4 py-2 font-semibold">{side[field] ? `${sign} ` : ''}{money(side[field], currencySymbol)}</td>)}</tr>)}</tbody><tfoot className="border-t border-slate-200 text-base font-extrabold"><tr><th className="px-4 py-2.5 text-left">Left at the end</th>{[cash, online].map((side, index) => <td key={index} className={`px-4 py-2.5 ${side.closing < 0 ? 'text-rose-700' : ''}`}>{money(side.closing, currencySymbol)}</td>)}</tr></tfoot></table>
       </div>
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="border-b border-slate-200 px-4 py-3"><h2 className="font-bold text-slate-900">Spent on</h2><p className="text-sm text-slate-500">{shortDate(start)} to {shortDate(to)}</p></div>
         <table className="w-full text-sm tabular-nums"><tbody className="divide-y divide-slate-100">{spentOn.map(({ name, total }) => <tr key={name}><th className="px-4 py-2 text-left font-medium text-slate-600">{name}</th><td className="px-4 py-2 text-right font-semibold">{money(total, currencySymbol)}</td></tr>)}{spentOn.length === 0 && <tr><td className="p-6 text-center text-slate-500">Nothing spent on these days.</td></tr>}</tbody><tfoot className="border-t border-slate-200 text-base font-extrabold"><tr><th className="px-4 py-2.5 text-left">Total spent</th><td className="px-4 py-2.5 text-right">{money(cash.expenses, currencySymbol)}</td></tr></tfoot></table>
       </div>
-    </div>
+    </div></details>
 
     {!readOnly && showHeads && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="expense-head-title"><form onSubmit={addExpenseHead} className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-5 shadow-xl"><div className="mb-4 flex items-start justify-between"><div><h2 id="expense-head-title" className="font-bold text-slate-900">Types of spending</h2><p className="text-xs text-slate-500">These are the choices under &ldquo;For&rdquo;.</p></div><button type="button" aria-label="Close" onClick={() => setShowHeads(false)} className="cursor-pointer rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button></div><div className="mb-4 flex flex-wrap gap-2">{expenseHeads.map((item) => <span key={item} className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{item}</span>)}</div><label className={`${labelClass} mb-4`}>New type<input className={inputClass} value={newHead} onChange={(event) => setNewHead(event.target.value)} maxLength={60} required /></label><div className="flex justify-end gap-2"><button type="button" className="cursor-pointer rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700" onClick={() => setShowHeads(false)}>Close</button><button className={buttonClass} disabled={!isSheetsConnected || headBusy}><Plus className="h-4 w-4" />{headBusy ? 'Adding…' : 'Add'}</button></div></form></div>}
   </section>;
+}
+
+function countResult(difference: number, symbol: string) {
+  return Math.abs(difference) < 0.005 ? 'matched' : `${money(Math.abs(difference), symbol)} ${difference < 0 ? 'less' : 'more'} than the software`;
 }
 
 function printVoucherCopies({schoolName,schoolPhone,currencySymbol,title,voucherNo,date,rows,amount,amountWords:words,leftSignature,rightSignature}:{schoolName:string;schoolPhone:string;currencySymbol:string;title:string;voucherNo:string;date:string;rows:[string,string][];amount:number;amountWords:string;leftSignature:string;rightSignature:string}){

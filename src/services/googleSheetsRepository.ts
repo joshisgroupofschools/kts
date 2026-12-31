@@ -7,6 +7,7 @@ import {
   FeeHeadDefinition,
   ToleranceConfig,
   SchoolProfile,
+  CashCount,
   DayCloseRecord,
   GoogleSheetsResponse,
   CashExpense,
@@ -225,6 +226,10 @@ export async function addCashHandoverRepo(
   handover: Omit<CashHandover, 'createdAt' | 'updatedAt'>
 ): Promise<GoogleSheetsResponse<{ handover: CashHandover }>> {
   return callAppsScriptAction(scriptUrl, 'addCashHandover', { handover });
+}
+
+export async function saveCashCountRepo(scriptUrl: string, count: Pick<CashCount, 'date' | 'counted' | 'expected'>): Promise<GoogleSheetsResponse<{ count: CashCount }>> {
+  return callAppsScriptAction(scriptUrl, 'saveCashCount', { count });
 }
 
 export async function cancelCashHandoverRepo(scriptUrl: string, handoverId: string): Promise<GoogleSheetsResponse> {

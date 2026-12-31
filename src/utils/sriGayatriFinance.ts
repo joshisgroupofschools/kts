@@ -392,3 +392,17 @@ export function calculateGayatriFinance(data: GayatriFinanceData, monthsRemainin
     investors: investorRows,
   };
 }
+
+/** The short list the office chooses from. */
+export const GAYATRI_SPEND_TYPES = ['Salary', 'Rapido and travel', 'Stationery and printing', 'Cleaning and garbage', 'Repairs', 'Water and electricity', 'Pooja and functions', 'Food and tea', 'Taxes and municipality', 'Training and workshop', 'Fee refund', 'Other'];
+const SPEND_WORDS: Array<[RegExp, string]> = [
+  [/refund/, 'Fee refund'], [/salar|\(sal\)/, 'Salary'], [/rapido|uber|transport|field exp/, 'Rapido and travel'], [/water bill|electric|current bill|water can/, 'Water and electricity'],
+  [/pooja|flower|coconut|bonal|ganesh|nimarj|independ|teachers day|gifts|smoke bomb|tent|function|orentation|orientation|panthul/, 'Pooja and functions'],
+  [/garb|clean|sanit|mosq|ant powder|house keep/, 'Cleaning and garbage'], [/tax|muncip|municip|meo office/, 'Taxes and municipality'], [/workshop|training/, 'Training and workshop'],
+  [/plumb|repair|mestri|wash basin|iron rod|cctv|cells/, 'Repairs'], [/tea|snack|chocolate|sweet|glasses/, 'Food and tea'], [/station|register|rigester|marker|chart|paper|printer|print/, 'Stationery and printing'],
+];
+/** Old entries were typed freely ("GARBBAGE", "UBER CHARGERS"). This only groups them for reading; nothing saved changes. */
+export function gayatriSpendType(category: string): string {
+  const text = String(category || '').trim(), known = GAYATRI_SPEND_TYPES.find((name) => name.toLowerCase() === text.toLowerCase());
+  return known || SPEND_WORDS.find(([words]) => words.test(text.toLowerCase()))?.[1] || 'Other';
+}

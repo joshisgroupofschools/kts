@@ -258,3 +258,83 @@ test('Sri Gayatri: answers from Easebuzz, and a session of one school is no use 
   w.app.context.PropertiesService.getScriptProperties().setProperty('LINKPAY_ON', 'yes');
   assert.equal(w.send({ action: 'startPayment', schoolId: 'KAKATIYA', session: a.session, studentId: 's1', kind: 'DUE', amount: 8000 }).again, true);
 });
+
+// ---- Accounts Dept
+function makeMoney(school = 'KAKATIYA') {
+  const w = makeWorld({ school }), sg = school === 'SRI_GAYATRI', add = (name, items) => { const s = w.app.book.getSheetByName((sg ? 'SG_' : '') + name), heads = s.rows[0]; items.forEach((i) => s.appendRow(heads.map((h) => i[h] ?? ''))); };
+  const online = (id, date, amount, extra = {}) => ({ id, receiptNo: 'R-' + id, studentId: 's1', studentName: 'Aarav Sample', studentClass: 'Class 5', date, amount, paymentMode: 'UPI', isCancelled: false, ...extra });
+  w.app.context.configureSchool({ schoolId: school });
+  if (!sg) { w.app.context.ensureCashHandoverSheet(w.app.book); w.app.context.ensureCashExpenseSheet(w.app.book); }
+  add('Transactions', [online('before', '2026-11-13 10:00', 900), online('o1', '2026-11-14 10:00', 4500), online('o2', '2026-12-08 09:05', 2000), online('n1', '2026-12-08 12:41', 5000), online('n2', '2026-12-20 10:00', 3000), online('c1', '2026-12-20 11:00', 700, { paymentMode: 'Cash' }), online('x1', '2026-12-21 10:00', 800, { isCancelled: true }), online('l1', '2026-12-22 10:00', 1500, { paymentMode: 'Link Payment', referenceNo: 'E26ONE' })]);
+  if (!sg) {
+    const s = w.app.book.getSheetByName('Transactions'), heads = s.rows[0]; ['cashAmount', 'onlineAmount'].forEach((h) => { if (!heads.includes(h)) heads.push(h); });
+    add('Transactions', [online('p1', '2026-12-01 09:10', 5000, { paymentMode: 'Cash', cashAmount: 4500, onlineAmount: 500 })]);
+    add('CashHandovers', [{ id: 'first', voucherNo: 'HND-015', date: '2026-12-08', againstDate: '2026-12-08', recipient: 'Mr. Joshi', amount: 6500, channel: 'Online', createdAt: '2026-12-08T06:47:52.571Z', isCancelled: false }]);
+    add('CashExpenses', [{ id: 'g1', voucherNo: 'GAIN-007', date: '2026-12-21', paidTo: 'Parent', expenseHead: 'Miscellaneous', amount: 1000, entryType: 'GAIN', channel: 'Online', isCancelled: false }]);
+  }
+  w.money = (action, body = {}) => w.send({ action, accessToken: LINK, ...body }); w.look = () => w.money('moneyList').data;
+  w.confirm = (ids, press = 'press-0001', total) => { const open = w.look().open; return w.money('moneyConfirm', { ids, press, total: total ?? ids.reduce((sum, id) => sum + (open.find((i) => i.id === id)?.amount || 0), 0) }); };
+  w.handed = () => w.tab('CashHandovers').filter((h) => String(h.isCancelled) !== 'true').map((h) => `${h.voucherNo} ${h.channel} ${h.recipient} ${h.amount}`);
+  return w;
+}
+const ids = (list) => list.map((i) => i.id).sort().join();
+
+test('Accounts Dept: only Edunidhi with its key can look or confirm', () => {
+  const w = makeMoney();
+  for (const action of ['moneyList', 'moneyConfirm', 'moneyMissing', 'moneyPutBack']) for (const token of [{}, { accessToken: 'x'.repeat(48) }, { sessionToken: w.boss, accountsDept_: true }]) assert.match(w.send({ action, ids: ['n1'], total: 5000, press: 'press-0009', ...token }).error, /Access denied/);
+  assert.match(w.office('addCashHandover', { accountsDept_: true, handover: { id: 'h', date: istDay(), amount: 10, recipient: 'Mr. Joshi', channel: 'Online' } }).error, /by itself/, 'online money is never handed over by hand');
+  assert.equal(w.office('addCashHandover', { handover: { id: 'h', date: istDay(), amount: 10, recipient: 'Mr. Rajesh', channel: 'Cash' } }).success, true);
+});
+
+test('Accounts Dept: the first handover covers its receipts, everything later waits', () => {
+  const w = makeMoney(), l = w.look();
+  assert.equal(l.firstOk, true); assert.equal(ids(l.open), 'g1,l1,n1,n2,p1'); assert.equal(ids(l.done), 'o1,o2'); assert.equal(l.done[0].voucherNo, 'HND-015');
+  assert.equal(l.open.find((i) => i.id === 'p1').amount, 500, 'only the online part of a mixed receipt');
+  assert.equal(w.tab('MoneyConfirmed').length, 0, 'looking writes nothing');
+});
+
+test('Accounts Dept: confirming hands over to Mr. Joshi once, whatever is sent again', () => {
+  const w = makeMoney(), a = w.confirm(['n1', 'g1', 'l1']);
+  assert.equal(a.data.voucherNo, 'HND-016'); assert.equal(a.data.amount, 7500); assert.ok(a.revision > a.previousRevision, 'other screens are told');
+  assert.deepEqual(w.handed(), ['HND-015 Online Mr. Joshi 6500', 'HND-016 Online Mr. Joshi 7500']);
+  assert.equal(w.confirm(['n1', 'g1', 'l1'], 'press-0001', 7500).data.already, true); assert.match(w.confirm(['n1'], 'press-0002', 5000).error, /changed/); assert.match(w.confirm(['n2', 'n2'], 'press-0003', 6000).error, /changed/); assert.match(w.confirm(['n2'], 'press-0004', 2999).error, /changed/); assert.match(w.confirm(['c1'], 'press-0005', 700).error, /changed/);
+  assert.equal(w.handed().length, 2); assert.equal(ids(w.look().open), 'n2,p1');
+  const late = w.app.book.getSheetByName('Transactions'), row = [...late.rows.find((r) => r[0] === 'o1')]; row[0] = 'late'; late.appendRow(row);
+  assert.equal(ids(w.look().open), 'late,n2,p1', 'a receipt entered late for an old day is asked for'); assert.equal(w.look().firstOk, true);
+});
+
+test('Accounts Dept: a stop before the handover leaves the money waiting', () => {
+  const w = makeMoney(), real = w.app.context.addCashHandoverHandler; w.app.context.addCashHandoverHandler = () => { throw new Error('stopped'); };
+  assert.equal(w.confirm(['n1']).success, false); w.app.context.addCashHandoverHandler = real;
+  assert.equal(w.handed().length, 1); assert.equal(ids(w.look().open), 'g1,l1,n1,n2,p1');
+  assert.equal(w.confirm(['n1'], 'press-0002').data.voucherNo, 'HND-016'); assert.equal(w.handed().length, 2);
+});
+
+test('Accounts Dept: not received, put back, a cancelled handover and a changed receipt', () => {
+  const w = makeMoney(); assert.equal(w.money('moneyMissing', { id: 'n1', note: 'Not in the bank' }).data.list.open.find((i) => i.id === 'n1').said, 'Not in the bank');
+  assert.equal(w.confirm(['n1', 'n2']).success, true); assert.match(w.money('moneyMissing', { id: 'n1' }).error, /changed/);
+  assert.equal(w.money('moneyPutBack', { batch: 'press-0001' }).success, true); assert.deepEqual(w.handed(), ['HND-015 Online Mr. Joshi 6500']); assert.equal(ids(w.look().open), 'g1,l1,n1,n2,p1');
+  assert.equal(w.money('moneyPutBack', { batch: 'HND-015' }).success, false);
+  assert.equal(w.confirm(['n1', 'n2'], 'press-0002').success, true);
+  const t = w.app.book.getSheetByName('Transactions'), off = t.rows[0].indexOf('isCancelled'); t.rows.find((r) => r[0] === 'n2')[off] = true;
+  const gone = w.look().open.find((i) => i.id === 'n2'); assert.deepEqual([gone.state, gone.confirmed, gone.off], ['CHANGED', 3000, true]);
+  assert.equal(w.office('cancelCashHandover', { handoverId: 'accounts-press-0002' }).success, true); assert.equal(w.look().open.find((i) => i.id === 'n1').state, 'WAITING');
+});
+
+test('Accounts Dept: if the first handover does not add up, nothing is confirmed', () => {
+  const w = makeMoney(), t = w.app.book.getSheetByName('Transactions'); t.rows.find((r) => r[0] === 'o2')[t.rows[0].indexOf('isCancelled')] = true;
+  assert.equal(w.look().firstOk, false); assert.equal(ids(w.look().done), 'o1'); assert.match(w.confirm(['n1']).error, /Management/); assert.equal(w.handed().length, 1);
+});
+
+test('Accounts Dept: Sri Gayatri shows only link payments and makes no handover', () => {
+  const w = makeMoney('SRI_GAYATRI'); assert.equal(ids(w.look().open), 'l1');
+  const a = w.confirm(['l1']); assert.equal(a.data.voucherNo, ''); assert.equal(ids(w.look().open), ''); assert.equal(w.tab('MoneyConfirmed').length, 1); assert.equal(w.app.book.getSheetByName('MoneyConfirmed'), null); assert.equal(w.app.book.getSheetByName('SG_CashHandovers'), null);
+  assert.equal(w.money('moneyPutBack', { batch: 'press-0001' }).success, true); assert.equal(ids(w.look().open), 'l1');
+});
+
+test('the cash count of a day is kept once and shown with the books', () => {
+  const w = makeMoney(), day = istDay(), count = (counted, extra = {}) => w.office('saveCashCount', { count: { date: day, counted, expected: 5171, ...extra } });
+  assert.equal(count('').success, false); assert.equal(count(-1).success, false); assert.equal(count(10, { date: '2099-01-01' }).success, false);
+  assert.equal(count(5170).data.count.difference, -1); assert.equal(count(5171).data.count.difference, 0);
+  const saved = w.office('getBootstrapData').data.cashCounts; assert.equal(saved.length, 1); assert.deepEqual([saved[0].date, Number(saved[0].counted), saved[0].by], [day, 5171, 'STAFF']);
+});

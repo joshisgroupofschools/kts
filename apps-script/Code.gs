@@ -89,6 +89,8 @@ function handleRequest_(action, payload) {
     if (action === 'openEdunidhiSession') return openEdunidhiSession_(payload);
     if (action === 'login') return loginHandler_(payload);
     if (action === 'ownerControl') return ownerControlHandler_(payload);
+    delete payload.accountsDept_;
+    if (MONEY_ACTIONS.indexOf(action) >= 0) return moneyRequest_(action, payload);
     if (LinkPay.isPublic(action)) return LinkPay.parent(action, payload);
 
     var access = checkAccess_(action, payload);
@@ -454,6 +456,14 @@ function handleAction(action, payload, openWorkbook) {
     case 'cancelCashHandover':
       return cancelCashHandoverHandler(ss, payload);
 
+    case 'saveCashCount':
+      return saveCashCountHandler_(ss, payload);
+
+    case 'moneyConfirm':
+    case 'moneyMissing':
+    case 'moneyPutBack':
+      return payload.accountsDept_ === true ? moneyWrite_(ss, action, payload) : failure_('Only the Accounts Dept can do this.');
+
     case 'reopenDay':
       return reopenDayHandler(ss, payload);
 
@@ -731,6 +741,7 @@ function getBootstrapData(ss, revision) {
   var cashExpenses = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_EXPENSES));
   var cashHandovers = getSheetDataAsJson(ss.getSheetByName(TAB_NAMES.CASH_HANDOVERS));
   var cashExpenseHeads = getCashExpenseHeadNames(ss);
+  var cashCounts = getSheetDataAsJson(ss.getSheetByName(moneyTab_('CashCounts')));
 
   // Map Allocations back to Transactions
   var allocationInstallments = {};
@@ -828,7 +839,8 @@ function getBootstrapData(ss, revision) {
       cashExpenses: cashExpenses,
       cashExpenseHeads: cashExpenseHeads,
       cashHandovers: cashHandovers,
-      cashAccountingVersion: 6,
+      cashCounts: cashCounts,
+      cashAccountingVersion: 7,
       nextReceiptSequence: nextReceiptSequence,
       syncedAt: new Date().toISOString(),
       revision: revision
@@ -1615,6 +1627,9 @@ function addCashHandoverHandler(ss, payload) {
   var handover = payload.handover || {};
   if (!validateCashHandover(handover)) return createJsonResponse({ success: false, error: 'Handover date, positive amount, and a valid recipient are required.', serverTime: new Date().toISOString() });
   if (isFutureCashDate(handover.date)) return createJsonResponse({ success: false, error: 'This date has not come yet. Please check the date.', serverTime: new Date().toISOString() });
+  // Online money goes to Mr. Joshi when the Accounts Dept confirms it. A second
+  // entry by hand would take the same money out twice.
+  if (handover.channel === 'Online' && payload.accountsDept_ !== true) return failure_('Online money is handed over by itself when the Accounts Dept confirms it. Enter only cash here.');
   var handoverSheet = ensureCashHandoverSheet(ss);
   var savedHandovers = getSheetDataAsJson(handoverSheet);
   var duplicate = savedHandovers.filter(function(row) { return String(row.id) === String(handover.id || ''); })[0];
@@ -1649,6 +1664,157 @@ function cancelCashHandoverHandler(ss, payload) {
   existing.updatedAt = now;
   upsertRows(sheet, 1, [existing]);
   return createJsonResponse({ success: true, data: { handover: existing }, message: 'Cash handover cancelled.', serverTime: now });
+}
+
+// -------------------------------------------------------------------------
+// Accounts Dept: money that came to the bank, confirmed one by one or together.
+// Edunidhi's server asks, with its own key; no KTS sign-in can reach this.
+// Confirming Kakatiya's money makes the Online handover to Mr. Joshi in the
+// same step. Sri Gayatri has no such handover, so there only the mark is kept.
+// -------------------------------------------------------------------------
+var MONEY_ACTIONS = ['moneyList', 'moneyConfirm', 'moneyMissing', 'moneyPutBack'];
+var MONEY_START = '2026-11-14';
+// This handover was entered on 8 Dec 2026 at 12:17 for every online receipt till then.
+var MONEY_FIRST_HANDOVER = { voucherNo: 'HND-015', till: '2026-12-08 12:17' };
+var MONEY_HEADERS = ['id', 'state', 'amount', 'receiptNo', 'handoverId', 'batch', 'at', 'note'];
+
+function moneyTab_(name) { return (ACTIVE_SCHOOL_ID === 'SRI_GAYATRI' ? 'SG_' : '') + name; }
+function moneyYes_(value) { return value === true || String(value).toLowerCase() === 'true'; }
+function moneySheet_(ss, name, headers) {
+  var sheet = ss.getSheetByName(moneyTab_(name));
+  if (!sheet) { sheet = ss.insertSheet(moneyTab_(name)); sheet.appendRow(headers); sheet.setFrozenRows(1); }
+  return sheet;
+}
+function moneyText_(value, max) { return String(value === null || value === undefined ? '' : value).replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max); }
+
+function moneyRequest_(action, payload) {
+  var key = String(payload.accessToken || '');
+  if (key.length < 32 || !sameText_(sha256_(key), EDUNIDHI_EXPORT_KEY_SHA256)) return failure_('Access denied.');
+  if (action === 'moneyList') return readConsistently_(function() {
+    return createJsonResponse({ success: true, data: moneyList_(SpreadsheetApp.openById(TARGET_SPREADSHEET_ID)), serverTime: new Date().toISOString() });
+  });
+  payload.accountsDept_ = true;
+  ACTIVE_OPERATOR = 'ACCOUNTS_DEPT';
+  return handleWrite_(action, payload);
+}
+
+// Every rupee that came by link or online since 14 Nov, with what was said about it.
+function moneyItems_(ss) {
+  var kakatiya = ACTIVE_SCHOOL_ID === 'KAKATIYA', rows = function(tab) { return getSheetDataAsJson(ss.getSheetByName(tab)); };
+  var handovers = kakatiya ? rows(TAB_NAMES.CASH_HANDOVERS) : [], handoverById = {}, saved = {};
+  handovers.forEach(function(row) { handoverById[row.id] = row; });
+  rows(moneyTab_('MoneyConfirmed')).forEach(function(row) { saved[row.id] = row; });
+  var first = handovers.filter(function(row) { return row.voucherNo === MONEY_FIRST_HANDOVER.voucherNo && !moneyYes_(row.isCancelled); })[0] || null;
+  var list = [];
+  rows(TAB_NAMES.TRANSACTIONS).forEach(function(row) {
+    var date = String(row.date || ''), mode = String(row.paymentMode || ''), link = mode === 'Link Payment', split = Number(row.cashAmount) > 0 || Number(row.onlineAmount) > 0;
+    if (date.slice(0, 10) < MONEY_START || !kakatiya && !link) return;
+    var amount = split ? Number(row.onlineAmount || 0) : mode === 'Cash' ? 0 : Number(row.amount || 0), off = moneyYes_(row.isCancelled);
+    if (!(amount > 0) && !saved[row.id]) return;
+    list.push({ id: String(row.id), kind: link ? 'LINK' : 'ONLINE', date: date, amount: off ? 0 : amount, name: row.studentName, cls: row.studentClass, receiptNo: row.receiptNo, ref: String(row.referenceNo || ''), note: String(row.remarks || ''), off: off,
+      old: kakatiya && !split && !link && date < MONEY_FIRST_HANDOVER.till });
+  });
+  if (kakatiya) rows(TAB_NAMES.CASH_EXPENSES).forEach(function(row) {
+    var date = String(row.date || ''), off = moneyYes_(row.isCancelled) || moneyYes_(row.isDeleted);
+    if (row.entryType !== 'GAIN' || row.channel !== 'Online' || date < MONEY_START) return;
+    list.push({ id: String(row.id), kind: 'OTHER', date: date, amount: off ? 0 : Number(row.amount || 0), name: row.paidTo, cls: row.expenseHead, receiptNo: row.voucherNo, ref: '', note: String(row.remarks || ''), off: off });
+  });
+  // Until the first confirmation, that handover stands for its receipts. From then
+  // on each of them has its own mark, so a receipt entered late is asked for too.
+  var marked = Object.keys(saved).some(function(id) { return saved[id].batch === MONEY_FIRST_HANDOVER.voucherNo; });
+  var covered = marked || !first ? [] : list.filter(function(item) { return item.old && !item.off && !saved[item.id]; });
+  var firstOk = marked || !first || Math.round(covered.reduce(function(sum, item) { return sum + item.amount; }, 0) * 100) === Math.round(Number(first.amount) * 100);
+  list.forEach(function(item) {
+    var mark = saved[item.id], handover = mark && mark.handoverId ? handoverById[mark.handoverId] : null;
+    item.state = 'WAITING';
+    if (!mark) { if (covered.indexOf(item) >= 0) { item.state = 'RECEIVED'; item.batch = MONEY_FIRST_HANDOVER.voucherNo; item.voucherNo = first.voucherNo; item.at = first.createdAt; item.handoverId = first.id; } return; }
+    if (mark.state === 'MISSING') { item.state = 'MISSING'; item.said = mark.note; item.at = mark.at; return; }
+    // The handover was cancelled in Cash accounts, or never got written: ask again.
+    if (mark.state !== 'RECEIVED' || mark.handoverId && (!handover || moneyYes_(handover.isCancelled))) return;
+    item.state = Math.round(Number(mark.amount) * 100) === Math.round(item.amount * 100) ? 'RECEIVED' : 'CHANGED';
+    item.confirmed = Number(mark.amount); item.batch = mark.batch; item.at = mark.at; item.handoverId = mark.handoverId; item.voucherNo = handover ? handover.voucherNo : '';
+  });
+  return { items: list.filter(function(item) { return !item.off || item.state === 'CHANGED'; }), firstOk: firstOk, covered: covered };
+}
+
+function moneyList_(ss) {
+  var all = moneyItems_(ss), newest = function(a, b) { return String(b.date).localeCompare(String(a.date)); };
+  var clean = function(item) { return { id: item.id, kind: item.kind, state: item.state, date: item.date, amount: item.amount, name: item.name, cls: item.cls, receiptNo: item.receiptNo, ref: item.ref, note: item.note, said: item.said || '', off: item.off === true, confirmed: item.confirmed || 0, batch: item.batch || '', voucherNo: item.voucherNo || '', at: item.at || '' }; };
+  var done = all.items.filter(function(item) { return item.state === 'RECEIVED'; }).sort(function(a, b) { return String(b.at).localeCompare(String(a.at)) || newest(a, b); });
+  return {
+    schoolId: ACTIVE_SCHOOL_ID, firstOk: all.firstOk,
+    open: all.items.filter(function(item) { return item.state !== 'RECEIVED'; }).sort(newest).map(clean),
+    done: done.slice(0, 400).map(clean), doneCount: done.length, doneAmount: done.reduce(function(sum, item) { return sum + item.amount; }, 0)
+  };
+}
+
+// Rows already there are written again; all new rows go in with one write.
+function moneySave_(ss, rows) {
+  var sheet = moneySheet_(ss, 'MoneyConfirmed', MONEY_HEADERS), known = {}, fresh = [];
+  getSheetDataAsJson(sheet).forEach(function(row) { known[row.id] = true; });
+  rows.forEach(function(row) { if (known[row.id]) upsertRows(sheet, 1, [row]); else fresh.push(MONEY_HEADERS.map(function(head) { return escapeFormula(row[head]); })); });
+  if (fresh.length) sheet.getRange(sheet.getLastRow() + 1, 1, fresh.length, MONEY_HEADERS.length).setNumberFormat('@').setValues(fresh);
+}
+
+function moneyWrite_(ss, action, payload) {
+  var read = moneyItems_(ss), items = read.items, byId = {}, now = new Date().toISOString(), kakatiya = ACTIVE_SCHOOL_ID === 'KAKATIYA';
+  if (!read.firstOk) return failure_('The receipts of 14 Nov to 8 Dec do not add up to the first online handover any more. Management must look at them first.');
+  if (read.covered.length) moneySave_(ss, read.covered.map(function(item) { return { id: item.id, state: 'RECEIVED', amount: item.amount, receiptNo: item.receiptNo, handoverId: item.handoverId, batch: item.batch, at: item.at, note: '' }; }));
+  items.forEach(function(item) { byId[item.id] = item; });
+  var changed = function() { return failure_('The list has changed. Please look at it again.', { refresh: true }); };
+  var answer = function(extra) { return createJsonResponse({ success: true, data: Object.assign({ list: moneyList_(ss) }, extra || {}), serverTime: now }); };
+
+  if (action === 'moneyMissing') {
+    var one = byId[String(payload.id)], note = moneyText_(payload.note, 200);
+    if (!one || one.state !== 'WAITING' && one.state !== 'MISSING') return changed();
+    moneySave_(ss, [{ id: one.id, state: payload.clear === true ? 'WAITING' : 'MISSING', amount: one.amount, receiptNo: one.receiptNo, handoverId: '', batch: '', at: now, note: note }]);
+    logAudit(ss, { action: payload.clear === true ? 'MONEY_ASKED_AGAIN' : 'MONEY_NOT_RECEIVED', entityType: 'MONEY', entityId: one.id, receiptNo: one.receiptNo, afterSummary: 'Rs ' + one.amount + ' ' + note });
+    return answer();
+  }
+
+  if (action === 'moneyPutBack') {
+    var batch = String(payload.batch || ''), inBatch = items.filter(function(item) { return batch && item.batch === batch; });
+    if (!inBatch.length || batch === MONEY_FIRST_HANDOVER.voucherNo) return changed();
+    if (inBatch[0].handoverId) {
+      var undone = JSON.parse(cancelCashHandoverHandler(ss, { handoverId: inBatch[0].handoverId }).getContent());
+      if (undone.success !== true) return failure_(undone.error || 'This was not put back. Please try again.');
+    }
+    moneySave_(ss, inBatch.map(function(item) { return { id: item.id, state: 'WAITING', amount: item.amount, receiptNo: item.receiptNo, handoverId: '', batch: '', at: now, note: '' }; }));
+    logAudit(ss, { action: 'MONEY_PUT_BACK', entityType: 'MONEY', entityId: batch, afterSummary: inBatch.length + ' receipts' });
+    return answer();
+  }
+
+  var press = String(payload.press || ''), ids = Array.isArray(payload.ids) ? payload.ids.map(String) : [];
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(press) || !ids.length || ids.length > 500) return failure_('Choose the money that came first.');
+  var chosen = ids.map(function(id) { return byId[id]; });
+  // The same press sent twice by a weak network is one confirmation.
+  if (chosen.every(function(item) { return item && item.state === 'RECEIVED' && item.batch === press; })) return answer({ voucherNo: chosen[0].voucherNo, already: true });
+  var seen = {}, wrong = chosen.some(function(item, index) { var again = seen[ids[index]]; seen[ids[index]] = true; return !item || again || !(item.amount > 0) || item.state !== 'WAITING' && item.state !== 'MISSING'; });
+  var total = wrong ? 0 : Math.round(chosen.reduce(function(sum, item) { return sum + item.amount; }, 0) * 100) / 100;
+  if (wrong || total !== Math.round(Number(payload.total) * 100) / 100) return changed();
+  var handoverId = kakatiya ? 'accounts-' + press : '', days = chosen.map(function(item) { return String(item.date).slice(0, 10); }).sort(), today = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd'), voucherNo = '';
+  // The marks go first. Without a handover they count for nothing, so a stop in
+  // between leaves the money waiting, never handed over twice.
+  moneySave_(ss, chosen.map(function(item) { return { id: item.id, state: 'RECEIVED', amount: item.amount, receiptNo: item.receiptNo, handoverId: handoverId, batch: press, at: now, note: '' }; }));
+  if (kakatiya) {
+    var last = days[days.length - 1], made = JSON.parse(addCashHandoverHandler(ss, { accountsDept_: true, handover: {
+      id: handoverId, date: today, againstDate: last > today ? today : last, recipient: 'Mr. Joshi', channel: 'Online', amount: total,
+      remarks: 'Confirmed by Accounts Dept: ' + chosen.length + ' payment' + (chosen.length === 1 ? '' : 's') + ', ' + formatCashVoucherDate(days[0]) + (last === days[0] ? '' : ' to ' + formatCashVoucherDate(last)) + '.'
+    } }).getContent());
+    if (made.success !== true) return failure_(made.error || 'The handover was not saved. Please try again.');
+    voucherNo = made.data.handover.voucherNo;
+  }
+  logAudit(ss, { action: 'MONEY_CONFIRMED', entityType: 'MONEY', entityId: press, receiptNo: voucherNo, afterSummary: chosen.length + ' payments, Rs ' + total });
+  return answer({ voucherNo: voucherNo, amount: total, count: chosen.length });
+}
+
+// The cash counted in the box at the end of a day, beside what the software says.
+function saveCashCountHandler_(ss, payload) {
+  var count = payload.count || {}, counted = Number(count.counted), expected = Number(count.expected);
+  if (ACTIVE_SCHOOL_ID !== 'KAKATIYA' || !isValidCashDate(count.date) || String(count.date) < MONEY_START || isFutureCashDate(count.date) || !isFinite(counted) || counted < 0 || !isFinite(expected) || String(count.counted === undefined ? '' : count.counted).trim() === '') return failure_('Type the cash you counted.');
+  var row = { id: 'count-' + count.date, date: String(count.date), counted: counted, expected: expected, difference: Math.round((counted - expected) * 100) / 100, note: moneyText_(count.note, 200), by: ACTIVE_OPERATOR, at: new Date().toISOString() };
+  upsertRows(moneySheet_(ss, 'CashCounts', ['id', 'date', 'counted', 'expected', 'difference', 'note', 'by', 'at']), 1, [row]);
+  return createJsonResponse({ success: true, data: { count: row }, message: 'Cash count saved.', serverTime: row.at });
 }
 
 function closeDayHandler(ss, payload) {
