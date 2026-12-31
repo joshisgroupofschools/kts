@@ -162,6 +162,26 @@ assert.equal(copy.data.transactions.find((row: any) => row.id === 'loose').split
 assert.equal(copy.data.transactions.find((row: any) => row.id === 'loose').allocatedAmount, 0);
 assert.equal(post('getEdunidhiFollowupSnapshot', { accessToken: exportKey, knownRevision: copy.data.revision }).unchanged, true);
 
+// ---- Cash accounts ----
+{
+  const spend = (id: string, extra = {}) => post('addCashExpense', { expense: { id, date: '2026-12-20', amount: 100, paidTo: 'Vendor', expenseHead: 'Maintenance', remarks: 'Test', entryType: 'EXPENSE', ...extra } });
+  assert.equal(spend('c1', { channel: 'Online' }).data.expense.channel, 'Cash', 'money spent is always cash');
+  assert.equal(spend('c2', { entryType: 'GAIN', channel: 'Online' }).data.expense.channel, 'Online');
+  assert.equal(spend('c3', { entryType: 'GAIN' }).data.expense.channel, 'Cash');
+  assert.equal(spend('c2', { entryType: 'GAIN', channel: 'Online' }).data.duplicateDetected, true, 'sending again saves once');
+  assert.equal(spend('c4', { channel: 'Card' }).success, false);
+  assert.equal(spend('c5', { date: '2099-01-01' }).success, false, 'a date that has not come is refused');
+  assert.equal(spend('c6', { date: '2026-11-13' }).success, true, 'an old expense can be kept on record');
+  assert.equal(spend('c7', { date: '2026-11-13', entryType: 'GAIN' }).success, false);
+  assert.equal(rows('CashExpenses').map((row) => `${row.id} ${row.channel}`).join(), 'c1 Cash,c2 Online,c3 Cash,c6 Cash');
+  const give = (id: string, extra = {}) => post('addCashHandover', { handover: { id, date: '2026-12-20', amount: 500, recipient: 'Mr. Rajesh', channel: 'Cash', ...extra } });
+  assert.equal(give('h1').data.handover.voucherNo, 'HND-001');
+  assert.equal(give('h2', { date: '2099-01-01' }).success, false);
+  assert.equal(post('cancelCashHandover', { handoverId: 'h1' }).success, true);
+  assert.equal(String(rows('CashHandovers')[0].isCancelled), 'true', 'a cancelled handover stays in the list');
+  assert.equal(post('cancelCashExpense', { expenseId: 'c2' }).success, true);
+}
+
 // ---- Sign-in ----
 const owner = (command: string, extra = {}) => post('ownerControl', { proof: ownerKey, command, ...extra });
 assert.equal(post('ownerControl', { proof: 'x'.repeat(64), command: 'status' }).success, false);
