@@ -119,6 +119,9 @@ export interface DayCloseRecord {
   notes?: string;
 }
 
+/** The cash counted in the box on a day, beside what the software said then. */
+export interface CashCount { id: string; date: string; counted: number; expected: number; difference: number; note?: string; by?: string; at?: string }
+
 export type CashExpenseHead = string;
 export type CashEntryType = 'EXPENSE' | 'GAIN';
 export type CashHandoverRecipient = 'Mr. Joshi' | 'Mr. Rajesh';

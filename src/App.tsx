@@ -4,6 +4,7 @@ import {
   ClassFeeConfig,
   CashExpense,
   CashHandover,
+  CashCount,
   DayCloseRecord,
   FeeHeadDefinition,
   Installment,
@@ -74,6 +75,7 @@ import {
   bulkAddStudentsRepo,
   cancelPaymentRepo,
   closeDayRepo,
+  saveCashCountRepo,
   getBootstrapDataRepo,
   getChangesRepo,
   importChunkRepo,
@@ -165,6 +167,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
   const [dayCloseRecords, setDayCloseRecords] = useState<Record<string, DayCloseRecord>>(() => safeInitialCache(getDayCloseRecords, {}, 'day-close records'));
   const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(() => safeInitialCache(() => getStoredCashExpenses().map((expense) => ({ ...expense, entryType: expense.entryType === 'GAIN' ? 'GAIN' : 'EXPENSE', isCancelled: isCashCancelled(expense) })), [], 'cash expenses'));
   const [cashExpenseHeads, setCashExpenseHeads] = useState<string[]>(() => safeInitialCache(() => Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...getStoredCashExpenseHeads()])), DEFAULT_CASH_EXPENSE_HEADS, 'cash-expense categories'));
+  const [cashCounts, setCashCounts] = useState<CashCount[]>([]);
   const [cashHandovers, setCashHandovers] = useState<CashHandover[]>(() => safeInitialCache(getStoredCashHandovers, [], 'cash handovers'));
   const [cashBackendReady, setCashBackendReady] = useState(false);
   const [hasLoadedFromBackend, setHasLoadedFromBackend] = useState(false);
@@ -341,6 +344,7 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     if (Array.isArray(data.cashExpenses)) setCashExpenses(data.cashExpenses.map((expense: CashExpense) => ({ ...expense, entryType: expense.entryType === 'GAIN' ? 'GAIN' : 'EXPENSE', isCancelled: isCashCancelled(expense) })));
     if (Array.isArray(data.cashExpenseHeads)) setCashExpenseHeads(Array.from(new Set([...DEFAULT_CASH_EXPENSE_HEADS, ...data.cashExpenseHeads])));
     if (Array.isArray(data.cashHandovers)) setCashHandovers(data.cashHandovers.map((handover: CashHandover) => ({ ...handover, channel: handover.channel === 'Online' ? 'Online' : 'Cash' })));
+    if (Array.isArray(data.cashCounts)) setCashCounts(data.cashCounts);
     setCashBackendReady(Number(data.cashAccountingVersion) >= 6);
     setHasLoadedFromBackend(true);
   }, []);
@@ -757,6 +761,15 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
     return saved;
   };
 
+  const handleSaveCashCount = async (count: Pick<CashCount, 'date' | 'counted' | 'expected'>) => {
+    assertCurrentSchoolData(isOnline);
+    const result = await saveCashCountRepo(scriptUrl, count);
+    if (!result.success || !result.data?.count) throw new Error(result.error || 'The count was not saved.');
+    const saved = result.data.count;
+    setCashCounts((current) => [saved, ...current.filter((item) => item.date !== saved.date)]);
+    noteSaved(result);
+  };
+
   const handleCancelCashHandover = async (handoverId: string) => {
     assertCurrentSchoolData(isOnline);
     const result = await cancelCashHandoverRepo(scriptUrl, handoverId);
@@ -896,6 +909,8 @@ function AppWorkspace({ session, onSession, onLogout }: { session: Session; onSe
             transactions={transactions}
             expenses={cashExpenses}
             handovers={cashHandovers}
+            counts={cashCounts}
+            onSaveCount={handleSaveCashCount}
             expenseHeads={cashExpenseHeads}
             currencySymbol={safeSchoolProfile.currencySymbol}
             schoolName={safeSchoolProfile.schoolName}

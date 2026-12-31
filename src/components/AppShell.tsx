@@ -47,7 +47,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
     { key: 'LEDGER', view: 'LEDGER', label: 'Students', icon: Users },
     { key: 'RECEIPTS', view: 'RECEIPTS', label: 'Receipts', icon: Receipt, badge: props.todaysReceipts },
     { key: 'ANALYTICS', view: 'ANALYTICS', label: 'Reports', icon: BarChart3 },
-    ...(gayatri ? [{ key: 'SCHOOL_ACCOUNTS', view: 'SCHOOL_ACCOUNTS' as AppView, label: 'School expenses', icon: Wallet }] : [
+    ...(gayatri ? [{ key: 'SCHOOL_ACCOUNTS', view: 'SCHOOL_ACCOUNTS' as AppView, label: 'Cash accounts', icon: Wallet }] : [
       { key: 'CASH_EXPENSES', view: 'CASH_EXPENSES' as AppView, label: 'Cash accounts', icon: Wallet },
     ]),
     ...(role === 'MANAGEMENT_VIEW' ? [] : [{ key: 'LINK_PAYMENTS', view: 'LINK_PAYMENTS' as AppView, label: 'Online payments', icon: Link2 }]),
