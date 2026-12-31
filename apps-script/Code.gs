@@ -345,13 +345,15 @@ function getEdunidhiFollowupSnapshot_(payload) {
     var rows = function(tab) { return getSheetDataAsJson(ss.getSheetByName(tab)); };
     var students = pickFields_(rows(TAB_NAMES.STUDENTS), ['id', 'rollNo', 'name', 'classId', 'className', 'section', 'parentName', 'phone', 'altPhone', 'isActive', 'permissionExpiresAt', 'manualCategoryOverride']);
     if (!students.length) return failure_('The source school roster is empty; no snapshot was returned.');
-    var installmentRows = rows(TAB_NAMES.INSTALLMENTS), feeHeads = {}, feeMonths = {}, allocated = {}, paidFor = {};
+    var installmentRows = rows(TAB_NAMES.INSTALLMENTS), feeHeads = {}, feeMonths = {}, allocated = {}, paidFor = {}, split = {};
     installmentRows.forEach(function(row) { feeHeads[row.id] = row.headName;
       var month = /^\d{4}-(\d{2})-\d{2}/.exec(String(row.dueDate || ''));
       if (month && Number(row.totalInstallments) > 1) feeMonths[row.id] = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(month[1]) - 1];
     });
     rows(TAB_NAMES.PAYMENT_ALLOCATIONS).forEach(function(row) {
       allocated[row.transactionId] = (allocated[row.transactionId] || 0) + Number(row.allocatedAmount || 0);
+      // Which instalment got how much, so Edunidhi can show which month's fee came when.
+      if (Number(row.allocatedAmount) > 0) (split[row.transactionId] || (split[row.transactionId] = [])).push([row.installmentId, Number(row.allocatedAmount)]);
       // What the receipt was paid for: "School Tuition Fee (Aug, Sep)".
       var head = String(row.headName || feeHeads[row.installmentId] || '').trim();
       if (!(Number(row.allocatedAmount) > 0) || !head) return;
@@ -360,7 +362,7 @@ function getEdunidhiFollowupSnapshot_(payload) {
     });
     var paidForText = function(heads) { return Object.keys(heads || {}).map(function(head) { return head + (heads[head].length ? ' (' + heads[head].join(', ') + ')' : ''); }).join(', '); };
     var transactions = pickFields_(rows(TAB_NAMES.TRANSACTIONS), ['id', 'receiptNo', 'studentId', 'studentName', 'studentRollNo', 'studentClass', 'date', 'amount', 'paymentMode', 'isCancelled', 'status', 'permissionDate', 'slipGiven', 'permissionUpdated']);
-    transactions.forEach(function(row) { row.allocatedAmount = allocated[row.id] || 0; row.paidFor = paidForText(paidFor[row.id]); });
+    transactions.forEach(function(row) { row.allocatedAmount = allocated[row.id] || 0; row.paidFor = paidForText(paidFor[row.id]); row.split = split[row.id] || []; });
     var settings = rows(TAB_NAMES.SETTINGS), academicYear = '';
     try { academicYear = JSON.parse(settings[0].schoolProfileJson).academicYear || ''; } catch (ignoredProfile) {}
     return createJsonResponse({

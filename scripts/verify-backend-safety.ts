@@ -157,6 +157,8 @@ assert.equal(post('getEdunidhiFollowupSnapshot', { accessToken: 'x'.repeat(64) }
 const copy = post('getEdunidhiFollowupSnapshot', { accessToken: exportKey });
 assert.equal(copy.data.transactions.find((row: any) => row.id === 't1').allocatedAmount, 1500);
 assert.equal(copy.data.transactions.find((row: any) => row.id === 't1').paidFor, 'School Fees (Jun, Jul)', 'what the receipt was paid for');
+assert.equal(copy.data.transactions.find((row: any) => row.id === 't1').split.reduce((sum: number, part: any) => sum + part[1], 0), 1500, 'the split adds up to the receipt');
+assert.equal(copy.data.transactions.find((row: any) => row.id === 'loose').split.length, 0);
 assert.equal(copy.data.transactions.find((row: any) => row.id === 'loose').allocatedAmount, 0);
 assert.equal(post('getEdunidhiFollowupSnapshot', { accessToken: exportKey, knownRevision: copy.data.revision }).unchanged, true);
 
