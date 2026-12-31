@@ -1,4 +1,5 @@
 import { CashExpense, CashHandover, CashHandoverChannel, PaymentTransaction } from '../types';
+import { cashPart } from './analyticsEngine';
 
 export const CASH_CLOSING_START_DATE = '2026-11-14';
 export const CASH_HANDOVER_START_DATE = '2026-11-16';
@@ -52,9 +53,11 @@ export function buildDailyCashBalances(
   const receiptTotals = new Map<string, number>();
   transactions.forEach((transaction) => {
     const date = String(transaction.date || '').slice(0, 10);
-    const receiptChannel: CashHandoverChannel = transaction.paymentMode === 'Cash' ? 'Cash' : 'Online';
-    if (receiptChannel !== channel || transaction.isCancelled || date < startDate || date > endDate) return;
-    receiptTotals.set(date, (receiptTotals.get(date) || 0) + Number(transaction.amount || 0));
+    if (transaction.isCancelled || date < startDate || date > endDate) return;
+    // One receipt can be paid partly in cash and partly online.
+    const cash = cashPart(transaction);
+    const part = channel === 'Cash' ? cash : Number(transaction.amount || 0) - cash;
+    if (part) receiptTotals.set(date, (receiptTotals.get(date) || 0) + part);
   });
 
   const gainTotals = new Map<string, number>();

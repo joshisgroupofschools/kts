@@ -257,13 +257,13 @@ assert.deepEqual(normalizeTransactions([{ id: 'sgopening_022', amount: 20000 }, 
 {
   const fee = (date: string, amount: number, paymentMode: string, extra = {}) => ({ date: `${date} 10:00`, amount, paymentMode, isCancelled: false, ...extra }) as any;
   const entry = (id: string, date: string, amount: number, extra = {}) => ({ id, date, amount, voucherNo: id, paidTo: 'X', expenseHead: 'Maintenance', remarks: '', createdAt: date, updatedAt: '', ...extra }) as any;
-  const fees = [fee('2026-11-14', 1000, 'Cash'), fee('2026-11-15', 500, 'UPI'), fee('2026-11-15', 900, 'Cash', { isCancelled: true })];
+  const fees = [fee('2026-11-14', 1000, 'Cash'), fee('2026-11-15', 500, 'UPI'), fee('2026-11-15', 900, 'Cash', { isCancelled: true }), fee('2026-11-17', 5000, 'Cash', { cashAmount: 4500, onlineAmount: 500 })];
   const expenses = [entry('a', '2026-11-13', 700), entry('b', '2026-11-15', 200), entry('c', '2026-11-15', 300, { entryType: 'GAIN' }), entry('d', '2026-11-16', 400, { entryType: 'GAIN', channel: 'Online' }), entry('e', '2026-11-16', 50, { isCancelled: 'TRUE' })];
   const handovers = [entry('f', '2026-11-16', 2000, { recipient: 'Mr. Rajesh', channel: 'Cash', voucherNo: 'HND-001' }), entry('g', '2026-11-16', 100, { recipient: 'Mr. Joshi', channel: 'Online', voucherNo: '' })];
   const cash = buildDailyCashBalances(fees, expenses, handovers, '2026-11-17', 'Cash');
   const online = buildDailyCashBalances(fees, expenses, handovers, '2026-11-17', 'Online');
-  assert.deepEqual(cash.map((row) => row.closing), [4155, 4255, 2255, 2255]);
-  assert.deepEqual(online.map((row) => row.closing), [0, 500, 800, 800], 'online money received stays out of cash');
+  assert.deepEqual(cash.map((row) => row.closing), [4155, 4255, 2255, 6755]);
+  assert.deepEqual(online.map((row) => row.closing), [0, 500, 800, 1300], 'online money received stays out of cash');
   assert.deepEqual(summarizeCashDays(cash, '2026-11-15', '2026-11-16'), { opening: 4155, feesReceived: 0, miscGains: 300, expenses: 200, handover: 2000, closing: 2255 });
   const list = buildCashAccountEntries(expenses, handovers);
   assert.equal(list.length, 7);
